@@ -176,3 +176,4 @@ Tests load `.env` from `server/.env` and require a reachable MySQL instance.
 3. Only 4 of 10 exchange connectors are enabled by default (`BINANCE, BYBIT, OKX, MEXC`) — see
    `server/server.ts` → `connectorManager.startAll([...])`.
 # MyScreener
+# MyScreener

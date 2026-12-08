@@ -46,11 +46,15 @@ function header(req: Request, name: string): string | undefined {
 }
 
 export function clearAuthCookies(res: Response): void {
+  const isProd = process.env.NODE_ENV === 'production';
+  const sameSite = (process.env.COOKIE_SAME_SITE || (isProd ? 'strict' : 'lax')) as any;
+  const domain = (process.env.COOKIE_DOMAIN || '').trim() || undefined;
   const opts = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: (process.env.NODE_ENV === 'production' ? 'strict' : 'lax') as any,
-    path: '/'
+    secure: isProd || sameSite === 'none',
+    sameSite,
+    ...(domain ? { domain } : {}),
+    path: '/',
   };
   res.clearCookie('accessToken', opts);
   res.clearCookie('refreshToken', opts);

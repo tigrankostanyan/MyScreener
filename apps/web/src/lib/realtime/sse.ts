@@ -1,5 +1,6 @@
 import type { MarketTicker, DetectedWall, AlertTrigger } from '@/types/index';
 import type { UserSubscription } from '@/types/index';
+import { apiUrl } from '@/lib/api-core';
 
 export interface TickerIdentity {
   symbol: string;
@@ -71,7 +72,7 @@ export function connectRealtime(options: RealtimeOptions = {}): RealtimeSubscrip
     if (closedByUser) return;
     setStatus('connecting');
 
-    const url = '/api/realtime/stream?delta=1';
+    const url = apiUrl('/api/realtime/stream?delta=1');
 
     try {
       source = new EventSource(url, { withCredentials: true });

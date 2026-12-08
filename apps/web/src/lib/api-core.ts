@@ -1,3 +1,10 @@
+const API_BASE = ((import.meta as any).env?.VITE_API_URL || '').trim().replace(/\/+$/, '');
+
+export function apiUrl(path: string): string {
+  if (!API_BASE || /^https?:\/\//i.test(path)) return path;
+  return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
 export class ApiError extends Error {
   statusCode?: number;
   code?: string;
@@ -15,7 +22,7 @@ let refreshPromise: Promise<boolean> | null = null;
 
 async function refreshSession(): Promise<boolean> {
   try {
-    const res = await fetch('/api/auth/refresh', {
+    const res = await fetch(apiUrl('/api/auth/refresh'), {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -44,7 +51,7 @@ async function parseBody(response: Response): Promise<any> {
 }
 
 export async function authFetch<T>(url: string, options?: RequestInit, retry = true): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(url), {
     ...options,
     headers: {
       'Content-Type': 'application/json',

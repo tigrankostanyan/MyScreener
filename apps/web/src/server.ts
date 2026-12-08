@@ -10,6 +10,8 @@ const NONCE_HEADER = 'x-csp-nonce';
 function buildContentSecurityPolicy(nonce: string, isDev: boolean) {
   const apiDomain = process.env.API_DOMAIN || 'api.quantscreen.com';
   const appDomain = process.env.APP_DOMAIN || 'quantscreen.com';
+  const apiOrigin = (process.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  const extraConnect = apiOrigin ? ` ${apiOrigin}` : '';
 
   return [
     "default-src 'self'",
@@ -17,7 +19,7 @@ function buildContentSecurityPolicy(nonce: string, isDev: boolean) {
     "style-src 'self' 'unsafe-inline' https://accounts.google.com https://fonts.googleapis.com",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data: https://fonts.gstatic.com",
-    `connect-src 'self' https://${apiDomain} https://accounts.google.com https://www.googleapis.com wss://*.${appDomain}${isDev ? ' ws://localhost:* http://localhost:*' : ''}`,
+    `connect-src 'self' https://${apiDomain}${extraConnect} https://accounts.google.com https://www.googleapis.com wss://*.${appDomain}${isDev ? ' ws://localhost:* http://localhost:*' : ''}`,
     "frame-src 'self' https://accounts.google.com",
     "object-src 'none'",
     "base-uri 'self'",

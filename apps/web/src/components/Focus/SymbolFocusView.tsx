@@ -9,7 +9,7 @@ import type {
   Trade,
   AlertTrigger,
 } from '@/types/index';
-import { fetchSymbolDetail } from '@/lib/api';
+import { fetchSymbolDetail, apiUrl } from '@/lib/api';
 import { SymbolNavbar } from './SymbolNavbar';
 import { CandlestickChart } from './CandlestickChart';
 import { DepthChart } from './DepthChart';
@@ -67,7 +67,7 @@ export const SymbolFocusView: React.FC<SymbolFocusViewProps> = ({
       })
       .catch(() => {});
 
-    const url = `/api/realtime/focus?symbol=${encodeURIComponent(symbol)}&exchange=${encodeURIComponent(exchange)}&marketType=${encodeURIComponent(marketType)}&timeframe=${encodeURIComponent(chartTimeframe)}`;
+    const url = apiUrl(`/api/realtime/focus?symbol=${encodeURIComponent(symbol)}&exchange=${encodeURIComponent(exchange)}&marketType=${encodeURIComponent(marketType)}&timeframe=${encodeURIComponent(chartTimeframe)}`);
     let es: EventSource | null = null;
     try {
       es = new EventSource(url, { withCredentials: true });

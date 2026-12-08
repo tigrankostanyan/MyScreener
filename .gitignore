@@ -17,6 +17,9 @@ apps/**/.env.*
 apps/server/dist/
 apps/web/dist/
 apps/web/.tanstack/
+apps/web/.output/
+apps/web/.vercel/
+.vercel/
 apps/web/out/
 
 # TypeScript incremental build info

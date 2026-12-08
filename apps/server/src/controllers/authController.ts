@@ -3,7 +3,10 @@ import { AuthService } from '../services/auth/AuthService.js';
 import { extractToken } from '../security/authMiddleware.js';
 
 const IS_PROD = process.env.NODE_ENV === 'production';
-const COOKIE_SAME_SITE = IS_PROD ? 'strict' : 'lax';
+const COOKIE_SAME_SITE = (
+  process.env.COOKIE_SAME_SITE || (IS_PROD ? 'strict' : 'lax')
+) as 'strict' | 'lax' | 'none';
+const COOKIE_DOMAIN = (process.env.COOKIE_DOMAIN || '').trim() || undefined;
 
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -17,21 +20,20 @@ export class AuthController {
     return Array.isArray(v) ? v[0] : v;
   }
 
+  private cookieBaseOptions() {
+    return {
+      httpOnly: true,
+      secure: IS_PROD || COOKIE_SAME_SITE === 'none',
+      sameSite: COOKIE_SAME_SITE,
+      ...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}),
+      path: '/',
+    };
+  }
+
   private setAuthCookies(res: Response, accessToken: string, refreshToken: string): void {
-    res.cookie('accessToken', accessToken, {
-      httpOnly: true,
-      secure: IS_PROD,
-      sameSite: COOKIE_SAME_SITE,
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days — stay signed in
-      path: '/'
-    });
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: IS_PROD,
-      sameSite: COOKIE_SAME_SITE,
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-      path: '/'
-    });
+    const base = this.cookieBaseOptions();
+    res.cookie('accessToken', accessToken, { ...base, maxAge: 7 * 24 * 60 * 60 * 1000 });
+    res.cookie('refreshToken', refreshToken, { ...base, maxAge: 7 * 24 * 60 * 60 * 1000 });
   }
 
   register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -170,18 +172,9 @@ export class AuthController {
         const ip = this.clientIp(req);
         await this.authService.logout(refreshToken, req.user?.id, ip);
       }
-      res.clearCookie('accessToken', {
-        httpOnly: true,
-        secure: IS_PROD,
-        sameSite: COOKIE_SAME_SITE,
-        path: '/'
-      });
-      res.clearCookie('refreshToken', {
-        httpOnly: true,
-        secure: IS_PROD,
-        sameSite: COOKIE_SAME_SITE,
-        path: '/'
-      });
+      const base = this.cookieBaseOptions();
+      res.clearCookie('accessToken', base);
+      res.clearCookie('refreshToken', base);
       res.json({ status: 'ok', message: 'Logged out successfully' });
     } catch (err) {
       next(err);

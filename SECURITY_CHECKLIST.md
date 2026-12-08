@@ -12,11 +12,11 @@
 - [x] CORS (origin restriction)
 - [x] SSRF protection (ssrfValidator)
 - [x] Audit logging (user actions)
+- [x] CSP (Content-Security-Policy) — enforced per-request nonces for page scripts (`web/src/middleware.ts`), `style-src` still allows inline styles
 
 ## 🚧 In Progress
 
 - [ ] HSTS (Strict-Transport-Security) — added, but requires HTTPS to be active
-- [ ] CSP (Content-Security-Policy) — added baseline
 - [ ] Rate limiting tweaked (auth: 5 per 15 min)
 
 ## ⏳ Quick Setup Instructions

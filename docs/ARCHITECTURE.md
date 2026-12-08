@@ -84,7 +84,12 @@ data flows from exchange to browser.
    (`realtimeRoutes.ts` → `getPlanDefinition(plan).limits.allowedExchanges`). Admin receives all.
 4. Walls and alerts are pushed immediately (`wall_event`, `alert_trigger`).
 
-SSE events: `tickers_batch`, `wall_event`, `alert_trigger`, `subscription_updated`.
+Delta protocol: delta-capable clients connect with `?delta=1` and receive one full `tickers_batch`
+snapshot, then `tickers_delta` frames (`{ updated, removed }`) only when a ticker actually changed
+(`sseManager.broadcastTickers` keeps a per-plan-group serialized baseline). Legacy clients receive the
+full plan-filtered array every 400ms.
+
+SSE events: `tickers_batch`, `tickers_delta`, `wall_event`, `alert_trigger`, `subscription_updated`.
 Limits: 500 global clients / 5 per user, 15s heartbeat (`services/realtime/sseManager.ts`).
 
 ### Database

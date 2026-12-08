@@ -9,11 +9,15 @@ coverage/
 .env
 .env.*
 !.env.example
+apps/**/.env
+apps/**/.env.*
+!apps/**/.env.example
 
-# Next.js build output
-web/.next/
-web/out/
-next-env.d.ts
+# Build outputs and caches
+apps/server/dist/
+apps/web/dist/
+apps/web/.tanstack/
+apps/web/out/
 
 # TypeScript incremental build info
 *.tsbuildinfo

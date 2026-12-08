@@ -1,0 +1,245 @@
+/* Landing page styles aligned strictly to MyScreener brand tokens */
+
+.landing-root {
+  background-color: #03050a;
+  color: #f4f7fa;
+  overflow-x: clip;
+  font-family: "Inter", "Manrope Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.landing-display {
+  font-family: "Outfit", "Manrope Variable", -apple-system, BlinkMacSystemFont, sans-serif !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.035em;
+}
+
+.landing-container {
+  width: 100%;
+  max-width: 1600px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.text-ms-gradient {
+  background: linear-gradient(95deg, #ffffff 0%, #bcefff 46%, #168fd6 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Unified MyScreener Logo-Hue Primary CTA Button:
+   Clean borderless single-hue electric-blue (#1276B8 -> #168FD6 -> #24C4E8)
+   with silky left-to-right sliding background animation on hover */
+.ms-btn-primary {
+  position: relative;
+  border: none !important;
+  background: linear-gradient(
+    90deg,
+    #1171b2 0%,
+    #168fd6 35%,
+    #24c4e8 65%,
+    #168fd6 100%
+  );
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  color: #ffffff;
+  box-shadow: 0 8px 28px rgba(22, 143, 214, 0.32);
+  transition:
+    background-position 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ms-btn-primary:hover {
+  background-position: 100% 50%;
+  box-shadow: 0 10px 36px rgba(36, 196, 232, 0.45);
+}
+
+/* Unified Clean Secondary Button (borderless subtle dark glass, slides smoothly on hover) */
+.ms-btn-secondary {
+  border: none !important;
+  background: linear-gradient(
+    90deg,
+    rgba(22, 143, 214, 0.14) 0%,
+    rgba(22, 143, 214, 0.22) 50%,
+    rgba(36, 196, 232, 0.28) 100%
+  );
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  color: #e6f6ff;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition:
+    background-position 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 220ms ease,
+    box-shadow 260ms ease,
+    transform 200ms ease;
+}
+
+.ms-btn-secondary:hover {
+  background-position: 100% 50%;
+  color: #ffffff;
+  box-shadow: 0 6px 24px rgba(22, 143, 214, 0.25);
+}
+
+.ms-glass-card {
+  background: linear-gradient(
+    160deg,
+    rgba(11, 24, 42, 0.84) 0%,
+    rgba(5, 10, 19, 0.95) 100%
+  );
+  border: 1px solid rgba(188, 239, 255, 0.12);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(188, 239, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.ms-panel-dark {
+  background: linear-gradient(
+    180deg,
+    rgba(10, 18, 32, 0.85) 0%,
+    rgba(5, 8, 15, 0.96) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 20px 56px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.ms-dot-grid {
+  background-image: radial-gradient(rgba(188, 239, 255, 0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@keyframes msMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.ms-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: msMarquee 34s linear infinite;
+  will-change: transform;
+}
+
+.ms-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@keyframes msMarqueeReverse {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ms-reviews-track-left {
+  width: max-content;
+  animation: msMarquee 58s linear infinite;
+  will-change: transform;
+}
+
+.ms-reviews-track-right {
+  width: max-content;
+  animation: msMarqueeReverse 64s linear infinite;
+  will-change: transform;
+}
+
+.ms-reviews-track-left:hover,
+.ms-reviews-track-right:hover {
+  animation-play-state: paused;
+}
+
+@keyframes msCircuitPulse {
+  0% {
+    stroke-dashoffset: 260;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.ms-circuit-beam {
+  stroke-dasharray: 56 204;
+  animation: msCircuitPulse 3s linear infinite;
+}
+
+@keyframes msFloatGentle {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+.ms-float-a {
+  animation: msFloatGentle 6.5s ease-in-out infinite;
+}
+
+.ms-float-b {
+  animation: msFloatGentle 7.8s ease-in-out 1.2s infinite;
+}
+
+.ms-float-c {
+  animation: msFloatGentle 7.1s ease-in-out 0.6s infinite;
+}
+
+@keyframes msPortalTwinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.25);
+  }
+}
+
+.ms-portal-star {
+  animation: msPortalTwinkle 3.4s ease-in-out infinite;
+  box-shadow: 0 0 6px rgba(188, 239, 255, 0.7);
+}
+
+/* Pause continuous offscreen animations to free GPU/compositor budget while scrolling */
+.ms-offscreen-paused .ms-marquee-track,
+.ms-offscreen-paused .ms-reviews-track-left,
+.ms-offscreen-paused .ms-reviews-track-right,
+.ms-offscreen-paused .ms-float-a,
+.ms-offscreen-paused .ms-float-b,
+.ms-offscreen-paused .ms-float-c,
+.ms-offscreen-paused .ms-portal-star,
+.ms-offscreen-paused .animate-pulse {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-marquee-track,
+  .ms-reviews-track-left,
+  .ms-reviews-track-right,
+  .ms-circuit-beam,
+  .ms-float-a,
+  .ms-float-b,
+  .ms-float-c,
+  .ms-portal-star {
+    animation: none !important;
+  }
+}

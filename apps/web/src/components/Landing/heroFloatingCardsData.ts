@@ -1,0 +1,33 @@
+export const CANDLES = [
+  { x: 18, o: 175, c: 158, h: 148, l: 186, up: true },
+  { x: 36, o: 162, c: 170, h: 152, l: 179, up: false },
+  { x: 54, o: 168, c: 146, h: 138, l: 174, up: true },
+  { x: 72, o: 148, c: 132, h: 122, l: 156, up: true },
+  { x: 90, o: 135, c: 144, h: 128, l: 152, up: false },
+  { x: 108, o: 142, c: 118, h: 108, l: 149, up: true },
+  { x: 126, o: 120, c: 106, h: 96, l: 128, up: true },
+  { x: 144, o: 108, c: 116, h: 98, l: 124, up: false },
+  { x: 162, o: 114, c: 92, h: 82, l: 120, up: true },
+  { x: 180, o: 94, c: 80, h: 70, l: 104, up: true },
+  { x: 198, o: 82, c: 90, h: 74, l: 98, up: false },
+  { x: 216, o: 88, c: 64, h: 52, l: 94, up: true },
+  { x: 234, o: 66, c: 54, h: 42, l: 74, up: true },
+  { x: 252, o: 56, c: 40, h: 28, l: 64, up: true },
+  { x: 270, o: 42, c: 26, h: 14, l: 50, up: true },
+];
+
+export const SCANNER_CANDLES = [
+  { x: 12, o: 56, c: 46, h: 40, l: 62, vol: 14, up: true },
+  { x: 28, o: 46, c: 52, h: 43, l: 58, vol: 10, up: false },
+  { x: 44, o: 51, c: 39, h: 34, l: 55, vol: 18, up: true },
+  { x: 60, o: 40, c: 44, h: 36, l: 49, vol: 11, up: false },
+  { x: 76, o: 44, c: 32, h: 27, l: 47, vol: 22, up: true },
+  { x: 92, o: 33, c: 26, h: 20, l: 38, vol: 20, up: true },
+  { x: 108, o: 27, c: 34, h: 23, l: 39, vol: 13, up: false },
+  { x: 124, o: 33, c: 21, h: 16, l: 36, vol: 26, up: true },
+  { x: 140, o: 22, c: 26, h: 18, l: 31, vol: 14, up: false },
+  { x: 156, o: 26, c: 15, h: 10, l: 29, vol: 29, up: true },
+  { x: 172, o: 16, c: 11, h: 6, l: 20, vol: 24, up: true },
+  { x: 188, o: 12, c: 16, h: 8, l: 21, vol: 15, up: false },
+  { x: 204, o: 16, c: 8, h: 4, l: 19, vol: 32, up: true },
+];

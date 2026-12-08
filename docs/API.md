@@ -159,11 +159,15 @@ Blacklisted symbols are excluded before ingestion (no walls/alerts generated).
 
 ## SSE stream
 
-Connect with an authenticated `EventSource` to `GET /api/realtime/stream`.
+Connect with an authenticated `EventSource` to `GET /api/realtime/stream`. Append `?delta=1` to opt
+into the delta protocol: the first `tickers_batch` frame is a full (plan-filtered) snapshot, after
+which only `tickers_delta` frames are sent carrying `{ updated: MarketTicker[], removed: { symbol, exchange, marketType }[] }`.
+Clients without `?delta=1` keep receiving the full array every tick (legacy protocol).
 
 | Event | Payload | Cadence |
 |---|---|---|
-| `tickers_batch` | `{ tickers: MarketTicker[] }` (plan-filtered by exchange) | every 400ms |
+| `tickers_batch` | `MarketTicker[]` (plan-filtered by exchange) | full snapshot on connect (delta) / every 400ms (legacy) |
+| `tickers_delta` | `{ updated: MarketTicker[], removed: TickerIdentity[] }` | only when something changed (delta only) |
 | `wall_event` | `{ wall: DetectedWall, eventType: 'FORMING' \| 'CONFIRMED' \| ... }` | on detection |
 | `alert_trigger` | `AlertTrigger` (sent to the owning user, or broadcast) | on rule match |
 | `subscription_updated` | `{ plan: string, ... }` | on plan change |

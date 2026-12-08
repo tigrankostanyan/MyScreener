@@ -246,12 +246,36 @@ npm run dev            # next dev -p 3001       → http://localhost:3001
 | 4 | Dev access-bypass՝ ըստ `NODE_ENV`-ի | ✅ Ուղղված | `accessMiddleware.ts` — բայփասը միայն բացահայտ `ALLOW_DEV_ACCESS_BYPASS=true`-ով և **երբեք** production-ում։ `server/.env`-ում դրված է `true` (dev-ը չի կոտրվում) |
 | 5 | Rate limiter in-memory | ✅ Ուղղված | `RedisService.incrWithTtl()` (ատոմային INCR+TTL) + `rateLimiter.ts`-ը Redis-առաջնահերթ է՝ in-process fallback-ով |
 | 6 | `tickers_batch`-ը ամբողջ տիեզերքը բոլորին | ✅ Ուղղված | `sseManager.broadcastTickers()` + `realtimeRoutes.ts` (per-plan `allowedExchanges`, admin = բոլորը) + `marketController`-ում REST-ի համապատասխան ֆիլտր |
-| 7 | CSP Report-Only | ✅ Ուղղված | Production-ում enforced, dev-ում՝ report-only։ **Նշում.** Այժմ CSP-ն պարունակում է `'unsafe-inline'` (Next.js inline script/style-ների պատճառով) — ամբողջական ամրացման համար անհրաժեշտ են nonce-ներ (առանձին աշխատանք) |
-| 8 | Fingerprint drift-ը չի revoke անում | ⏳ Մնացած | Գիտակցված որոշում է եղել (օգտատիրոջը լոգինից դուրս չգցելու համար)։ Առաջարկվում է հետագայում անել «փափուկ» չեղարկում՝ անոմալիայի դեպքում step-up աութենտիֿիկացիա |
+| 7 | CSP Report-Only | ✅ Ուղղված | Էջերի CSP-ն enforced է production-ում, report-only՝ dev-ում։ **Nonce-ներ.** `web/src/middleware.ts`-ը per-request CSP nonce է գեներացնում (`script-src 'self' 'nonce-…' 'strict-dynamic'`, առանց `'unsafe-inline'`) և դնում request header-ին, որից Next.js-ը nonce-ը կիրառում է իր script-ներին։ Nonce-ը պահանջում է dynamic rendering, ուստի root layout-ում `export const dynamic = 'force-dynamic'` է դրված։ `style-src`-ը դեռ `'unsafe-inline'` է (Tailwind/React inline style-ատրիբուտներ)։ Express-ի CSP-ն մնում է որպես defense-in-depth `/api` JSON պատասխանների համար |
+| 8 | Fingerprint drift-ը չի revoke անում | ✅ Ուղղված | Fingerprint-ը բաժանված է **device** (User-Agent + entropy) և **network** (IP subnet) մասերի։ Device-ի փոփոխությունը (token-ի replay այլ սարքից) **revoke** է անում session-ը (401 `SESSION_REVOKED` + cookie-ների մաքրում + audit log), իսկ միայն ցանցի փոփոխությունը (mobile roaming) մնում է advisory՝ առանց դուրս գցելու։ Device hash-ը դրվում է JWT-ի `dev` claim-ում (`JWTService` → `AuthService` → `authMiddleware`) և կիրառվում է ինչպես access-token-ի, այնպես էլ refresh-ի ժամանակ։ Ծածկված է `Security Test I`-ով |
 
-### Վերագրության մեջ մնացած (Փուլ 2+)
-- `.gitignore`-ում `web/.next/` և `*.tsbuildinfo`-ի ավելացում, stale tracked ֆայլերի մաքրում
-- Գաղտնիքների **rotation** (`.env`-ում եղած բոլոր բանալիները համարել արտահոսած) — կատարվում է ձեռքով
-- README/setup/architecture փաստաթղթեր, CI/CD, docker-compose, migrations, backup
-- Թեստային միջավայրի ուղղում. `server/tests/*`-ը `.env`-ը չի բեռնում → DB-ի միացումը ձախողվում է (`Access denied ... using password: NO`)
+### Վերագրության մեջ մնացած
+- ✅ `.gitignore`-ում կան `web/.next/` և `*.tsbuildinfo`։ Stale tracked ֆայլեր չկան։
+- ⏳ Գաղտնիքների **rotation** (`.env`-ում եղած բոլոր բանալիները համարել արտահոսած) — կատարվում է ձեռքով (արտաքին ծառայություններ)։
+- ✅ README/setup/architecture/API փաստաթղթեր, CI workflow, docker-compose + nginx, `migrate` սկրիպտ, backup — առկա են։
+- ✅ Թեստային միջավայր. `runStandaloneTests`/`runAllTests`/`comprehensiveRuntimeVerification`-ը բեռնում են `server/src/env.js`-ը (`.env`), ուստի DB-ի միացումը աշխատում է։
+
+---
+
+## 11. Փուլ 2–4 — կարգավիճակ (թարմացում)
+
+### Տվյալներ / connectors
+- ✅ Միացված են **բոլոր 10 բորսաները** (`server.ts` → `startAll` ցանկը)։
+- ✅ **Hyperliquid connector-ի դաշտերը** ուղղված են՝ `percentageChange` = `assetCtx.prevDayPx`-ից, `volumeUsd` = `dayNtlVlm`-ից։
+- ✅ **Bybit `unsubscribeSymbols`**-ը իրականացված է (mirror է անում subscribe payload-ը spot/linear WS-ներին)։
+- ✅ Չօգտագործվող `GenericExchangeAdapter` stub-ը **հեռացվել է** — բոլոր բորսաներն ունեն իրական connector։
+
+### Product / UI
+- ✅ **Trading execution** մոդուլ (paper-first + **9 LIVE բորսա**՝ Binance, Bybit, OKX, MEXC, Gate, KuCoin, Bitget, AsterDEX, **Hyperliquid EIP-712**)։
+- ✅ Screener-ի **Prev/Next**-ը էջային scroll է անում virtualized աղյուսակում։
+- ✅ **Exchange health**-ը ցույց է տալիս բոլոր gateway-ների վիճակը (կանաչ/մոխրագույն dots) + N/M միացված։
+- ✅ Թեման մշտապես **dark** է (institutional դիզայն), անիմաստ toggle-ը UI-ից հեռացված է։
+- ✅ «Simulate Alert»-ը հասանելի է միայն **ADMIN**-ներին։
+- ✅ Frontend թեստեր (Vitest + Testing Library) և էջի մակարդակի `error.tsx` / `not-found.tsx` / `loading.tsx`։
+- ⏳ Դեռ չկա՝ backtesting, i18n, պորտֆելի վերլուծություն, ESLint/Prettier կոնֆիգ։
+
+### Մաքրում / hygiene
+- ✅ Մահացած կոդը հեռացված է՝ `AccountLockoutService` (Redis), դատարկ `schedulePersist`/`persistToDisk`, `alertController`-ի hardcoded sample ticker, `SpoofingDetector`-ի անավարտ `checkWashTradingPattern`։
+- ✅ Կոտրված script-երը ուղղված են՝ `clean.mjs`, `start-prod.js`, web `lint` = `tsc --noEmit`։
+- ⏳ Անվանումների քաոս (`react-example`, `quantscreen-web`, «QuantScreen» ընդդեմ «MyScreener»)։
 

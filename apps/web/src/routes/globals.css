@@ -1,0 +1,263 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Manrope Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Outfit", "Manrope Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-primary: var(--bg-primary);
+  --color-secondary: var(--bg-secondary);
+  --color-card: var(--bg-card);
+  --color-surface: var(--bg-surface);
+  --color-panel: var(--bg-panel);
+  --color-divider: var(--border-color);
+  --color-main: var(--text-main);
+  --color-muted: var(--text-muted);
+  --color-brand: var(--color-accent);
+  --color-accent: var(--color-accent);
+  --color-cyan: var(--color-cyan);
+  --color-bid: var(--color-bid);
+  --color-ask: var(--color-ask);
+}
+
+@layer base {
+  :root,
+  html,
+  body {
+    color-scheme: dark;
+
+    /* MyScreener Brand Identity Tokens (V1.0) */
+    --ms-midnight: #071522;
+    --ms-deep-navy: #0B1E33;
+    --ms-deep-blue: #173D9A;
+    --ms-royal-blue: #2455C3;
+    --ms-electric-blue: #168FD6;
+    --ms-cyan: #24C4E8;
+    --ms-light-cyan: #BCEFFF;
+    --ms-ink: #0B1724;
+    --ms-cloud: #F4F7FA;
+    --ms-gradient-primary: linear-gradient(42deg, #173D9A 0%, #2455C3 28%, #168FD6 61%, #24C4E8 86%, #BCEFFF 100%);
+    --ms-font-sans: "Manrope Variable", "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+    /* Neutral-Dark Pro Trading Terminal Tokens */
+    --bg-primary: #0B0E14;
+    --bg-secondary: #10141C;
+    --bg-card: #11161F;
+    --bg-surface: #161C27;
+    --bg-panel: #1D2533;
+    --border-color: #253041;
+    --border-subtle: #1B2332;
+    --text-main: #F1F5F9;
+    --text-muted: #94A3B8;
+    --color-bid: #0ECB81;
+    --color-ask: #F6465D;
+    --color-accent: #2596EB;
+    --color-accent-hover: #38BDF8;
+    --color-cyan: #38BDF8;
+
+    /* Smooth Motion Tokens */
+    --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  body {
+    font-family: var(--ms-font-sans);
+    font-feature-settings: "tnum" on, "lnum" on;
+    background-color: var(--bg-primary);
+    color: var(--text-main);
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  [role="button"],
+  a,
+  select {
+    cursor: pointer;
+    transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+    transition-duration: 180ms;
+    transition-timing-function: var(--ease-smooth);
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    transform: scale(0.975);
+  }
+
+  input,
+  textarea {
+    transition: border-color 180ms var(--ease-smooth), background-color 180ms var(--ease-smooth), box-shadow 180ms var(--ease-smooth);
+  }
+}
+
+/* Brand Gradient Utilities */
+.bg-brand-gradient {
+  background: linear-gradient(42deg, #173D9A 0%, #2455C3 28%, #168FD6 61%, #24C4E8 86%, #BCEFFF 100%);
+}
+
+.text-brand-gradient {
+  background: linear-gradient(42deg, #173D9A 0%, #2455C3 28%, #168FD6 61%, #24C4E8 86%, #BCEFFF 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.border-brand-gradient {
+  border-image: linear-gradient(42deg, #173D9A 0%, #2455C3 28%, #168FD6 61%, #24C4E8 86%, #BCEFFF 100%) 1;
+}
+
+/* Tabular numbers */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #232C3B;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}
+
+/* Flash price animations - Pure background color fill, zero box-shadow or edge frames */
+@keyframes flashGreenDark {
+  0% { 
+    background-color: rgba(14, 203, 129, 0.22) !important; 
+  }
+  100% { 
+    background-color: transparent; 
+  }
+}
+
+@keyframes flashRedDark {
+  0% { 
+    background-color: rgba(246, 70, 93, 0.22) !important; 
+  }
+  100% { 
+    background-color: transparent; 
+  }
+}
+
+.flash-up {
+  animation: flashGreenDark 1s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.flash-down {
+  animation: flashRedDark 1s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* ── Toast Slide-In Animation ── */
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(100%) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: toastSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ── Smooth Page, View, Dropdown & Modal Motion ── */
+@keyframes pageFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-page-enter {
+  animation: pageFadeIn 180ms ease-out both;
+}
+
+.animate-view-fade {
+  animation: pageFadeIn 150ms ease-out both;
+}
+
+@keyframes routeBarSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.animate-route-bar {
+  animation: routeBarSweep 0.9s var(--ease-smooth) infinite;
+}
+
+@keyframes dropdownIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-dropdown-in {
+  animation: dropdownIn 180ms var(--ease-smooth) both;
+  transform-origin: top center;
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-modal-in {
+  animation: modalIn 220ms var(--ease-smooth) both;
+}
+
+@keyframes backdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-backdrop-in {
+  animation: backdropIn 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-page-enter,
+  .animate-view-fade,
+  .animate-dropdown-in,
+  .animate-modal-in,
+  .animate-backdrop-in,
+  .animate-toast-in {
+    animation: none !important;
+  }
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    transform: none !important;
+  }
+}

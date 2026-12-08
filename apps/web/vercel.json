@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "tanstack-start",
-  "installCommand": "npm install --prefix ../..",
+  "installCommand": "rm -f ../../package-lock.json && npm install --prefix ../.. --include=optional",
   "buildCommand": "npm run build"
 }

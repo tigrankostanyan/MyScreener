@@ -1,5 +1,5 @@
 import { NotificationChannelType, NotificationDelivery } from '../../types/index.js';
-import { DatabaseService } from '../../db/database.js';
+import { notificationRepo } from '../../repositories/index.js';
 import { NotificationQueue } from './NotificationQueue.js';
 import { 
   IResilientNotifier, 
@@ -12,14 +12,12 @@ import {
 export class NotificationWorker {
   private static instance: NotificationWorker;
   private queue: NotificationQueue;
-  private db: DatabaseService;
   private notifiers = new Map<string, IResilientNotifier>();
   private intervalTimer: NodeJS.Timeout | null = null;
   private isProcessing = false;
 
   private constructor() {
     this.queue = NotificationQueue.getInstance();
-    this.db = DatabaseService.getInstance();
 
     this.notifiers.set('IN_APP', new ResilientInAppNotifier());
     this.notifiers.set('EMAIL', new ResilientEmailNotifier());
@@ -90,7 +88,7 @@ export class NotificationWorker {
     }
 
     try {
-      await this.db.updateNotificationDelivery(job.id, { status: 'sending', lastAttemptAt: Date.now() });
+      await notificationRepo.update(job.id, { status: 'sending', lastAttemptAt: Date.now() });
 
       const result = await notifier.send(job);
 

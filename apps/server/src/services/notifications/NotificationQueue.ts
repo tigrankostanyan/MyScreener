@@ -1,12 +1,10 @@
 import { AlertTrigger, NotificationChannelType, NotificationDelivery } from '../../types/index.js';
-import { DatabaseService } from '../../db/database.js';
+import { notificationRepo } from '../../repositories/index.js';
 
 export class NotificationQueue {
   private static instance: NotificationQueue;
-  private db: DatabaseService;
 
   private constructor() {
-    this.db = DatabaseService.getInstance();
   }
 
   public static getInstance(): NotificationQueue {
@@ -25,7 +23,7 @@ export class NotificationQueue {
       throw new Error('NotificationQueue.enqueue requires a trigger bound to a registered user');
     }
 
-    const job = await this.db.createNotificationDelivery({
+    const job = await notificationRepo.create({
       alertTriggerId: trigger.id,
       userId: trigger.userId,
       channel,
@@ -49,11 +47,11 @@ export class NotificationQueue {
   }
 
   public async getPendingJobs(limit = 25): Promise<NotificationDelivery[]> {
-    return this.db.getPendingNotificationDeliveries(limit);
+    return notificationRepo.findPending(limit);
   }
 
   public async markDelivered(id: string, deliveredAt = Date.now()): Promise<void> {
-    await this.db.updateNotificationDelivery(id, {
+    await notificationRepo.update(id, {
       status: 'delivered',
       deliveredAt
     });
@@ -74,7 +72,7 @@ export class NotificationQueue {
       const backoffMs = backoffIntervals[newAttempts - 1] || 600000;
       const nextAttemptAt = now + backoffMs;
 
-      await this.db.updateNotificationDelivery(id, {
+      await notificationRepo.update(id, {
         status: 'pending',
         attempts: newAttempts,
         nextAttemptAt,
@@ -82,7 +80,7 @@ export class NotificationQueue {
         lastError: error
       });
     } else {
-      await this.db.updateNotificationDelivery(id, {
+      await notificationRepo.update(id, {
         status: 'failed',
         attempts: newAttempts,
         lastAttemptAt: now,

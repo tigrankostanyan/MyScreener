@@ -1,5 +1,5 @@
 import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from 'sequelize';
-import { sequelize } from '../db/sequelize.js';
+import { sequelize } from '../utils/db.js';
 
 export class User extends Model<InferAttributes<User>, InferCreationAttributes<User>> {
   declare id: CreationOptional<string>;
@@ -8,6 +8,8 @@ export class User extends Model<InferAttributes<User>, InferCreationAttributes<U
   declare passwordSalt: CreationOptional<string | null>;
   declare name: CreationOptional<string | null>;
   declare role: CreationOptional<string>;
+  declare status: CreationOptional<'active' | 'suspended'>;
+  declare lastActiveAt: CreationOptional<number | null>;
   declare trialStartDate: CreationOptional<number | null>;
   declare trialEndDate: CreationOptional<number | null>;
   declare createdAt: CreationOptional<number | null>;
@@ -22,6 +24,8 @@ User.init(
     passwordSalt: { type: DataTypes.STRING(255), allowNull: true },
     name: { type: DataTypes.STRING(255), allowNull: true },
     role: { type: DataTypes.ENUM('user', 'trader', 'admin'), allowNull: false, defaultValue: 'user' },
+    status: { type: DataTypes.ENUM('active', 'suspended'), allowNull: false, defaultValue: 'active' },
+    lastActiveAt: { type: DataTypes.BIGINT, allowNull: true, field: 'last_active_at' },
     trialStartDate: { type: DataTypes.BIGINT, allowNull: true, field: 'trial_start_date' },
     trialEndDate: { type: DataTypes.BIGINT, allowNull: true, field: 'trial_end_date' },
     createdAt: { type: DataTypes.BIGINT, allowNull: true, field: 'created_at' },

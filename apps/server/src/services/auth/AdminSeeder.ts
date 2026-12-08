@@ -1,7 +1,7 @@
-import { DatabaseService } from '../../db/database.js';
+import { userRepo } from '../../repositories/index.js';
 import { AuthService } from './AuthService.js';
 
-export async function seedAdmin(db: DatabaseService, authService: AuthService): Promise<void> {
+export async function seedAdmin(authService: AuthService = AuthService.getInstance()): Promise<void> {
   const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
   const password = (process.env.ADMIN_PASSWORD || '').trim();
   const name = (process.env.ADMIN_NAME || '').trim() || 'Administrator';
@@ -10,25 +10,24 @@ export async function seedAdmin(db: DatabaseService, authService: AuthService): 
     return;
   }
 
-  const existing = await db.getUserByEmail(email);
+  const existing = await userRepo.findByEmail(email);
 
   if (existing) {
-    const promoted = existing.role !== 'ADMIN';
-    if (promoted) {
-      await db.updateUserRole(existing.id, 'ADMIN');
+    if (existing.role !== 'ADMIN') {
+      await userRepo.updateRole(existing.id, 'ADMIN');
       console.log(`[AdminSeed] Promoted existing account to ADMIN: ${email}`);
     }
 
     if (!authService.verifyPassword(password, existing.passwordHash, existing.passwordSalt)) {
       const { hash, salt } = authService.hashPassword(password);
-      await db.updateUserPassword(existing.id, hash, salt);
+      await userRepo.updatePassword(existing.id, hash, salt);
       console.log(`[AdminSeed] Updated administrator password: ${email}`);
     }
     return;
   }
 
   const { hash, salt } = authService.hashPassword(password);
-  await db.createUser({
+  await userRepo.createUser({
     email,
     passwordHash: hash,
     passwordSalt: salt,

@@ -316,6 +316,33 @@ export class SSEManager {
     return this.clients.size;
   }
 
+  public getActiveUserIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const client of this.clients.values()) {
+      ids.add(client.userId);
+    }
+    return ids;
+  }
+
+  public getUserConnectionCount(userId: string): number {
+    let count = 0;
+    for (const client of this.clients.values()) {
+      if (client.userId === userId) count++;
+    }
+    return count;
+  }
+
+  public disconnectUser(userId: string): number {
+    const toRemove: string[] = [];
+    for (const [id, client] of this.clients.entries()) {
+      if (client.userId === userId) toRemove.push(id);
+    }
+    for (const id of toRemove) {
+      this.removeClient(id);
+    }
+    return toRemove.length;
+  }
+
   private startHeartbeat(): void {
     if (this.heartbeatInterval) return;
 

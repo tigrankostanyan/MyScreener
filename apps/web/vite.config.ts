@@ -10,12 +10,14 @@ export default defineConfig(({ mode }) => {
   const serverEnv = loadEnv(mode, path.join(repoRoot, 'apps', 'server'), '');
   const apiPort = process.env.PORT ?? serverEnv.PORT ?? rootEnv.PORT ?? '3002';
   const apiTarget = process.env.API_PROXY_TARGET ?? rootEnv.API_PROXY_TARGET ?? `http://localhost:${apiPort}`;
+  process.env.API_PROXY_TARGET = apiTarget;
   const webPort = Number(process.env.WEB_PORT ?? rootEnv.WEB_PORT ?? 3001);
 
   // The browser always talks to `/api/*` on the web origin; the dev and preview
   // servers forward those calls to the standalone backend (apps/server).
   const proxy = {
     '/api': { target: apiTarget, changeOrigin: false, ws: true },
+    '/images': { target: apiTarget, changeOrigin: false },
   };
 
   return {
@@ -38,6 +40,12 @@ export default defineConfig(({ mode }) => {
         router: {
           routesDirectory: 'routes',
           generatedRouteTree: 'routeTree.gen.ts',
+        },
+        prerender: {
+          enabled: true,
+          autoStaticPathsDiscovery: true,
+          autoSubfolderIndex: true,
+          crawlLinks: false,
         },
       }),
       nitro(),

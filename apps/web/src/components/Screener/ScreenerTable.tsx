@@ -89,7 +89,7 @@ export const ScreenerTable: React.FC<ScreenerTableProps> = React.memo(({
   const rowVirtualizer = useVirtualizer({
     count: displayedTickers.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 54,
+    estimateSize: () => 60,
     overscan: 8,
   });
 
@@ -132,7 +132,7 @@ export const ScreenerTable: React.FC<ScreenerTableProps> = React.memo(({
           oiTf={oiTf}
           onSort={onSort}
         />
-        <tbody className="divide-y divide-divider/60 font-mono text-xs">
+        <tbody className="divide-y divide-white/[0.045] font-mono text-[13px]">
           {displayedTickers.length === 0 ? (
             <tr>
               <td colSpan={11}>

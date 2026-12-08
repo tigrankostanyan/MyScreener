@@ -52,16 +52,16 @@ export const SidebarNavItem: React.FC<SidebarNavItemProps> = ({
       }
       className={`w-full h-10 flex items-center px-3 rounded-lg text-[13px] font-medium transition-colors duration-150 group relative cursor-pointer whitespace-nowrap overflow-hidden ${
         isLocked
-          ? 'text-muted/65 hover:text-muted hover:bg-surface/40'
+          ? 'text-slate-500 hover:text-slate-400 hover:bg-white/[0.03]'
           : isActive
-            ? 'text-white font-semibold'
-            : 'text-muted hover:text-main hover:bg-surface/65'
+            ? 'text-slate-100 font-semibold'
+            : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
       }`}
     >
       <Icon
-        size={17}
+        size={16}
         className={`shrink-0 transition-colors duration-150 ${
-          isLocked ? 'text-muted/60' : isActive ? 'text-accent' : 'text-muted group-hover:text-main'
+          isLocked ? 'text-slate-600' : isActive ? 'text-accent' : 'text-slate-400 group-hover:text-slate-200'
         }`}
       />
       <div

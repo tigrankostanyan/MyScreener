@@ -66,13 +66,13 @@ export const ScreenerTableRow = React.memo(({
     if (ticker.lastPrice > prev) {
       lastFlashAt.current = now;
       el.animate(
-        [{ backgroundColor: 'rgba(14, 203, 129, 0.22)' }, { backgroundColor: 'transparent' }],
+        [{ backgroundColor: 'rgba(14, 203, 129, 0.13)' }, { backgroundColor: 'transparent' }],
         { duration: 600, easing: 'ease-out' },
       );
     } else if (ticker.lastPrice < prev) {
       lastFlashAt.current = now;
       el.animate(
-        [{ backgroundColor: 'rgba(246, 70, 93, 0.22)' }, { backgroundColor: 'transparent' }],
+        [{ backgroundColor: 'rgba(246, 70, 93, 0.13)' }, { backgroundColor: 'transparent' }],
         { duration: 600, easing: 'ease-out' },
       );
     }
@@ -80,11 +80,11 @@ export const ScreenerTableRow = React.memo(({
 
   const signalBg =
     signalColor === 'green'
-      ? 'bg-bid/8'
+      ? 'bg-bid/[0.045]'
       : signalColor === 'red'
-        ? 'bg-ask/8'
+        ? 'bg-ask/[0.05]'
         : signalColor === 'yellow'
-          ? 'bg-amber-500/8'
+          ? 'bg-amber-500/[0.05]'
           : '';
 
   const tfChange = ticker.changesByTimeframe?.[changeTf] ?? 0;
@@ -102,45 +102,45 @@ export const ScreenerTableRow = React.memo(({
       onClick={() => onSelectSymbol(ticker.symbol, ticker.exchange, ticker.marketType)}
       onMouseEnter={() => onHoverCoinEnter?.(ticker, rowIndex)}
       onMouseLeave={() => onHoverCoinLeave?.(rowKey)}
-      className={`cursor-pointer group ${signalBg} hover:bg-surface/85 transition-colors duration-150`}
+      className={`cursor-pointer group ${signalBg} hover:bg-white/[0.035] transition-colors duration-150`}
     >
       <td
-        className="py-2 px-3 text-center"
+        className="py-3 px-3 text-center"
         onClick={(e) => {
           e.stopPropagation();
           onToggleWatchlist(ticker.symbol, ticker.exchange, ticker.marketType);
         }}
       >
         <button
-          className="text-muted hover:text-[#F0B90B] transition-colors cursor-pointer"
+          className="text-slate-500 hover:text-[#F0B90B] transition-colors cursor-pointer"
           title={isWatchlisted ? t('screener.row.removeWatchlist') : t('screener.row.addWatchlist')}
         >
-          <Star size={14} className={isWatchlisted ? 'fill-[#F0B90B] text-[#F0B90B]' : 'text-muted'} />
+          <Star size={14} className={isWatchlisted ? 'fill-[#F0B90B] text-[#F0B90B]' : 'text-slate-500'} />
         </button>
       </td>
 
-      <td className="py-2.5 px-4 font-sans">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-panel border border-divider flex items-center justify-center text-[11px] font-bold shrink-0 tracking-tight">
+      <td className="py-3 px-4 font-sans">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-[11px] font-semibold shrink-0 tracking-tight">
             <span className={avatar.text}>{avatar.label}</span>
           </div>
           <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-main group-hover:text-accent transition-colors flex items-center gap-1.5">
-              <span className="font-bold tracking-tight text-main truncate">{ticker.symbol}</span>
+            <div className="text-[13px] font-semibold text-slate-100 group-hover:text-accent transition-colors flex items-center gap-1.5">
+              <span className="font-semibold tracking-tight text-slate-100 truncate">{ticker.symbol}</span>
               <Badge tone={ticker.marketType === 'FUTURES' ? 'purple' : 'sky'} className="uppercase">
                 {ticker.marketType === 'FUTURES' ? t('search.perp') : t('search.spot')}
               </Badge>
             </div>
-            <div className="text-[11px] text-muted font-medium">{ticker.exchange}</div>
+            <div className="text-[11px] text-slate-500 font-medium mt-0.5">{ticker.exchange}</div>
           </div>
         </div>
       </td>
 
       {(visibleColumns.price ?? true) && (
-        <td className="py-2.5 px-3 text-right">
-          <div className="font-semibold text-[13px] text-main tabular-nums">{`$${formatPrice(ticker.lastPrice)}`}</div>
+        <td className="py-3 px-3.5 text-right">
+          <div className="font-semibold text-[13px] text-slate-100 tabular-nums">{`$${formatPrice(ticker.lastPrice)}`}</div>
           {ticker.marketType === 'FUTURES' && ticker.markPrice && (
-            <div className="text-[11px] text-muted tabular-nums">
+            <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
               {t('screener.row.markPrice', { price: `$${formatPrice(ticker.markPrice)}` })}
             </div>
           )}
@@ -148,15 +148,15 @@ export const ScreenerTableRow = React.memo(({
       )}
 
       {(visibleColumns.change ?? true) && (
-        <td className="py-2.5 px-3 text-right">
-          <Badge tone={isPositive ? 'green' : 'red'} size="md" className="tabular-nums">
+        <td className="py-3 px-3.5 text-right">
+          <Badge tone={isPositive ? 'green' : 'red'} size="md" className="tabular-nums rounded-md px-2 py-0.5">
             {formatSignedPercent(tfChange)}
           </Badge>
         </td>
       )}
 
       {(visibleColumns.chart ?? true) && (
-        <td className="py-2 px-3 hidden md:table-cell">
+        <td className="py-2.5 px-3 hidden md:table-cell">
           <div className="flex justify-center">
             <MiniSparkline ticker={ticker} width={92} height={28} isPositive={isPositive} />
           </div>
@@ -164,67 +164,67 @@ export const ScreenerTableRow = React.memo(({
       )}
 
       {(visibleColumns.volume ?? true) && (
-        <td className="py-2.5 px-4 text-right hidden sm:table-cell text-main font-semibold text-[13px] tabular-nums">
+        <td className="py-3 px-4 text-right hidden sm:table-cell text-slate-200 font-medium text-[13px] tabular-nums">
           {`$${formatVolume(tfVolume)}`}
         </td>
       )}
 
       {(visibleColumns.spread ?? true) && (
-        <td className="py-2.5 px-3 text-right hidden lg:table-cell tabular-nums text-xs">
+        <td className="py-3 px-3.5 text-right hidden lg:table-cell tabular-nums text-[13px]">
           {ticker.spreadPercent !== undefined ? (
-            <span className={ticker.spreadPercent > 0.3 ? 'text-amber-400 font-semibold' : 'text-main'}>
+            <span className={ticker.spreadPercent > 0.3 ? 'text-amber-400 font-semibold' : 'text-slate-300'}>
               {`${formatAmount(ticker.spreadPercent, 3)}%`}
             </span>
           ) : (
-            <span className="text-muted text-xs">--</span>
+            <span className="text-slate-600 text-xs">--</span>
           )}
         </td>
       )}
 
       {(visibleColumns.funding ?? true) && (
-        <td className="py-2.5 px-3 text-right hidden lg:table-cell tabular-nums text-xs">
+        <td className="py-3 px-3.5 text-right hidden lg:table-cell tabular-nums text-[13px]">
           {ticker.fundingRate !== undefined ? (
             (() => {
               const pct = ticker.fundingRate * 100;
               const isExtreme = Math.abs(pct) >= 0.05;
               const cls =
                 pct > 0
-                  ? isExtreme ? 'text-bid font-bold' : 'text-bid/90'
+                  ? isExtreme ? 'text-bid font-semibold' : 'text-bid/90'
                   : pct < 0
-                    ? isExtreme ? 'text-ask font-bold' : 'text-ask/90'
-                    : 'text-muted';
+                    ? isExtreme ? 'text-ask font-semibold' : 'text-ask/90'
+                    : 'text-slate-500';
               return <span className={cls}>{`${pct >= 0 ? '+' : ''}${pct.toFixed(4)}%`}</span>;
             })()
           ) : (
-            <span className="text-muted text-xs">--</span>
+            <span className="text-slate-600 text-xs">--</span>
           )}
         </td>
       )}
 
       {(visibleColumns.oi ?? true) && (
-        <td className="py-2.5 px-3 text-right hidden xl:table-cell tabular-nums">
+        <td className="py-3 px-3.5 text-right hidden xl:table-cell tabular-nums">
           {ticker.openInterest !== undefined && ticker.openInterest > 0 ? (
             <div>
-              <div className="text-main font-medium text-xs">{`$${formatVolume(ticker.openInterest)}`}</div>
+              <div className="text-slate-200 font-medium text-[13px]">{`$${formatVolume(ticker.openInterest)}`}</div>
               {oiChg !== undefined && (
-                <div className={`text-[11px] font-semibold ${oiChg >= 0 ? 'text-bid' : 'text-ask'}`}>
+                <div className={`text-[11px] font-medium mt-0.5 ${oiChg >= 0 ? 'text-bid' : 'text-ask'}`}>
                   {formatSignedPercent(oiChg)}
                 </div>
               )}
             </div>
           ) : (
-            <span className="text-muted text-xs">--</span>
+            <span className="text-slate-600 text-xs">--</span>
           )}
         </td>
       )}
 
       {(visibleColumns.walls ?? true) && (
-        <td className="py-2.5 px-4 text-center">
+        <td className="py-3 px-4 text-center">
           {totalWalls > 0 ? (
             <Badge
               tone={primaryWall?.state === 'FORMING' ? 'yellow' : primaryWall?.side === 'BID' ? 'green' : 'red'}
               size="md"
-              className="gap-1.5 uppercase tracking-wide"
+              className="gap-1.5 uppercase tracking-wide rounded-md"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-current" />
               {primaryWall?.state === 'FORMING'
@@ -234,13 +234,13 @@ export const ScreenerTableRow = React.memo(({
                   : t('screener.row.wallAsk')}
             </Badge>
           ) : (
-            <span className="text-xs text-muted">--</span>
+            <span className="text-xs text-slate-600">--</span>
           )}
         </td>
       )}
 
       {(visibleColumns.blacklist ?? true) && (
-        <td className="py-2.5 px-3 text-center">
+        <td className="py-3 px-3 text-center">
           <div className="flex items-center justify-center">
             <button
               type="button"
@@ -250,7 +250,7 @@ export const ScreenerTableRow = React.memo(({
               }}
               title={t('screener.row.hideSymbol', { symbol: ticker.symbol })}
               aria-label={t('screener.row.hideSymbolAria', { symbol: ticker.symbol })}
-              className="opacity-0 group-hover:opacity-100 focus:opacity-100 flex items-center justify-center w-7 h-7 rounded-md bg-surface border border-divider/60 text-muted hover:bg-ask/20 hover:border-ask/50 hover:text-ask transition-all cursor-pointer"
+              className="opacity-0 group-hover:opacity-100 focus:opacity-100 flex items-center justify-center w-7 h-7 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-400 hover:bg-ask/15 hover:border-ask/40 hover:text-ask transition-all cursor-pointer"
             >
               <Ban size={13} />
             </button>

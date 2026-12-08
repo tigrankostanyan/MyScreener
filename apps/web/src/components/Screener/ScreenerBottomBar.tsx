@@ -123,24 +123,24 @@ export const ScreenerBottomBar: React.FC<ScreenerBottomBarProps> = ({
   }
 
   return (
-    <div className="min-h-10 py-1.5 bg-surface border-t border-divider px-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted flex-none">
+    <div className="min-h-10 py-2 bg-[#0E131D] border-t border-white/[0.06] px-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 flex-none">
       <div className="flex flex-wrap items-center gap-2">
         <span>
-          {t('screener.bottom.showing')} <strong className="text-main font-mono">{shownCount}</strong>{' '}
-          {t('screener.bottom.of')} <strong className="text-main font-mono">{totalCount}</strong>{' '}
+          {t('screener.bottom.showing')} <strong className="text-slate-100 font-mono tabular-nums">{shownCount}</strong>{' '}
+          {t('screener.bottom.of')} <strong className="text-slate-100 font-mono tabular-nums">{totalCount}</strong>{' '}
           {t('screener.bottom.instruments')}
         </span>
 
         {chips.map((chip) => (
           <span
             key={chip.key}
-            className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md bg-panel border border-divider text-main text-[11px] font-medium"
+            className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-slate-200 text-xs font-medium"
           >
             <span>{chip.label}</span>
             <button
               type="button"
               onClick={chip.onRemove}
-              className="p-0.5 rounded hover:bg-surface text-muted hover:text-white cursor-pointer"
+              className="p-0.5 rounded hover:bg-white/[0.08] text-slate-400 hover:text-slate-100 cursor-pointer"
               aria-label={t('screener.bottom.removeFilterAria', { label: chip.label })}
             >
               <X size={11} />
@@ -152,7 +152,7 @@ export const ScreenerBottomBar: React.FC<ScreenerBottomBarProps> = ({
           <button
             type="button"
             onClick={() => setFilters({ ...DEFAULT_SCREENER_FILTERS })}
-            className="inline-flex items-center gap-1 text-[11px] text-muted hover:text-accent transition-colors cursor-pointer font-medium"
+            className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-accent transition-colors cursor-pointer font-medium"
           >
             <RotateCcw size={11} />
             <span>{t('screener.bottom.resetAll')}</span>
@@ -164,7 +164,7 @@ export const ScreenerBottomBar: React.FC<ScreenerBottomBarProps> = ({
         <button
           type="button"
           onClick={onScrollToTop}
-          className="inline-flex items-center gap-1 px-2.5 py-1 bg-panel hover:bg-panel/80 border border-divider rounded-md text-main text-[11px] font-medium transition cursor-pointer"
+          className="inline-flex items-center gap-1 h-7 px-2.5 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-md text-slate-200 text-xs font-medium transition-colors cursor-pointer"
           title={t('screener.bottom.scrollTopTitle')}
         >
           <ArrowUp size={12} />

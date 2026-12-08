@@ -1,8 +1,5 @@
-const API_BASE = ((import.meta as any).env?.VITE_API_URL || '').trim().replace(/\/+$/, '');
-
 export function apiUrl(path: string): string {
-  if (!API_BASE || /^https?:\/\//i.test(path)) return path;
-  return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+  return path;
 }
 
 export class ApiError extends Error {
@@ -51,10 +48,11 @@ async function parseBody(response: Response): Promise<any> {
 }
 
 export async function authFetch<T>(url: string, options?: RequestInit, retry = true): Promise<T> {
+  const isFormData = typeof FormData !== 'undefined' && options?.body instanceof FormData;
   const response = await fetch(apiUrl(url), {
     ...options,
     headers: {
-      'Content-Type': 'application/json',
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(options?.headers || {}),
     },
     credentials: 'include',

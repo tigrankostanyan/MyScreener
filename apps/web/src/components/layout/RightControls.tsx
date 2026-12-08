@@ -110,15 +110,15 @@ export const RightControls: React.FC = () => {
         </button>
       ) : (
         <button
-          onClick={() => openPricing()}
+          onClick={() => (isAdmin ? navigate({ to: '/admin' }) : openPricing())}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
             plan === 'ADVANCED' || plan === 'PRO'
               ? 'bg-accent/15 border-accent/40 text-accent hover:bg-accent/25'
               : plan === 'ADMIN'
-                ? 'bg-surface border-divider text-accent hover:border-accent/50'
+                ? 'bg-[#168FD6]/15 border-[#168FD6]/40 text-[#24C4E8] hover:bg-[#168FD6]/25'
                 : 'bg-accent hover:bg-accent/90 border-accent text-white shadow-sm'
           }`}
-          title={t('controls.viewPlanBilling')}
+          title={isAdmin ? 'Open Admin Panel' : t('controls.viewPlanBilling')}
         >
           {plan === 'ADVANCED' ? <Sparkles size={13} /> : plan === 'PRO' ? <Zap size={13} /> : <Shield size={13} />}
           <span className={plan === 'FREE' ? '' : 'font-mono text-xs'}>

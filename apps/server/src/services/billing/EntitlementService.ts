@@ -6,7 +6,7 @@ import {
   NotificationChannelType, 
   SubscriptionPlanId 
 } from '../../types/index.js';
-import { DatabaseService } from '../../db/database.js';
+import { userRepo, subscriptionRepo } from '../../repositories/index.js';
 import { getPlanDefinition } from './planConfig.js';
 import { UsageService } from './UsageService.js';
 import { TradingService } from '../trading/TradingService.js';
@@ -15,11 +15,9 @@ import { TradingMode } from '../../types/trading.js';
 
 export class EntitlementService {
   private static instance: EntitlementService;
-  private db: DatabaseService;
   private usageService: UsageService;
 
   private constructor() {
-    this.db = DatabaseService.getInstance();
     this.usageService = UsageService.getInstance();
   }
 
@@ -31,14 +29,14 @@ export class EntitlementService {
   }
 
   private async isAdminUser(userId: string): Promise<boolean> {
-    const user = await this.db.getUserById(userId);
+    const user = await userRepo.findById(userId);
     return (user?.role ?? '').toUpperCase() === 'ADMIN';
   }
 
   public async canCreateAlert(userId: string, rule: Partial<AlertRule>): Promise<EntitlementCheckResult> {
     if (await this.isAdminUser(userId)) return { allowed: true };
 
-    const sub = await this.db.getUserSubscription(userId);
+    const sub = await subscriptionRepo.getByUser(userId);
     const plan = getPlanDefinition(sub.plan);
     const usage = await this.usageService.getUsage(userId);
 
@@ -103,7 +101,7 @@ export class EntitlementService {
   public async canAddWatchlistItem(userId: string, exchange?: ExchangeId): Promise<EntitlementCheckResult> {
     if (await this.isAdminUser(userId)) return { allowed: true };
 
-    const sub = await this.db.getUserSubscription(userId);
+    const sub = await subscriptionRepo.getByUser(userId);
     const plan = getPlanDefinition(sub.plan);
     const usage = await this.usageService.getUsage(userId);
 
@@ -131,7 +129,7 @@ export class EntitlementService {
   public async canUseCrossExchangeAggregation(userId: string): Promise<EntitlementCheckResult> {
     if (await this.isAdminUser(userId)) return { allowed: true };
 
-    const sub = await this.db.getUserSubscription(userId);
+    const sub = await subscriptionRepo.getByUser(userId);
     const plan = getPlanDefinition(sub.plan);
 
     if (!plan.limits.crossExchangeAggregation) {
@@ -148,7 +146,7 @@ export class EntitlementService {
   public async canUseAdvancedFilters(userId: string): Promise<EntitlementCheckResult> {
     if (await this.isAdminUser(userId)) return { allowed: true };
 
-    const sub = await this.db.getUserSubscription(userId);
+    const sub = await subscriptionRepo.getByUser(userId);
     const plan = getPlanDefinition(sub.plan);
 
     if (!plan.limits.advancedFilters) {
@@ -165,7 +163,7 @@ export class EntitlementService {
   public async canAccessHistory(userId: string, requestedDays: number): Promise<EntitlementCheckResult> {
     if (await this.isAdminUser(userId)) return { allowed: true };
 
-    const sub = await this.db.getUserSubscription(userId);
+    const sub = await subscriptionRepo.getByUser(userId);
     const plan = getPlanDefinition(sub.plan);
 
     if (requestedDays > plan.limits.wallHistoryAccessDays) {
@@ -183,7 +181,7 @@ export class EntitlementService {
   public async canUseChannel(userId: string, channel: NotificationChannelType): Promise<EntitlementCheckResult> {
     if (await this.isAdminUser(userId)) return { allowed: true };
 
-    const sub = await this.db.getUserSubscription(userId);
+    const sub = await subscriptionRepo.getByUser(userId);
     const plan = getPlanDefinition(sub.plan);
 
     if (!plan.limits.allowedNotificationChannels.includes(channel)) {
@@ -200,7 +198,7 @@ export class EntitlementService {
   public async canTrade(userId: string, exchange: ExchangeId, mode: TradingMode, kind: 'ACCOUNT' | 'ORDER' = 'ORDER'): Promise<EntitlementCheckResult> {
     if (await this.isAdminUser(userId)) return { allowed: true };
 
-    const sub = await this.db.getUserSubscription(userId);
+    const sub = await subscriptionRepo.getByUser(userId);
     const plan = getPlanDefinition(sub.plan);
 
     if (!plan.limits.tradingEnabled) {
@@ -268,7 +266,7 @@ export class EntitlementService {
       };
     }
 
-    const sub = await this.db.getUserSubscription(userId);
+    const sub = await subscriptionRepo.getByUser(userId);
     const plan = getPlanDefinition(sub.plan);
 
     if (notionalUsd > plan.limits.maxOrderNotionalUsd) {

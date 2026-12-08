@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { DatabaseService } from '../../db/database.js';
+import { telegramRepo, userRepo, notificationRepo } from '../../repositories/index.js';
 import { 
   NotificationChannelType, 
   NotificationDelivery, 
@@ -13,10 +13,8 @@ export const TELEGRAM_BOT_USERNAME = 'QuantScreenAlertsBot';
 
 export class TelegramLinkingService {
   private static instance: TelegramLinkingService;
-  private db: DatabaseService;
 
   private constructor() {
-    this.db = DatabaseService.getInstance();
   }
 
   public static getInstance(): TelegramLinkingService {
@@ -34,7 +32,7 @@ export class TelegramLinkingService {
     const rawToken = crypto.randomBytes(24).toString('hex');
     const tokenHash = this.hashToken(rawToken);
 
-    const record = await this.db.createTelegramLinkToken(userId, tokenHash, ttlMs);
+    const record = await telegramRepo.createLinkToken(userId, tokenHash, ttlMs);
     const deepLink = `https://t.me/${TELEGRAM_BOT_USERNAME}?start=${rawToken}`;
 
     return {
@@ -70,7 +68,7 @@ export class TelegramLinkingService {
     }
 
     const tokenHash = this.hashToken(rawToken.trim());
-    const tokenRecord = await this.db.getTelegramLinkTokenByHash(tokenHash);
+    const tokenRecord = await telegramRepo.findTokenByHash(tokenHash);
 
     if (!tokenRecord) {
       return {
@@ -99,7 +97,7 @@ export class TelegramLinkingService {
     const tgUserId = String(tgUser.id);
     const tgChatId = String(tgUser.chat_id);
 
-    const existingLink = await this.db.getTelegramLinkByTelegramUserId(tgUserId);
+    const existingLink = await telegramRepo.findByTelegramUserId(tgUserId);
     if (existingLink && existingLink.userId !== tokenRecord.userId && existingLink.enabled) {
       return {
         success: false,
@@ -108,13 +106,13 @@ export class TelegramLinkingService {
       };
     }
 
-    await this.db.markTelegramLinkTokenUsed(tokenRecord.id);
+    await telegramRepo.markTokenUsed(tokenRecord.id);
 
     const cleanUsername = tgUser.username 
       ? `@${tgUser.username.replace(/^@/, '')}` 
       : [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ') || 'Telegram User';
 
-    const link = await this.db.saveUserTelegramLink({
+    const link = await telegramRepo.saveLink({
       userId: tokenRecord.userId,
       telegramChatId: tgChatId,
       telegramUserId: tgUserId,
@@ -122,7 +120,7 @@ export class TelegramLinkingService {
       enabled: true
     });
 
-    await this.db.addAuditLog({
+    await userRepo.addAuditLog({
       userId: tokenRecord.userId,
       action: 'TELEGRAM_ACCOUNT_LINKED',
       resource: 'TELEGRAM',
@@ -149,8 +147,8 @@ export class TelegramLinkingService {
   }
 
   public async getStatus(userId: string): Promise<TelegramStatusResponse> {
-    const link = await this.db.getUserTelegramLink(userId);
-    const settings = await this.db.getUserSettings(userId);
+    const link = await telegramRepo.findByUser(userId);
+    const settings = await userRepo.getSettings(userId);
 
     const chatId = link?.telegramChatId || settings.telegramChatId;
     const isConnected = Boolean(link?.enabled && chatId);
@@ -167,10 +165,10 @@ export class TelegramLinkingService {
   }
 
   public async disconnect(userId: string, ip?: string): Promise<void> {
-    const existing = await this.db.getUserTelegramLink(userId);
-    await this.db.disconnectUserTelegram(userId);
+    const existing = await telegramRepo.findByUser(userId);
+    await telegramRepo.disconnect(userId);
 
-    await this.db.addAuditLog({
+    await userRepo.addAuditLog({
       userId,
       action: 'TELEGRAM_ACCOUNT_DISCONNECTED',
       resource: 'TELEGRAM',
@@ -195,7 +193,7 @@ export class TelegramLinkingService {
     const botToken = process.env.TELEGRAM_BOT_TOKEN;
     if (!botToken) {
       const deliveryId = `ntd_test_${Math.random().toString(36).substring(2, 9)}`;
-      await this.db.recordNotificationDelivery({
+      await notificationRepo.record({
         id: deliveryId,
         userId,
         channel: 'TELEGRAM',
@@ -224,7 +222,7 @@ export class TelegramLinkingService {
       const result = await this.sendTelegramMessage(status.telegramChatId, text);
 
       if (result.ok) {
-        await this.db.recordNotificationDelivery({
+        await notificationRepo.record({
           id: deliveryId,
           userId,
           channel: 'TELEGRAM',
@@ -245,7 +243,7 @@ export class TelegramLinkingService {
         };
       } else {
         const errorMsg = result.description || `HTTP ${result.error_code || 400}`;
-        await this.db.recordNotificationDelivery({
+        await notificationRepo.record({
           id: deliveryId,
           userId,
           channel: 'TELEGRAM',
@@ -265,7 +263,7 @@ export class TelegramLinkingService {
         };
       }
     } catch (err: any) {
-      await this.db.recordNotificationDelivery({
+      await notificationRepo.record({
         id: deliveryId,
         userId,
         channel: 'TELEGRAM',
@@ -371,7 +369,7 @@ export class TelegramLinkingService {
     }
 
     if (text === '/status' || text === '/help') {
-      const link = await this.db.getTelegramLinkByTelegramUserId(String(from.id));
+      const link = await telegramRepo.findByTelegramUserId(String(from.id));
       if (link && link.enabled) {
         await this.sendTelegramMessage(
           chat.id,

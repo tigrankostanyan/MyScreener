@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { ArrowRight } from 'lucide-react';
 import { motion, useMotionValueEvent, useScroll } from 'motion/react';
 import { useI18n } from '@/i18n';
+import { useSiteBranding } from '@/providers/SiteBrandingProvider';
 import { CoinConstellation } from './CoinConstellation';
 import { ONBOARDING_STEPS } from './numbersData';
 import { ScrollRevealRise } from './ScrollChoreo';
@@ -13,10 +14,22 @@ interface NumbersSectionProps {
 
 export function NumbersSection({ primaryCtaTo = '/login' }: NumbersSectionProps) {
   const { t, tr } = useI18n();
+  const { stepsSection } = useSiteBranding();
   const [activeStep, setActiveStep] = useState(0);
   const [inView, setInView] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const stepsContainerRef = useRef<HTMLDivElement>(null);
+
+  const steps =
+    stepsSection?.items && stepsSection.items.length > 0
+      ? stepsSection.items.map((item) => ({
+          num: item.num,
+          titleEn: item.title,
+          titleRu: item.title,
+          descriptionEn: item.description,
+          descriptionRu: item.description,
+        }))
+      : ONBOARDING_STEPS;
 
   const { scrollYProgress: stepsScrollProgress } = useScroll({
     target: stepsContainerRef,
@@ -25,8 +38,8 @@ export function NumbersSection({ primaryCtaTo = '/login' }: NumbersSectionProps)
 
   useMotionValueEvent(stepsScrollProgress, 'change', (latest) => {
     const idx = Math.min(
-      ONBOARDING_STEPS.length - 1,
-      Math.max(0, Math.floor(latest * ONBOARDING_STEPS.length))
+      steps.length - 1,
+      Math.max(0, Math.floor(latest * steps.length))
     );
     setActiveStep((prev) => (prev === idx ? prev : idx));
   });
@@ -66,18 +79,19 @@ export function NumbersSection({ primaryCtaTo = '/login' }: NumbersSectionProps)
               <div>
                 <h2 className="landing-display text-5xl sm:text-7xl lg:text-[74px] xl:text-[86px] leading-[1.01] tracking-tight">
                   <span className="text-white block">
-                    {tr('Start Screening', 'Начните скрининг')}
+                    {stepsSection?.title || tr('Start Screening', 'Начните скрининг')}
                   </span>
                   <span className="text-ms-gradient block">
-                    {tr('in Minutes', 'за пару минут')}
+                    {stepsSection?.accentTitle || tr('in Minutes', 'за пару минут')}
                   </span>
                 </h2>
 
                 <p className="mt-7 text-base sm:text-lg lg:text-[19px] text-slate-400 leading-relaxed max-w-xl">
-                  {tr(
-                    'Connect to 10+ global exchanges with real-time 250ms L2 wall detection, cross-venue imbalance tracking, and instant Telegram alerts.',
-                    'Подключайтесь к 10+ мировым биржам с детекцией стен L2 за 250 мс, контролем дисбаланса стакана и мгновенными алертами в Telegram.'
-                  )}
+                  {stepsSection?.subtitle ||
+                    tr(
+                      'Connect to 10+ global exchanges with real-time 250ms L2 wall detection, cross-venue imbalance tracking, and instant Telegram alerts.',
+                      'Подключайтесь к 10+ мировым биржам с детекцией стен L2 за 250 мс, контролем дисбаланса стакана и мгновенными алертами в Telegram.'
+                    )}
                 </p>
               </div>
 
@@ -106,7 +120,7 @@ export function NumbersSection({ primaryCtaTo = '/login' }: NumbersSectionProps)
               </div>
 
               <div className="flex flex-col justify-between gap-9 sm:gap-11 h-full">
-                {ONBOARDING_STEPS.map((step, idx) => {
+                {steps.map((step, idx) => {
                   const isActive = idx === activeStep;
                   return (
                     <button

@@ -2,9 +2,11 @@ export const screenerEn = {
   'screener.hiddenToast': 'Hidden {symbol} from screener',
   'screener.undo': 'Undo',
 
+  'screener.market.prefix': 'Market',
   'screener.market.all': 'All',
   'screener.market.spot': 'Spot',
   'screener.market.futures': 'Futures',
+  'screener.category.prefix': 'Asset',
   'screener.category.all': 'All',
   'screener.category.crypto': 'Crypto',
   'screener.category.stocks': 'Stocks',
@@ -213,9 +215,11 @@ export const screenerRu: Record<keyof typeof screenerEn, string> = {
   'screener.hiddenToast': 'Тикер {symbol} скрыт из скринера',
   'screener.undo': 'Отменить',
 
+  'screener.market.prefix': 'Рынок',
   'screener.market.all': 'Все',
   'screener.market.spot': 'Спот',
   'screener.market.futures': 'Фьючерсы',
+  'screener.category.prefix': 'Актив',
   'screener.category.all': 'Все',
   'screener.category.crypto': 'Крипто',
   'screener.category.stocks': 'Акции',

@@ -1,6 +1,6 @@
 import { ExchangeId, MarketType } from '../../types/index.js';
 import { OrderType } from '../../types/trading.js';
-import { DatabaseService } from '../../db/database.js';
+import { subscriptionRepo } from '../../repositories/index.js';
 import { TradingOrderRepository } from '../../repositories/TradingOrderRepository.js';
 import { MarketStateService } from '../market-data/MarketStateService.js';
 import { getPlanDefinition } from '../billing/planConfig.js';
@@ -22,7 +22,6 @@ export interface TradingRiskLimits {
 
 export class TradingRiskService {
   private static instance: TradingRiskService;
-  private readonly db = DatabaseService.getInstance();
   private readonly orderRepo = new TradingOrderRepository();
   private readonly marketState = MarketStateService.getInstance();
 
@@ -62,7 +61,7 @@ export class TradingRiskService {
   }
 
   public async getLimits(userId: string): Promise<TradingRiskLimits> {
-    const subscription = await this.db.getUserSubscription(userId);
+    const subscription = await subscriptionRepo.getByUser(userId);
     const plan = getPlanDefinition(subscription.plan);
     return {
       maxOrderNotionalUsd: plan.limits.maxOrderNotionalUsd,

@@ -145,7 +145,7 @@ export function LandingNavbar({
                 'radial-gradient(ellipse 65% 65% at 45% 50%, rgba(36,196,232,0.16) 0%, rgba(22,143,214,0.05) 55%, transparent 78%)',
             }}
           />
-          <span className="relative z-10 transition-[filter] duration-300 group-hover:drop-shadow-[0_0_8px_rgba(36,196,232,0.36)] group-active:drop-shadow-[0_0_12px_rgba(36,196,232,0.58)]">
+          <span className="relative z-10 transition-[filter] duration-300 group-hover:drop-shadow-[0_0_8px_rgba(36,196,232,0.36)] group-active:drop-shadow-[0_0_12px_rgba(36,196,232,0.58)] flex items-center gap-2.5">
             <BrandLogo lockup="horizontal" theme="dark" size={38} priority />
           </span>
         </motion.button>

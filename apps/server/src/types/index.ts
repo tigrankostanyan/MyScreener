@@ -438,6 +438,8 @@ export interface UserProfile {
   email: string;
   name: string;
   role: UserRole;
+  status?: 'active' | 'suspended';
+  lastActiveAt?: number;
   createdAt: number;
   trialStartDate?: number;
   trialEndDate?: number;

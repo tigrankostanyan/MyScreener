@@ -1,5 +1,5 @@
 import { CandleData, ExchangeId, MarketTicker, MarketType, OrderBookSnapshot, ScreenerFilters, Trade } from '../../types/index.js';
-import { DatabaseService } from '../../db/database.js';
+import { blacklistRepo } from '../../repositories/index.js';
 import { CandleEngine } from './CandleEngine.js';
 import { config } from '../../config/index.js';
 import { parseSymbolPair } from '../../utils/symbolParser.js';
@@ -19,13 +19,11 @@ export class MarketStateService {
   private blacklistRefreshInFlight: Promise<Array<{ symbol?: string | null; exchange?: string | null; category?: string | null }>> | null = null;
   private readonly BLACKLIST_TTL_MS = 5000;
 
-  private db: DatabaseService;
   private candleEngine: CandleEngine;
 
   private constructor() {
-    this.db = DatabaseService.getInstance();
     this.candleEngine = CandleEngine.getInstance();
-    this.db.onBlacklistChange(() => this.invalidateBlacklistCache());
+    blacklistRepo.onChange(() => this.invalidateBlacklistCache());
   }
 
   public static getInstance(): MarketStateService {
@@ -132,7 +130,7 @@ export class MarketStateService {
       return this.blacklistCache;
     }
     if (!this.blacklistRefreshInFlight) {
-      this.blacklistRefreshInFlight = this.db.getBlacklist().then((rows) => {
+      this.blacklistRefreshInFlight = blacklistRepo.findAll().then((rows) => {
         this.blacklistCache = rows;
         this.blacklistLoadedAt = Date.now();
         return rows;
@@ -258,7 +256,7 @@ export class MarketStateService {
     let list = allTickers;
 
     if (filters.hideBlacklisted) {
-      const blacklist = await this.db.getBlacklist();
+      const blacklist = await blacklistRepo.findAll();
       if (blacklist.length > 0) {
         list = list.filter((t) => !this.matchesBlacklist(blacklist, t.symbol, t.exchange, t.category));
       }

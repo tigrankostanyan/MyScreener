@@ -11,6 +11,7 @@ import {
   RootLoading,
 } from './-route-boundaries';
 import { I18nProvider } from '@/i18n';
+import { SiteBrandingProvider } from '@/providers/SiteBrandingProvider';
 import '@fontsource-variable/manrope';
 import './globals.css';
 
@@ -29,7 +30,6 @@ export const Route = createRootRoute({
     links: [
       { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
       { rel: 'icon', href: '/favicon.png', type: 'image/png' },
-      { rel: 'apple-touch-icon', href: '/brand/myscreener-icon-128.png' },
     ],
   }),
   component: RootComponent,
@@ -78,7 +78,9 @@ function RootComponent() {
       </head>
       <body className="bg-primary text-main antialiased font-sans">
         <I18nProvider>
-          <Outlet />
+          <SiteBrandingProvider>
+            <Outlet />
+          </SiteBrandingProvider>
         </I18nProvider>
         <Scripts />
       </body>

@@ -11,12 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteRouteImport } from './routes/_app/route'
+import { Route as AdminRouteRouteImport } from './routes/admin/route'
 import { Route as AupRouteImport } from './routes/aup'
 import { Route as CookiesRouteImport } from './routes/cookies'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as TermsRouteImport } from './routes/terms'
-import { Route as AppAdminRouteImport } from './routes/_app/admin'
 import { Route as AppAlertsRouteImport } from './routes/_app/alerts'
 import { Route as AppArbitrageRouteImport } from './routes/_app/arbitrage'
 import { Route as AppBlacklistRouteImport } from './routes/_app/blacklist'
@@ -33,7 +33,18 @@ import { Route as AppTradingRouteImport } from './routes/_app/trading'
 import { Route as AppWallsRouteImport } from './routes/_app/walls'
 import { Route as AppWatchlistsRouteImport } from './routes/_app/watchlists'
 import { Route as AppWhalesRouteImport } from './routes/_app/whales'
+import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AdminDeliveriesRouteImport } from './routes/admin/deliveries'
+import { Route as AdminDiagnosticsRouteImport } from './routes/admin/diagnostics'
+import { Route as AdminMediaRouteImport } from './routes/admin/media'
+import { Route as AdminPaymentsRouteImport } from './routes/admin/payments'
+import { Route as AdminPlansRouteImport } from './routes/admin/plans'
+import { Route as AdminUsersRouteImport } from './routes/admin/users'
 import { Route as AdminLoginRouteImport } from './routes/admin_.login'
+import { Route as AdminPagesHeroRouteImport } from './routes/admin/pages.hero'
+import { Route as AdminPagesReviewsRouteImport } from './routes/admin/pages.reviews'
+import { Route as AdminPagesSiteRouteImport } from './routes/admin/pages.site'
+import { Route as AdminPagesStepsRouteImport } from './routes/admin/pages.steps'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -42,6 +53,11 @@ const IndexRoute = IndexRouteImport.update({
 } as any)
 const AppRouteRoute = AppRouteRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRouteRoute = AdminRouteRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AupRoute = AupRouteImport.update({
@@ -68,11 +84,6 @@ const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
   getParentRoute: () => rootRouteImport,
-} as any)
-const AppAdminRoute = AppAdminRouteImport.update({
-  id: '/admin',
-  path: '/admin',
-  getParentRoute: () => AppRouteRoute,
 } as any)
 const AppAlertsRoute = AppAlertsRouteImport.update({
   id: '/alerts',
@@ -154,20 +165,75 @@ const AppWhalesRoute = AppWhalesRouteImport.update({
   path: '/whales',
   getParentRoute: () => AppRouteRoute,
 } as any)
+const AdminIndexRoute = AdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminDeliveriesRoute = AdminDeliveriesRouteImport.update({
+  id: '/deliveries',
+  path: '/deliveries',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminDiagnosticsRoute = AdminDiagnosticsRouteImport.update({
+  id: '/diagnostics',
+  path: '/diagnostics',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminMediaRoute = AdminMediaRouteImport.update({
+  id: '/media',
+  path: '/media',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminPaymentsRoute = AdminPaymentsRouteImport.update({
+  id: '/payments',
+  path: '/payments',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminPlansRoute = AdminPlansRouteImport.update({
+  id: '/plans',
+  path: '/plans',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminUsersRoute = AdminUsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminLoginRoute = AdminLoginRouteImport.update({
   id: '/admin_/login',
   path: '/admin/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminPagesHeroRoute = AdminPagesHeroRouteImport.update({
+  id: '/pages/hero',
+  path: '/pages/hero',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminPagesReviewsRoute = AdminPagesReviewsRouteImport.update({
+  id: '/pages/reviews',
+  path: '/pages/reviews',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminPagesSiteRoute = AdminPagesSiteRouteImport.update({
+  id: '/pages/site',
+  path: '/pages/site',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminPagesStepsRoute = AdminPagesStepsRouteImport.update({
+  id: '/pages/steps',
+  path: '/pages/steps',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRouteRouteWithChildren
   '/aup': typeof AupRoute
   '/cookies': typeof CookiesRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
-  '/admin': typeof AppAdminRoute
   '/alerts': typeof AppAlertsRoute
   '/arbitrage': typeof AppArbitrageRoute
   '/blacklist': typeof AppBlacklistRoute
@@ -184,7 +250,18 @@ export interface FileRoutesByFullPath {
   '/walls': typeof AppWallsRoute
   '/watchlists': typeof AppWatchlistsRoute
   '/whales': typeof AppWhalesRoute
+  '/admin/deliveries': typeof AdminDeliveriesRoute
+  '/admin/diagnostics': typeof AdminDiagnosticsRoute
+  '/admin/media': typeof AdminMediaRoute
+  '/admin/payments': typeof AdminPaymentsRoute
+  '/admin/plans': typeof AdminPlansRoute
+  '/admin/users': typeof AdminUsersRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin/': typeof AdminIndexRoute
+  '/admin/pages/hero': typeof AdminPagesHeroRoute
+  '/admin/pages/reviews': typeof AdminPagesReviewsRoute
+  '/admin/pages/site': typeof AdminPagesSiteRoute
+  '/admin/pages/steps': typeof AdminPagesStepsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -193,7 +270,6 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
-  '/admin': typeof AppAdminRoute
   '/alerts': typeof AppAlertsRoute
   '/arbitrage': typeof AppArbitrageRoute
   '/blacklist': typeof AppBlacklistRoute
@@ -210,18 +286,29 @@ export interface FileRoutesByTo {
   '/walls': typeof AppWallsRoute
   '/watchlists': typeof AppWatchlistsRoute
   '/whales': typeof AppWhalesRoute
+  '/admin/deliveries': typeof AdminDeliveriesRoute
+  '/admin/diagnostics': typeof AdminDiagnosticsRoute
+  '/admin/media': typeof AdminMediaRoute
+  '/admin/payments': typeof AdminPaymentsRoute
+  '/admin/plans': typeof AdminPlansRoute
+  '/admin/users': typeof AdminUsersRoute
   '/admin/login': typeof AdminLoginRoute
+  '/admin': typeof AdminIndexRoute
+  '/admin/pages/hero': typeof AdminPagesHeroRoute
+  '/admin/pages/reviews': typeof AdminPagesReviewsRoute
+  '/admin/pages/site': typeof AdminPagesSiteRoute
+  '/admin/pages/steps': typeof AdminPagesStepsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_app': typeof AppRouteRouteWithChildren
+  '/admin': typeof AdminRouteRouteWithChildren
   '/aup': typeof AupRoute
   '/cookies': typeof CookiesRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
-  '/_app/admin': typeof AppAdminRoute
   '/_app/alerts': typeof AppAlertsRoute
   '/_app/arbitrage': typeof AppArbitrageRoute
   '/_app/blacklist': typeof AppBlacklistRoute
@@ -238,18 +325,29 @@ export interface FileRoutesById {
   '/_app/walls': typeof AppWallsRoute
   '/_app/watchlists': typeof AppWatchlistsRoute
   '/_app/whales': typeof AppWhalesRoute
+  '/admin/deliveries': typeof AdminDeliveriesRoute
+  '/admin/diagnostics': typeof AdminDiagnosticsRoute
+  '/admin/media': typeof AdminMediaRoute
+  '/admin/payments': typeof AdminPaymentsRoute
+  '/admin/plans': typeof AdminPlansRoute
+  '/admin/users': typeof AdminUsersRoute
   '/admin_/login': typeof AdminLoginRoute
+  '/admin/': typeof AdminIndexRoute
+  '/admin/pages/hero': typeof AdminPagesHeroRoute
+  '/admin/pages/reviews': typeof AdminPagesReviewsRoute
+  '/admin/pages/site': typeof AdminPagesSiteRoute
+  '/admin/pages/steps': typeof AdminPagesStepsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/admin'
     | '/aup'
     | '/cookies'
     | '/login'
     | '/privacy'
     | '/terms'
-    | '/admin'
     | '/alerts'
     | '/arbitrage'
     | '/blacklist'
@@ -266,7 +364,18 @@ export interface FileRouteTypes {
     | '/walls'
     | '/watchlists'
     | '/whales'
+    | '/admin/deliveries'
+    | '/admin/diagnostics'
+    | '/admin/media'
+    | '/admin/payments'
+    | '/admin/plans'
+    | '/admin/users'
     | '/admin/login'
+    | '/admin/'
+    | '/admin/pages/hero'
+    | '/admin/pages/reviews'
+    | '/admin/pages/site'
+    | '/admin/pages/steps'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -275,7 +384,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/privacy'
     | '/terms'
-    | '/admin'
     | '/alerts'
     | '/arbitrage'
     | '/blacklist'
@@ -292,17 +400,28 @@ export interface FileRouteTypes {
     | '/walls'
     | '/watchlists'
     | '/whales'
+    | '/admin/deliveries'
+    | '/admin/diagnostics'
+    | '/admin/media'
+    | '/admin/payments'
+    | '/admin/plans'
+    | '/admin/users'
     | '/admin/login'
+    | '/admin'
+    | '/admin/pages/hero'
+    | '/admin/pages/reviews'
+    | '/admin/pages/site'
+    | '/admin/pages/steps'
   id:
     | '__root__'
     | '/'
     | '/_app'
+    | '/admin'
     | '/aup'
     | '/cookies'
     | '/login'
     | '/privacy'
     | '/terms'
-    | '/_app/admin'
     | '/_app/alerts'
     | '/_app/arbitrage'
     | '/_app/blacklist'
@@ -319,12 +438,24 @@ export interface FileRouteTypes {
     | '/_app/walls'
     | '/_app/watchlists'
     | '/_app/whales'
+    | '/admin/deliveries'
+    | '/admin/diagnostics'
+    | '/admin/media'
+    | '/admin/payments'
+    | '/admin/plans'
+    | '/admin/users'
     | '/admin_/login'
+    | '/admin/'
+    | '/admin/pages/hero'
+    | '/admin/pages/reviews'
+    | '/admin/pages/site'
+    | '/admin/pages/steps'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRouteRoute: typeof AppRouteRouteWithChildren
+  AdminRouteRoute: typeof AdminRouteRouteWithChildren
   AupRoute: typeof AupRoute
   CookiesRoute: typeof CookiesRoute
   LoginRoute: typeof LoginRoute
@@ -347,6 +478,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/aup': {
@@ -383,13 +521,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_app/admin': {
-      id: '/_app/admin'
-      path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof AppAdminRouteImport
-      parentRoute: typeof AppRouteRoute
     }
     '/_app/alerts': {
       id: '/_app/alerts'
@@ -503,6 +634,55 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppWhalesRouteImport
       parentRoute: typeof AppRouteRoute
     }
+    '/admin/': {
+      id: '/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/deliveries': {
+      id: '/admin/deliveries'
+      path: '/deliveries'
+      fullPath: '/admin/deliveries'
+      preLoaderRoute: typeof AdminDeliveriesRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/diagnostics': {
+      id: '/admin/diagnostics'
+      path: '/diagnostics'
+      fullPath: '/admin/diagnostics'
+      preLoaderRoute: typeof AdminDiagnosticsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/media': {
+      id: '/admin/media'
+      path: '/media'
+      fullPath: '/admin/media'
+      preLoaderRoute: typeof AdminMediaRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/payments': {
+      id: '/admin/payments'
+      path: '/payments'
+      fullPath: '/admin/payments'
+      preLoaderRoute: typeof AdminPaymentsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/plans': {
+      id: '/admin/plans'
+      path: '/plans'
+      fullPath: '/admin/plans'
+      preLoaderRoute: typeof AdminPlansRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/users': {
+      id: '/admin/users'
+      path: '/users'
+      fullPath: '/admin/users'
+      preLoaderRoute: typeof AdminUsersRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin_/login': {
       id: '/admin_/login'
       path: '/admin/login'
@@ -510,11 +690,38 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/pages/hero': {
+      id: '/admin/pages/hero'
+      path: '/pages/hero'
+      fullPath: '/admin/pages/hero'
+      preLoaderRoute: typeof AdminPagesHeroRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/pages/reviews': {
+      id: '/admin/pages/reviews'
+      path: '/pages/reviews'
+      fullPath: '/admin/pages/reviews'
+      preLoaderRoute: typeof AdminPagesReviewsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/pages/site': {
+      id: '/admin/pages/site'
+      path: '/pages/site'
+      fullPath: '/admin/pages/site'
+      preLoaderRoute: typeof AdminPagesSiteRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/pages/steps': {
+      id: '/admin/pages/steps'
+      path: '/pages/steps'
+      fullPath: '/admin/pages/steps'
+      preLoaderRoute: typeof AdminPagesStepsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
   }
 }
 
 interface AppRouteRouteChildren {
-  AppAdminRoute: typeof AppAdminRoute
   AppAlertsRoute: typeof AppAlertsRoute
   AppArbitrageRoute: typeof AppArbitrageRoute
   AppBlacklistRoute: typeof AppBlacklistRoute
@@ -534,7 +741,6 @@ interface AppRouteRouteChildren {
 }
 
 const AppRouteRouteChildren: AppRouteRouteChildren = {
-  AppAdminRoute: AppAdminRoute,
   AppAlertsRoute: AppAlertsRoute,
   AppArbitrageRoute: AppArbitrageRoute,
   AppBlacklistRoute: AppBlacklistRoute,
@@ -557,9 +763,42 @@ const AppRouteRouteWithChildren = AppRouteRoute._addFileChildren(
   AppRouteRouteChildren,
 )
 
+interface AdminRouteRouteChildren {
+  AdminDeliveriesRoute: typeof AdminDeliveriesRoute
+  AdminDiagnosticsRoute: typeof AdminDiagnosticsRoute
+  AdminMediaRoute: typeof AdminMediaRoute
+  AdminPaymentsRoute: typeof AdminPaymentsRoute
+  AdminPlansRoute: typeof AdminPlansRoute
+  AdminUsersRoute: typeof AdminUsersRoute
+  AdminIndexRoute: typeof AdminIndexRoute
+  AdminPagesHeroRoute: typeof AdminPagesHeroRoute
+  AdminPagesReviewsRoute: typeof AdminPagesReviewsRoute
+  AdminPagesSiteRoute: typeof AdminPagesSiteRoute
+  AdminPagesStepsRoute: typeof AdminPagesStepsRoute
+}
+
+const AdminRouteRouteChildren: AdminRouteRouteChildren = {
+  AdminDeliveriesRoute: AdminDeliveriesRoute,
+  AdminDiagnosticsRoute: AdminDiagnosticsRoute,
+  AdminMediaRoute: AdminMediaRoute,
+  AdminPaymentsRoute: AdminPaymentsRoute,
+  AdminPlansRoute: AdminPlansRoute,
+  AdminUsersRoute: AdminUsersRoute,
+  AdminIndexRoute: AdminIndexRoute,
+  AdminPagesHeroRoute: AdminPagesHeroRoute,
+  AdminPagesReviewsRoute: AdminPagesReviewsRoute,
+  AdminPagesSiteRoute: AdminPagesSiteRoute,
+  AdminPagesStepsRoute: AdminPagesStepsRoute,
+}
+
+const AdminRouteRouteWithChildren = AdminRouteRoute._addFileChildren(
+  AdminRouteRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRouteRoute: AppRouteRouteWithChildren,
+  AdminRouteRoute: AdminRouteRouteWithChildren,
   AupRoute: AupRoute,
   CookiesRoute: CookiesRoute,
   LoginRoute: LoginRoute,

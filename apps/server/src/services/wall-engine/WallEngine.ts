@@ -9,7 +9,7 @@ import {
   WallSide, 
   WallState 
 } from '../../types/index.js';
-import { DatabaseService } from '../../db/database.js';
+import { wallRepo } from '../../repositories/index.js';
 import { MarketStateService } from '../market-data/MarketStateService.js';
 import { SpoofingDetector } from './SpoofingDetector.js';
 
@@ -28,7 +28,6 @@ export type WallEventListener = (wall: DetectedWall, event: 'FORMING' | 'CONFIRM
 export class WallEngine {
   private static instance: WallEngine;
   private config: WallEngineConfig;
-  private db: DatabaseService;
   private marketState: MarketStateService;
   private spoofingDetector: SpoofingDetector;
 
@@ -41,7 +40,6 @@ export class WallEngine {
   private isScanning = false;
 
   private constructor() {
-    this.db = DatabaseService.getInstance();
     this.marketState = MarketStateService.getInstance();
     this.spoofingDetector = SpoofingDetector.getInstance();
 
@@ -233,7 +231,7 @@ export class WallEngine {
         if (existing.state === 'FORMING' && existing.durationSeconds >= this.config.minDurationSeconds) {
           existing.state = 'CONFIRMED';
           this.emitWallEvent(existing, 'CONFIRMED');
-          await this.db.saveWallRecord(existing);
+          await wallRepo.saveWall(existing);
         }
       } else {
         const newWall: DetectedWall = {
@@ -262,7 +260,7 @@ export class WallEngine {
         this.activeWalls.set(key, newWall);
         this.emitWallEvent(newWall, 'FORMING');
         if (newWall.state === 'CONFIRMED') {
-          await this.db.saveWallRecord(newWall);
+          await wallRepo.saveWall(newWall);
         }
       }
     }
@@ -403,7 +401,7 @@ export class WallEngine {
 
           this.emitWallEvent(wall, finalState);
           if (wasConfirmed || this.config.minDurationSeconds === 0) {
-            await this.db.recordWallHistoricalOutcome(wall, finalState, fillPercent);
+            await wallRepo.recordHistoricalOutcome(wall, finalState, fillPercent);
           }
           this.activeWalls.delete(key);
         }

@@ -13,7 +13,7 @@ interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = React.memo(({ onOpenMobileMenu }) => {
   const { t } = useI18n();
   return (
-    <header className="h-14 border-b border-divider bg-primary px-3 sm:px-4 flex items-center justify-between gap-3 text-xs select-none relative z-[80] flex-none transition-colors">
+    <header className="h-14 border-b border-white/[0.06] bg-primary px-3 sm:px-4 flex items-center justify-between gap-3 text-xs select-none relative z-[80] flex-none transition-colors">
       <div className="flex items-center gap-2.5 min-w-0 flex-1 max-w-md">
         {onOpenMobileMenu && (
           <button

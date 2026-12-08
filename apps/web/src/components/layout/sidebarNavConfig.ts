@@ -7,9 +7,7 @@ import {
   History,
   Ban,
   Settings,
-  CheckCircle2,
   SlidersHorizontal,
-  ShieldCheck,
   User,
   Percent,
   ArrowLeftRight,
@@ -32,9 +30,7 @@ export type NavTab =
   | 'history'
   | 'blacklist'
   | 'profile'
-  | 'settings'
-  | 'admin'
-  | 'tests';
+  | 'settings';
 
 export const TAB_ROUTES: Record<NavTab, string> = {
   screener: '/screener',
@@ -50,9 +46,7 @@ export const TAB_ROUTES: Record<NavTab, string> = {
   history: '/history',
   blacklist: '/blacklist',
   profile: '/profile',
-  admin: '/admin',
   settings: '/settings',
-  tests: '/tests',
 };
 
 export interface NavItem {
@@ -78,7 +72,7 @@ export const PREMIUM_ROUTES = new Set<NavTab>([
 ]);
 
 export function buildNavSections(
-  isAdmin: boolean,
+  _isAdmin: boolean,
   t: (key: TranslationKey) => string,
 ): NavSection[] {
   return [
@@ -110,16 +104,5 @@ export function buildNavSections(
         { id: 'settings', label: t('nav.settings'), icon: Settings },
       ],
     },
-    ...(isAdmin
-      ? [
-          {
-            title: t('nav.section.admin'),
-            items: [
-              { id: 'admin' as NavTab, label: t('nav.admin'), icon: ShieldCheck },
-              { id: 'tests' as NavTab, label: t('nav.tests'), icon: CheckCircle2 },
-            ],
-          },
-        ]
-      : []),
   ];
 }

@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { ImageOff } from 'lucide-react';
+import { useSiteBranding } from '@/providers/SiteBrandingProvider';
 
 export type BrandLockup = 'horizontal' | 'stacked' | 'symbol' | 'wordmark';
 export type BrandTheme = 'dark' | 'light' | 'white' | 'blue' | 'black';
@@ -15,102 +17,101 @@ interface BrandLogoProps {
 
 export const BrandLogo: React.FC<BrandLogoProps> = ({
   lockup = 'horizontal',
-  theme = 'dark',
   size,
-  responsive,
   className = '',
-  alt = 'MyScreener',
+  alt,
   priority = false,
 }) => {
-  let src = '';
-  let defaultWidth = 140;
-  let defaultHeight = 40;
+  const { site } = useSiteBranding();
+  const [imgError, setImgError] = useState(false);
 
-  if (lockup === 'horizontal') {
-    defaultHeight = size || 36;
-    defaultWidth = Math.round(defaultHeight * (840 / 240)); // 3.5 aspect ratio
-    switch (theme) {
-      case 'light':
-        src = '/brand/myscreener-horizontal-on-light.svg';
-        break;
-      case 'white':
-        src = '/brand/myscreener-horizontal-white.svg';
-        break;
-      case 'blue':
-        src = '/brand/myscreener-horizontal-blue.svg';
-        break;
-      case 'black':
-        src = '/brand/myscreener-horizontal-black.svg';
-        break;
-      case 'dark':
-      default:
-        src = '/brand/myscreener-horizontal-on-dark.svg';
-        break;
-    }
-  } else if (lockup === 'stacked') {
-    defaultHeight = size || 80;
-    defaultWidth = Math.round(defaultHeight * (512 / 420));
-    switch (theme) {
-      case 'light':
-        src = '/brand/myscreener-stacked-on-light.svg';
-        break;
-      case 'dark':
-      default:
-        src = '/brand/myscreener-stacked-on-dark.svg';
-        break;
-    }
-  } else if (lockup === 'symbol') {
-    const dim = size || 36;
-    defaultWidth = dim;
-    defaultHeight = dim;
-    const isSmall = responsive ?? dim < 48;
+  const logoUrl = site?.logoUrl || null;
+  const brandName = site?.siteName || alt || 'MyScreener';
 
-    if (theme === 'white') {
-      src = '/brand/myscreener-symbol-white.svg';
-    } else if (theme === 'blue') {
-      src = '/brand/myscreener-symbol-blue.svg';
-    } else if (theme === 'black') {
-      src = '/brand/myscreener-symbol-black.svg';
-    } else {
-      src = isSmall
-        ? '/brand/myscreener-symbol-gradient-responsive.svg'
-        : '/brand/myscreener-symbol-gradient-depth.svg';
-    }
-  } else if (lockup === 'wordmark') {
-    defaultHeight = size || 24;
-    defaultWidth = Math.round(defaultHeight * 5.2);
-    switch (theme) {
-      case 'light':
-        src = '/brand/myscreener-wordmark-ink.svg';
-        break;
-      case 'blue':
-        src = '/brand/myscreener-wordmark-blue.svg';
-        break;
-      case 'black':
-        src = '/brand/myscreener-wordmark-black.svg';
-        break;
-      case 'white':
-      case 'dark':
-      default:
-        src = '/brand/myscreener-wordmark-white.svg';
-        break;
-    }
+  useEffect(() => {
+    setImgError(false);
+  }, [logoUrl]);
+
+  const height = size || (lockup === 'stacked' ? 64 : lockup === 'symbol' ? 36 : 32);
+  const hasImage = Boolean(logoUrl) && !imgError;
+
+  if (lockup === 'wordmark') {
+    return (
+      <span
+        className={`inline-flex items-center font-bold tracking-tight text-white select-none ${className}`}
+        style={{ fontSize: Math.max(14, Math.round(height * 0.72)) }}
+      >
+        {brandName}
+      </span>
+    );
   }
+
+  if (lockup === 'symbol') {
+    return (
+      <div
+        className={`inline-flex items-center justify-center rounded-lg overflow-hidden select-none shrink-0 ${
+          hasImage ? '' : 'bg-[#0D2440] border border-dashed border-[#24C4E8]/35 text-[#4A6A84]'
+        } ${className}`}
+        style={{ width: height, height }}
+        title={hasImage ? brandName : 'No logo uploaded'}
+      >
+        {hasImage ? (
+          <img
+            src={logoUrl!}
+            alt={brandName}
+            loading={priority ? 'eager' : 'lazy'}
+            onError={() => setImgError(true)}
+            className="w-full h-full object-contain pointer-events-none"
+          />
+        ) : (
+          <ImageOff size={Math.max(12, Math.round(height * 0.45))} />
+        )}
+      </div>
+    );
+  }
+
+  const isStacked = lockup === 'stacked';
 
   return (
     <div
-      className={`inline-flex items-center justify-center select-none flex-shrink-0 ${className}`}
-      style={{ width: defaultWidth, height: defaultHeight }}
+      className={`inline-flex ${
+        isStacked ? 'flex-col gap-1.5' : 'flex-row gap-2.5'
+      } items-center select-none shrink-0 ${className}`}
     >
-      <img
-        src={src}
-        alt={alt}
-        width={defaultWidth}
-        height={defaultHeight}
-        loading={priority ? 'eager' : 'lazy'}
-        fetchPriority={priority ? 'high' : 'auto'}
-        className="w-full h-full object-contain pointer-events-none"
-      />
+      <div
+        className={`inline-flex items-center justify-center rounded-lg overflow-hidden shrink-0 ${
+          hasImage
+            ? ''
+            : 'bg-[#0D2440] border border-dashed border-[#24C4E8]/35 text-[#4A6A84]'
+        }`}
+        style={{
+          height,
+          width: hasImage ? 'auto' : height,
+          maxWidth: hasImage ? Math.round(height * 3.8) : height,
+        }}
+        title={hasImage ? brandName : 'No logo uploaded'}
+      >
+        {hasImage ? (
+          <img
+            src={logoUrl!}
+            alt={brandName}
+            loading={priority ? 'eager' : 'lazy'}
+            onError={() => setImgError(true)}
+            className="h-full w-auto max-w-full object-contain pointer-events-none"
+          />
+        ) : (
+          <ImageOff size={Math.max(13, Math.round(height * 0.48))} />
+        )}
+      </div>
+
+      {!hasImage && (
+        <span
+          className="font-bold tracking-tight text-white whitespace-nowrap leading-none"
+          style={{ fontSize: Math.max(13, Math.round(height * 0.54)) }}
+        >
+          {brandName}
+        </span>
+      )}
     </div>
   );
 };

@@ -38,21 +38,23 @@ export const ScreenerTableHead: React.FC<ScreenerTableHeadProps> = ({
   };
 
   const sortThCls = (field: keyof MarketTicker) =>
-    activeSortField === field ? 'text-accent' : 'hover:text-white';
+    activeSortField === field
+      ? 'text-accent bg-white/[0.02]'
+      : 'hover:text-slate-100 hover:bg-white/[0.03]';
 
   return (
-    <thead className="sticky top-0 z-20 bg-card border-b border-divider text-[11px] font-semibold text-muted uppercase tracking-wider">
+    <thead className="sticky top-0 z-20 bg-[#0E131D]/95 backdrop-blur-sm border-b border-white/[0.06] text-xs font-medium text-slate-400">
       <tr>
-        <th className="py-3 px-3 w-10 text-center">★</th>
+        <th className="py-3 px-3 w-10 text-center text-slate-500">★</th>
         <th className={`py-3 px-4 cursor-pointer transition-colors ${sortThCls('symbol')}`} onClick={() => onSort('symbol')}>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <span>{t('screener.col.symbol')}</span>
             {renderSortIcon('symbol')}
           </div>
         </th>
         {(visibleColumns.price ?? true) && (
-          <th className={`py-3 px-3 text-right cursor-pointer transition-colors ${sortThCls('lastPrice')}`} onClick={() => onSort('lastPrice')}>
-            <div className="flex items-center justify-end gap-1">
+          <th className={`py-3 px-3.5 text-right cursor-pointer transition-colors ${sortThCls('lastPrice')}`} onClick={() => onSort('lastPrice')}>
+            <div className="flex items-center justify-end gap-1.5">
               <span>{t('screener.col.price')}</span>
               {renderSortIcon('lastPrice')}
             </div>
@@ -60,10 +62,10 @@ export const ScreenerTableHead: React.FC<ScreenerTableHeadProps> = ({
         )}
         {(visibleColumns.change ?? true) && (
           <th
-            className={`py-3 px-3 text-right cursor-pointer transition-colors ${sortThCls('percentageChange')}`}
+            className={`py-3 px-3.5 text-right cursor-pointer transition-colors ${sortThCls('percentageChange')}`}
             onClick={() => onSort('percentageChange')}
           >
-            <div className="flex items-center justify-end gap-1">
+            <div className="flex items-center justify-end gap-1.5">
               <span>{`${t('screener.col.change')} (${formatTimeframeLabel(changeTf, locale)})`}</span>
               {renderSortIcon('percentageChange')}
             </div>
@@ -77,7 +79,7 @@ export const ScreenerTableHead: React.FC<ScreenerTableHeadProps> = ({
             className={`py-3 px-4 text-right cursor-pointer transition-colors hidden sm:table-cell ${sortThCls('volumeUsd')}`}
             onClick={() => onSort('volumeUsd')}
           >
-            <div className="flex items-center justify-end gap-1">
+            <div className="flex items-center justify-end gap-1.5">
               <span>{`${t('screener.col.volume')} (${formatTimeframeLabel(volumeTf, locale)})`}</span>
               {renderSortIcon('volumeUsd')}
             </div>
@@ -85,10 +87,10 @@ export const ScreenerTableHead: React.FC<ScreenerTableHeadProps> = ({
         )}
         {(visibleColumns.spread ?? true) && (
           <th
-            className={`py-3 px-3 text-right cursor-pointer transition-colors hidden lg:table-cell ${sortThCls('spreadPercent')}`}
+            className={`py-3 px-3.5 text-right cursor-pointer transition-colors hidden lg:table-cell ${sortThCls('spreadPercent')}`}
             onClick={() => onSort('spreadPercent')}
           >
-            <div className="flex items-center justify-end gap-1">
+            <div className="flex items-center justify-end gap-1.5">
               <span>{t('screener.col.spread')}</span>
               {renderSortIcon('spreadPercent')}
             </div>
@@ -96,10 +98,10 @@ export const ScreenerTableHead: React.FC<ScreenerTableHeadProps> = ({
         )}
         {(visibleColumns.funding ?? true) && (
           <th
-            className={`py-3 px-3 text-right cursor-pointer transition-colors hidden lg:table-cell ${sortThCls('fundingRate')}`}
+            className={`py-3 px-3.5 text-right cursor-pointer transition-colors hidden lg:table-cell ${sortThCls('fundingRate')}`}
             onClick={() => onSort('fundingRate')}
           >
-            <div className="flex items-center justify-end gap-1">
+            <div className="flex items-center justify-end gap-1.5">
               <span>{t('screener.col.funding')}</span>
               {renderSortIcon('fundingRate')}
             </div>
@@ -107,10 +109,10 @@ export const ScreenerTableHead: React.FC<ScreenerTableHeadProps> = ({
         )}
         {(visibleColumns.oi ?? true) && (
           <th
-            className={`py-3 px-3 text-right cursor-pointer transition-colors hidden xl:table-cell ${sortThCls('openInterest')}`}
+            className={`py-3 px-3.5 text-right cursor-pointer transition-colors hidden xl:table-cell ${sortThCls('openInterest')}`}
             onClick={() => onSort('openInterest')}
           >
-            <div className="flex items-center justify-end gap-1">
+            <div className="flex items-center justify-end gap-1.5">
               <span>{t('screener.col.oi', { tf: oiTf })}</span>
               {renderSortIcon('openInterest')}
             </div>

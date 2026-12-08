@@ -1,4 +1,4 @@
-import { DatabaseService } from '../../db/database.js';
+import { userRepo } from '../../repositories/index.js';
 import { ExchangeAccount } from '../../models/ExchangeAccount.js';
 import { TradingOrder as TradingOrderModel } from '../../models/TradingOrder.js';
 import { ExchangeAccountRepository } from '../../repositories/ExchangeAccountRepository.js';
@@ -70,7 +70,6 @@ function toTradingOrder(row: TradingOrderModel): TradingOrder {
 
 export class TradingService {
   private static instance: TradingService;
-  private readonly db = DatabaseService.getInstance();
   private readonly crypto = CryptoService.getInstance();
   private readonly metrics = MetricsService.getInstance();
   private readonly accountRepo = new ExchangeAccountRepository();
@@ -118,7 +117,7 @@ export class TradingService {
       passphraseEnc: input.passphrase ? this.crypto.encrypt(input.passphrase) : null,
     });
 
-    await this.db.addAuditLog({
+    await userRepo.addAuditLog({
       userId,
       action: 'EXCHANGE_ACCOUNT_CREATED',
       resource: 'exchange_account',
@@ -136,7 +135,7 @@ export class TradingService {
 
     const deleted = await this.accountRepo.delete(accountId, userId);
     if (deleted) {
-      await this.db.addAuditLog({
+      await userRepo.addAuditLog({
         userId,
         action: 'EXCHANGE_ACCOUNT_DELETED',
         resource: 'exchange_account',
@@ -158,7 +157,7 @@ export class TradingService {
     if (!account) return null;
 
     await this.accountRepo.update(accountId, userId, { status });
-    await this.db.addAuditLog({
+    await userRepo.addAuditLog({
       userId,
       action: status === 'DISABLED' ? 'EXCHANGE_ACCOUNT_DISABLED' : 'EXCHANGE_ACCOUNT_ENABLED',
       resource: 'exchange_account',
@@ -251,7 +250,7 @@ export class TradingService {
         mode,
       });
 
-      await this.db.addAuditLog({
+      await userRepo.addAuditLog({
         userId,
         action: `ORDER_${result.status}`,
         resource: 'trading_order',
@@ -284,7 +283,7 @@ export class TradingService {
       });
       this.metrics.inc('trading_order_errors_total', { exchange, reason: String(err?.code || 'EXECUTION_ERROR') });
 
-      await this.db.addAuditLog({
+      await userRepo.addAuditLog({
         userId,
         action: 'ORDER_REJECTED',
         resource: 'trading_order',
@@ -327,7 +326,7 @@ export class TradingService {
       throw httpError(502, 'ORDER_CANCEL_FAILED', message);
     }
 
-    await this.db.addAuditLog({
+    await userRepo.addAuditLog({
       userId,
       action: 'ORDER_CANCELLED',
       resource: 'trading_order',
@@ -441,7 +440,7 @@ export class TradingService {
 
     const validatedAt = Date.now();
     await this.accountRepo.update(accountId, userId, { lastValidatedAt: validatedAt });
-    await this.db.addAuditLog({
+    await userRepo.addAuditLog({
       userId,
       action: 'EXCHANGE_ACCOUNT_VALIDATED',
       resource: 'exchange_account',

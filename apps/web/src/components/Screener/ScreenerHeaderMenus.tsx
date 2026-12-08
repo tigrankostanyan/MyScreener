@@ -87,8 +87,9 @@ export const ScreenerHeaderMenus: React.FC<ScreenerHeaderMenusProps> = ({
         isOpen={openMenu === 'market'}
         onToggle={() => setOpenMenu((m) => (m === 'market' ? null : 'market'))}
         active={filters.marketType !== 'ALL'}
-        activeTextClass="text-white"
-        icon={<Layers size={12} className={filters.marketType !== 'ALL' ? 'text-accent' : 'text-muted'} />}
+        activeTextClass="text-slate-100"
+        icon={<Layers size={13} className={filters.marketType !== 'ALL' ? 'text-accent' : 'text-slate-500'} />}
+        prefix={t('screener.market.prefix')}
         label={marketLabel(filters.marketType)}
         options={['ALL', 'SPOT', 'FUTURES'] as const}
         selected={filters.marketType}
@@ -105,7 +106,8 @@ export const ScreenerHeaderMenus: React.FC<ScreenerHeaderMenusProps> = ({
         onToggle={() => setOpenMenu((m) => (m === 'category' ? null : 'category'))}
         active={filters.category !== 'ALL'}
         activeTextClass="text-accent"
-        icon={<Coins size={12} className={filters.category !== 'ALL' ? 'text-accent' : 'text-muted'} />}
+        icon={<Coins size={13} className={filters.category !== 'ALL' ? 'text-accent' : 'text-slate-500'} />}
+        prefix={t('screener.category.prefix')}
         label={categoryLabel(filters.category as 'ALL' | (typeof ASSET_CATEGORIES)[number])}
         options={['ALL', ...ASSET_CATEGORIES] as const}
         selected={filters.category as 'ALL' | (typeof ASSET_CATEGORIES)[number]}
@@ -116,24 +118,12 @@ export const ScreenerHeaderMenus: React.FC<ScreenerHeaderMenusProps> = ({
         }}
       />
 
-      <div
-        className="flex items-center gap-1.5 px-2.5 py-1 bg-primary rounded-lg border border-divider text-[11px] font-mono font-semibold text-bid"
-        title={t('screener.liveTooltip')}
-      >
-        <span className="w-1.5 h-1.5 rounded-full bg-bid animate-pulse" />
-        <span>LIVE</span>
-        {matchedCount !== undefined && (
-          <>
-            <span className="text-divider">·</span>
-            <span className="text-white font-bold tabular-nums">{matchedCount.toLocaleString()}</span>
-          </>
-        )}
-      </div>
+      <div className="hidden sm:block w-px h-5 bg-white/[0.08] mx-0.5 shrink-0" aria-hidden="true" />
 
       <div
         ref={tfMenuRef}
-        className={`relative flex items-center bg-primary rounded-lg border transition-colors ${
-          filters.changeMin !== undefined ? 'border-accent/70' : 'border-divider focus-within:border-accent'
+        className={`relative flex items-center h-9 bg-[#0B0F17] rounded-lg border transition-colors ${
+          filters.changeMin !== undefined ? 'border-accent/60' : 'border-white/[0.08] focus-within:border-accent/60'
         }`}
       >
         <button
@@ -142,17 +132,17 @@ export const ScreenerHeaderMenus: React.FC<ScreenerHeaderMenusProps> = ({
           title={t('screener.changeTimeframeTitle')}
           aria-haspopup="listbox"
           aria-expanded={openMenu === 'timeframe'}
-          className="flex items-center gap-1 px-2 py-1 text-xs font-mono font-semibold text-white hover:bg-panel/70 rounded-l-lg transition-colors cursor-pointer"
+          className="flex items-center gap-1.5 h-full px-2.5 text-[13px] font-mono font-semibold text-slate-100 hover:bg-white/[0.04] rounded-l-lg transition-colors cursor-pointer"
         >
-          <Clock size={12} className="text-accent shrink-0" />
+          <Clock size={13} className="text-accent shrink-0" />
           <span className="tabular-nums">{formatTimeframeLabel(activeChangeTf, locale)}</span>
-          <ChevronDown size={12} className={`text-muted transition-transform ${openMenu === 'timeframe' ? 'rotate-180' : ''}`} />
+          <ChevronDown size={13} className={`text-slate-500 transition-transform ${openMenu === 'timeframe' ? 'rotate-180' : ''}`} />
         </button>
 
-        <div className="w-px h-4 bg-divider shrink-0" />
+        <div className="w-px h-4 bg-white/[0.08] shrink-0" />
 
-        <div className="flex items-center px-2 py-1 gap-1" title={t('screener.changePercentTitle')}>
-          <span className="text-[11px] font-mono text-muted select-none">±</span>
+        <div className="flex items-center px-2.5 h-full gap-1" title={t('screener.changePercentTitle')}>
+          <span className="text-xs font-mono text-slate-500 select-none">±</span>
           <input
             ref={pctInputRef}
             type="number"
@@ -163,18 +153,18 @@ export const ScreenerHeaderMenus: React.FC<ScreenerHeaderMenusProps> = ({
             onWheel={(e) => e.currentTarget.blur()}
             placeholder={t('screener.changePercentPlaceholder')}
             aria-label={t('screener.changePercentTitle')}
-            className="w-14 bg-transparent text-main placeholder-muted/60 focus:outline-none text-xs font-mono tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            className="w-14 bg-transparent text-slate-100 placeholder-slate-500 focus:outline-none text-[13px] font-mono tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
           />
-          <span className="text-[11px] font-mono text-muted select-none">%</span>
+          <span className="text-xs font-mono text-slate-500 select-none">%</span>
           {filters.changeMin !== undefined && (
             <button
               type="button"
               onClick={() => setFilters((prev) => ({ ...prev, changeMin: undefined }))}
-              className="text-muted hover:text-white cursor-pointer ml-0.5"
+              className="text-slate-500 hover:text-slate-100 cursor-pointer ml-0.5"
               title={t('screener.clearChangePercent')}
               aria-label={t('screener.clearChangePercent')}
             >
-              <X size={12} />
+              <X size={13} />
             </button>
           )}
         </div>
@@ -183,7 +173,7 @@ export const ScreenerHeaderMenus: React.FC<ScreenerHeaderMenusProps> = ({
           <div
             role="listbox"
             aria-label={t('screener.changeTimeframeTitle')}
-            className="absolute left-0 top-full mt-1.5 z-50 min-w-[132px] rounded-xl bg-[#111318] border border-white/10 shadow-2xl p-1 flex flex-col gap-0.5"
+            className="absolute left-0 top-full mt-1.5 z-50 min-w-[136px] rounded-xl bg-[#111827] border border-white/[0.08] shadow-2xl p-1 flex flex-col gap-0.5 animate-dropdown-in"
           >
             {SCREENER_CHANGE_TIMEFRAMES.map((tf) => {
               const isSelected = activeChangeTf === tf;
@@ -198,16 +188,30 @@ export const ScreenerHeaderMenus: React.FC<ScreenerHeaderMenusProps> = ({
                     setOpenMenu(null);
                     pctInputRef.current?.focus();
                   }}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-sm font-mono transition-colors cursor-pointer ${
-                    isSelected ? 'bg-white/10 text-white font-semibold' : 'text-main/90 hover:bg-white/5 hover:text-white'
+                  className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-[13px] font-mono transition-colors cursor-pointer ${
+                    isSelected ? 'bg-white/[0.08] text-slate-100 font-semibold' : 'text-slate-300 hover:bg-white/[0.04] hover:text-slate-100'
                   }`}
                 >
                   <span>{formatTimeframeLabel(tf, locale)}</span>
-                  {isSelected && <Check size={15} className="text-bid shrink-0" strokeWidth={2.5} />}
+                  {isSelected && <Check size={14} className="text-bid shrink-0" strokeWidth={2.5} />}
                 </button>
               );
             })}
           </div>
+        )}
+      </div>
+
+      <div
+        className="flex items-center gap-1.5 h-9 px-3 bg-[#0B0F17] rounded-lg border border-white/[0.06] text-xs font-mono font-semibold text-bid"
+        title={t('screener.liveTooltip')}
+      >
+        <span className="w-1.5 h-1.5 rounded-full bg-bid animate-pulse" />
+        <span className="text-[11px] tracking-wide">LIVE</span>
+        {matchedCount !== undefined && (
+          <>
+            <span className="text-slate-600">·</span>
+            <span className="text-slate-200 font-semibold tabular-nums">{matchedCount.toLocaleString()}</span>
+          </>
         )}
       </div>
     </>

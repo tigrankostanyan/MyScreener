@@ -2,8 +2,28 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, Star } from 'lucide-react';
 import { motion, useScroll, useTransform } from 'motion/react';
 import { useI18n } from '@/i18n';
+import { useSiteBranding } from '@/providers/SiteBrandingProvider';
 import { REVIEWS_ROW_1, REVIEWS_ROW_2, type ReviewItem } from './reviewsData';
 import { ScrollRevealRise } from './ScrollChoreo';
+
+const AVATAR_GRADIENTS = [
+  'from-[#168FD6]/30 to-[#24C4E8]/15 text-[#BCEFFF]',
+  'from-emerald-500/30 to-teal-500/15 text-emerald-200',
+  'from-amber-500/30 to-orange-500/15 text-amber-200',
+  'from-violet-500/30 to-purple-500/15 text-violet-200',
+];
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'TR';
+  if (parts.length === 1) {
+    const word = parts[0];
+    const caps = word.slice(1).match(/[A-Z]/);
+    if (caps) return `${word[0]}${caps[0]}`.toUpperCase();
+    return word.slice(0, 2).toUpperCase();
+  }
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 function ReviewCard({ review }: { review: ReviewItem }) {
   const { tr } = useI18n();
@@ -62,6 +82,7 @@ function ReviewCard({ review }: { review: ReviewItem }) {
 
 export function ReviewsSection() {
   const { tr } = useI18n();
+  const { reviews: backendReviews } = useSiteBranding();
   const sectionRef = useRef<HTMLElement>(null);
   const [inView, setInView] = useState(false);
 
@@ -87,8 +108,33 @@ export function ReviewsSection() {
   const row1ScrollX = useTransform(scrollYProgress, [0, 1], [80, -100]);
   const row2ScrollX = useTransform(scrollYProgress, [0, 1], [-100, 80]);
 
-  const row1 = [...REVIEWS_ROW_1, ...REVIEWS_ROW_1];
-  const row2 = [...REVIEWS_ROW_2, ...REVIEWS_ROW_2];
+  const mappedBackend: ReviewItem[] = backendReviews.map((r, idx) => ({
+    id: r.id,
+    name: r.authorName,
+    initials: getInitials(r.authorName),
+    avatarBg: AVATAR_GRADIENTS[idx % AVATAR_GRADIENTS.length],
+    meta: r.authorMeta,
+    metaRu: r.authorMeta,
+    rating: r.rating,
+    title: r.title,
+    titleRu: r.title,
+    body: r.body,
+    bodyRu: r.body,
+  }));
+
+  const row1Base =
+    mappedBackend.length > 0
+      ? mappedBackend.filter((_, i) => i % 2 === 0)
+      : REVIEWS_ROW_1;
+  const row2Base =
+    mappedBackend.length > 1
+      ? mappedBackend.filter((_, i) => i % 2 === 1)
+      : mappedBackend.length === 1
+        ? mappedBackend
+        : REVIEWS_ROW_2;
+
+  const row1 = [...row1Base, ...row1Base, ...row1Base];
+  const row2 = [...row2Base, ...row2Base, ...row2Base];
 
   return (
     <section

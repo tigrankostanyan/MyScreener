@@ -1,9 +1,9 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { motion, useScroll, useTransform } from 'motion/react';
-import { fetchSession, fetchPlans } from '@/lib/api';
+import { fetchSession } from '@/lib/api';
+import { useSiteBranding } from '@/providers/SiteBrandingProvider';
 import { useI18n } from '@/i18n';
-import type { PlanDefinition } from '@/types/index';
 import '@/components/Landing/landing.css';
 import { LandingNavbar } from '@/components/Landing/LandingNavbar';
 import { HeroSection } from '@/components/Landing/HeroSection';
@@ -31,19 +31,13 @@ export const Route = createFileRoute('/')({
 
 function LandingPage() {
   const { t } = useI18n();
+  const { site, hero, plans } = useSiteBranding();
   const [isSignedIn, setIsSignedIn] = useState(false);
-  const [plans, setPlans] = useState<PlanDefinition[]>([]);
 
   useEffect(() => {
     fetchSession()
       .then((res) => {
         if (res?.authenticated) setIsSignedIn(true);
-      })
-      .catch(() => {});
-
-    fetchPlans()
-      .then((p) => {
-        if (Array.isArray(p) && p.length > 0) setPlans(p);
       })
       .catch(() => {});
   }, []);
@@ -133,6 +127,12 @@ function LandingPage() {
         />
       </div>
 
+      {site?.announcementEnabled && site.announcementText && (
+        <div className="relative z-[60] bg-gradient-to-r from-[#173D9A] via-[#168FD6] to-[#24C4E8] text-white text-center text-xs font-semibold py-2 px-4">
+          {site.announcementText}
+        </div>
+      )}
+
       <LandingNavbar
         isSignedIn={isSignedIn}
         primaryCtaTo={primaryCtaTo}
@@ -143,6 +143,7 @@ function LandingPage() {
         <HeroSection
           isSignedIn={isSignedIn}
           primaryCtaTo={primaryCtaTo}
+          hero={hero}
         />
         <ExchangesMarquee />
         <Suspense fallback={<div className="min-h-[60vh]" />}>

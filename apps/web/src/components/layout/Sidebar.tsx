@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ShieldCheck, ArrowUpRight, X } from 'lucide-react';
 import { useApp } from '@/providers/AppProviders';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { useI18n } from '@/i18n';
@@ -87,11 +87,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-[110] lg:relative lg:z-auto flex flex-col border-r border-divider bg-card transition-[width,transform] duration-200 ease-out select-none flex-none overflow-x-hidden ${
+        className={`fixed inset-y-0 left-0 z-[110] lg:relative lg:z-auto flex flex-col h-full border-r border-white/[0.06] bg-[#0E131D] transition-[width,transform] duration-200 ease-out select-none flex-none overflow-x-hidden ${
           mobileOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0'
-        } ${collapsed ? 'lg:w-[68px]' : 'lg:w-[232px]'}`}
+        } ${collapsed ? 'lg:w-[68px]' : 'lg:w-[236px]'}`}
       >
-        <div className="h-14 flex items-center justify-between px-3.5 border-b border-divider shrink-0">
+        <div className="h-14 flex items-center justify-between px-3.5 border-b border-white/[0.06] shrink-0">
           {!isCompact ? (
             <Link to="/screener" className="flex items-center overflow-hidden cursor-pointer shrink-0">
               <BrandLogo lockup="horizontal" theme="dark" size={28} priority />
@@ -103,7 +103,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           )}
           <button
             onClick={() => setCollapsed(!collapsed)}
-            className="hidden lg:flex items-center justify-center w-7 h-7 rounded-lg hover:bg-surface text-muted hover:text-main transition-colors shrink-0 cursor-pointer"
+            className="hidden lg:flex items-center justify-center w-7 h-7 rounded-lg hover:bg-white/[0.06] text-slate-400 hover:text-slate-100 transition-colors shrink-0 cursor-pointer"
             title={collapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
           >
             {collapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
@@ -111,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           {onCloseMobile && (
             <button
               onClick={onCloseMobile}
-              className="lg:hidden flex items-center justify-center w-8 h-8 rounded-lg hover:bg-surface text-muted hover:text-main transition-colors shrink-0 cursor-pointer"
+              className="lg:hidden flex items-center justify-center w-8 h-8 rounded-lg hover:bg-white/[0.06] text-slate-400 hover:text-slate-100 transition-colors shrink-0 cursor-pointer"
               aria-label={t('nav.closeMenu')}
             >
               <X size={16} />
@@ -119,10 +119,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           )}
         </div>
 
-        <nav ref={navRef} className="relative flex-1 py-3.5 px-2.5 space-y-5 overflow-y-auto overflow-x-hidden">
+        <nav ref={navRef} className="relative flex-1 min-h-0 py-4 pb-6 px-2.5 space-y-5 overflow-y-auto overflow-x-hidden">
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute left-2.5 right-2.5 top-0 rounded-lg bg-gradient-to-r from-accent/18 via-surface to-surface/95 border border-accent/35 shadow-[0_2px_14px_rgba(37,150,235,0.16)] transition-[transform,opacity] duration-200 ease-out will-change-transform ${
+            className={`pointer-events-none absolute left-2.5 right-2.5 top-0 rounded-lg bg-white/[0.06] border border-white/[0.06] transition-[transform,opacity] duration-200 ease-out will-change-transform ${
               indicator.ready ? 'opacity-100' : 'opacity-0'
             }`}
             style={{
@@ -130,13 +130,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               height: indicator.height || 40,
             }}
           >
-            <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent shadow-[0_0_10px_rgba(37,150,235,0.9)]" />
+            <span className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-r-full bg-accent" />
           </div>
 
-          {sections.map((section) => (
-            <div key={section.title} className="relative z-10 space-y-1">
+          {sections.map((section, idx) => (
+            <div key={section.title} className={`relative z-10 space-y-1 ${idx > 0 ? 'pt-1' : ''}`}>
               <div
-                className={`px-3 h-5 flex items-center text-[11px] font-semibold uppercase tracking-wider text-muted/80 whitespace-nowrap overflow-hidden transition-opacity duration-150 ${
+                className={`px-3 h-5 mb-1 flex items-center text-[11px] font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap overflow-hidden transition-opacity duration-150 ${
                   isCompact ? 'opacity-0' : 'opacity-100'
                 }`}
               >
@@ -162,7 +162,35 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           ))}
         </nav>
 
-        <SidebarFeedsFooter connectors={connectors} isCompact={isCompact} />
+        <div className="shrink-0 border-t border-white/[0.06] bg-[#0B0F17]/75">
+          {isAdmin && (
+            <div className="px-2.5 pt-2 pb-1">
+              <Link
+                to="/admin"
+                onClick={mobileOpen && onCloseMobile ? onCloseMobile : undefined}
+                title="Admin Panel"
+                className={`group flex items-center rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors cursor-pointer ${
+                  isCompact ? 'justify-center h-9 w-9 mx-auto' : 'justify-between h-9 px-3'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <ShieldCheck size={15} className="shrink-0 text-slate-400 group-hover:text-[#24C4E8] transition-colors" />
+                  {!isCompact && (
+                    <span className="text-[13px] font-medium truncate">Admin Panel</span>
+                  )}
+                </span>
+                {!isCompact && (
+                  <ArrowUpRight
+                    size={13}
+                    className="shrink-0 text-slate-500 group-hover:text-slate-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
+                  />
+                )}
+              </Link>
+            </div>
+          )}
+
+          <SidebarFeedsFooter connectors={connectors} isCompact={isCompact} />
+        </div>
       </aside>
     </>
   );

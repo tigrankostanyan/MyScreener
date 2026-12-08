@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
-import { DatabaseService } from '../../db/database.js';
+import { userRepo, sessionRepo } from '../../repositories/index.js';
 import { UserProfile, UserRole } from '../../types/index.js';
 import { JWTService, JWTServiceImpl } from './JWTService.js';
 import { LockoutService } from './LockoutService.js';
@@ -14,12 +14,10 @@ const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 export class AuthService {
   private static instance: AuthService;
-  private db: DatabaseService;
   private jwtService: JWTService;
   private lockoutService: LockoutService;
 
   private constructor() {
-    this.db = DatabaseService.getInstance();
     this.jwtService = new JWTServiceImpl();
     this.lockoutService = LockoutService.getInstance();
   }
@@ -71,7 +69,7 @@ export class AuthService {
   ): Promise<{ user: UserProfile; accessToken: string; refreshToken: string; expiresAt: number }> {
     try {
     const normalizedEmail = email.trim().toLowerCase();
-    const existing = await this.db.getUserByEmail(normalizedEmail);
+    const existing = await userRepo.findByEmail(normalizedEmail);
     if (existing) {
       const error: any = new Error('A user with this email address already exists');
       error.statusCode = 409;
@@ -79,7 +77,7 @@ export class AuthService {
       throw error;
     }
 
-    if (await this.db.isEmailPermanentlyDeleted(normalizedEmail)) {
+    if (await userRepo.isEmailPermanentlyDeleted(normalizedEmail)) {
       const error: any = new Error('This email address was permanently deleted and can no longer be used to register.');
       error.statusCode = 409;
       error.code = 'EMAIL_PERMANENTLY_DELETED';
@@ -87,7 +85,7 @@ export class AuthService {
     }
 
     const { hash, salt } = this.hashPassword(password);
-    const user = await this.db.createUser({
+    const user = await userRepo.createUser({
       email: normalizedEmail,
       passwordHash: hash,
       passwordSalt: salt,
@@ -100,11 +98,11 @@ export class AuthService {
     const expiresAt = Date.now() + SESSION_EXPIRY_MS;
     const fingerprintHash = this.computeFingerprint(ipAddress, userAgent, entropyToken);
     const deviceHash = this.computeDeviceFingerprint(userAgent, entropyToken);
-    await this.db.createSession(user.id, tokenHash, expiresAt, ipAddress, userAgent, fingerprintHash);
+    await sessionRepo.create(user.id, tokenHash, expiresAt, ipAddress, userAgent, fingerprintHash);
 
     const accessToken = this.jwtService.generateAccessToken(user, fingerprintHash, deviceHash);
 
-    await this.db.addAuditLog({
+    await userRepo.addAuditLog({
       userId: user.id,
       action: 'AUTH_REGISTER',
       resource: 'USER',
@@ -139,7 +137,7 @@ export class AuthService {
       throw error;
     }
 
-    const userWithSecrets = await this.db.getUserByEmail(normalizedEmail);
+    const userWithSecrets = await userRepo.findByEmail(normalizedEmail);
 
     if (!userWithSecrets) {
       await this.lockoutService.recordFailedAttempt(normalizedEmail);
@@ -168,9 +166,9 @@ export class AuthService {
       createdAt: userWithSecrets.createdAt
     };
 
-    const activeSessionsCount = await this.db.countActiveSessions(user.id);
+    const activeSessionsCount = await sessionRepo.countActive(user.id);
     if (activeSessionsCount >= MAX_SESSIONS_PER_USER) {
-      await this.db.revokeOldestSession(user.id);
+      await sessionRepo.revokeOldest(user.id);
     }
 
     const refreshToken = this.jwtService.generateRefreshToken();
@@ -178,11 +176,11 @@ export class AuthService {
     const expiresAt = Date.now() + SESSION_EXPIRY_MS;
     const fingerprintHash = this.computeFingerprint(ipAddress, userAgent, entropyToken);
     const deviceHash = this.computeDeviceFingerprint(userAgent, entropyToken);
-    await this.db.createSession(user.id, tokenHash, expiresAt, ipAddress, userAgent, fingerprintHash);
+    await sessionRepo.create(user.id, tokenHash, expiresAt, ipAddress, userAgent, fingerprintHash);
 
     const accessToken = this.jwtService.generateAccessToken(user, fingerprintHash, deviceHash);
 
-    await this.db.addAuditLog({
+    await userRepo.addAuditLog({
       userId: user.id,
       action: 'AUTH_LOGIN',
       resource: 'USER',
@@ -222,7 +220,7 @@ export class AuthService {
     }
 
     const tokenHash = this.jwtService.hashToken(refreshToken);
-    const result = await this.db.getSessionByTokenHash(tokenHash);
+    const result = await sessionRepo.findByTokenHash(tokenHash);
     if (!result) {
       const error: any = new Error('Invalid refresh token');
       error.statusCode = 401;
@@ -243,8 +241,8 @@ export class AuthService {
     if (result.session.userAgent) {
       const storedDevice = this.computeDeviceFingerprint(result.session.userAgent || undefined, undefined);
       if (storedDevice !== incomingDevice) {
-        await this.db.revokeSession(tokenHash);
-        await this.db.addAuditLog({
+        await sessionRepo.revoke(tokenHash);
+        await userRepo.addAuditLog({
           userId: result.user.id,
           action: 'AUTH_SESSION_REVOKED',
           resource: 'SESSION',
@@ -261,16 +259,16 @@ export class AuthService {
       console.warn('[AUTH] Network fingerprint drift detected — refreshing without revocation');
     }
 
-    await this.db.revokeSession(tokenHash);
+    await sessionRepo.revoke(tokenHash);
 
     const newRefreshToken = this.jwtService.generateRefreshToken();
     const newTokenHash = this.jwtService.hashToken(newRefreshToken);
     const expiresAt = Date.now() + SESSION_EXPIRY_MS;
-    await this.db.createSession(result.user.id, newTokenHash, expiresAt, ipAddress, userAgent, incomingFingerprint);
+    await sessionRepo.create(result.user.id, newTokenHash, expiresAt, ipAddress, userAgent, incomingFingerprint);
 
     const accessToken = this.jwtService.generateAccessToken(result.user, incomingFingerprint, incomingDevice);
 
-    await this.db.addAuditLog({
+    await userRepo.addAuditLog({
       userId: result.user.id,
       action: 'AUTH_REFRESH',
       resource: 'SESSION',
@@ -309,10 +307,10 @@ export class AuthService {
     }
 
     const normalizedEmail = payload.email.trim().toLowerCase();
-    let user = await this.db.getUserByEmail(normalizedEmail);
+    let user = await userRepo.findByEmail(normalizedEmail);
 
     if (!user) {
-      if (await this.db.isEmailPermanentlyDeleted(normalizedEmail)) {
+      if (await userRepo.isEmailPermanentlyDeleted(normalizedEmail)) {
         const error: any = new Error('This email address was permanently deleted and can no longer be used.');
         error.statusCode = 409;
         error.code = 'EMAIL_PERMANENTLY_DELETED';
@@ -322,7 +320,7 @@ export class AuthService {
       const { hash, salt } = this.hashPassword(randomPassword);
       const trialStartDate = Date.now();
       const trialEndDate = trialStartDate + 24 * 60 * 60 * 1000; // 24 hours
-      const created = await this.db.createUser({
+      const created = await userRepo.createUser({
         email: normalizedEmail,
         passwordHash: hash,
         passwordSalt: salt,
@@ -342,9 +340,9 @@ export class AuthService {
       createdAt: user.createdAt
     };
 
-    const activeSessionsCount = await this.db.countActiveSessions(userProfile.id);
+    const activeSessionsCount = await sessionRepo.countActive(userProfile.id);
     if (activeSessionsCount >= MAX_SESSIONS_PER_USER) {
-      await this.db.revokeOldestSession(userProfile.id);
+      await sessionRepo.revokeOldest(userProfile.id);
     }
 
     const refreshToken = this.jwtService.generateRefreshToken();
@@ -352,11 +350,11 @@ export class AuthService {
     const expiresAt = Date.now() + SESSION_EXPIRY_MS;
     const fingerprintHash = this.computeFingerprint(ipAddress, userAgent, entropyToken);
     const deviceHash = this.computeDeviceFingerprint(userAgent, entropyToken);
-    await this.db.createSession(userProfile.id, tokenHash, expiresAt, ipAddress, userAgent, fingerprintHash);
+    await sessionRepo.create(userProfile.id, tokenHash, expiresAt, ipAddress, userAgent, fingerprintHash);
 
     const accessToken = this.jwtService.generateAccessToken(userProfile, fingerprintHash, deviceHash);
 
-    await this.db.addAuditLog({
+    await userRepo.addAuditLog({
       userId: userProfile.id,
       action: 'AUTH_GOOGLE_LOGIN',
       resource: 'USER',
@@ -375,10 +373,10 @@ export class AuthService {
   public async logout(token: string, userId?: string, ipAddress?: string): Promise<void> {
     if (!token) return;
     const tokenHash = this.jwtService.hashToken(token);
-    await this.db.revokeSession(tokenHash);
+    await sessionRepo.revoke(tokenHash);
 
     if (userId) {
-      await this.db.addAuditLog({
+      await userRepo.addAuditLog({
         userId,
         action: 'AUTH_LOGOUT',
         resource: 'SESSION',

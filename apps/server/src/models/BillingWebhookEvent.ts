@@ -1,5 +1,5 @@
 import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from 'sequelize';
-import { sequelize } from '../db/sequelize.js';
+import { sequelize } from '../utils/db.js';
 
 export class BillingWebhookEvent extends Model<InferAttributes<BillingWebhookEvent>, InferCreationAttributes<BillingWebhookEvent>> {
   declare eventId: CreationOptional<string>;

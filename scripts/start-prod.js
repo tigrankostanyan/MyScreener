@@ -21,7 +21,7 @@ function fail(message) {
   process.exit(1);
 }
 
-const apiBundle = path.join(root, 'apps', 'server', 'dist', 'server.cjs');
+const apiBundle = path.join(root, 'apps', 'server', 'app.js');
 if (!existsSync(apiBundle)) fail('API bundle not found. Run "npm run build" first.');
 
 const webBuild = path.join(root, 'apps', 'web', 'dist');

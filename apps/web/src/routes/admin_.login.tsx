@@ -1,10 +1,18 @@
-import React, { useState } from 'react';
-import { createFileRoute, useRouter } from '@tanstack/react-router';
-import { loginUser, logout } from '@/lib/api';
+import React, { useEffect, useState } from 'react';
+import { createFileRoute, redirect, useRouter } from '@tanstack/react-router';
+import { fetchSession, loginUser, logout } from '@/lib/api';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { LanguageSwitcher, useI18n } from '@/i18n';
 
 export const Route = createFileRoute('/admin_/login')({
+  beforeLoad: async () => {
+    if (typeof window === 'undefined') return;
+    const session = await fetchSession().catch(() => null);
+    if (session?.authenticated) {
+      const isAdmin = (session.user?.role ?? '').toUpperCase() === 'ADMIN';
+      throw redirect({ to: isAdmin ? '/admin' : '/screener', replace: true });
+    }
+  },
   component: AdminLoginPage,
 });
 
@@ -15,6 +23,35 @@ function AdminLoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchSession()
+      .then((session) => {
+        if (cancelled) return;
+        if (session?.authenticated) {
+          const isAdmin = (session.user?.role ?? '').toUpperCase() === 'ADMIN';
+          router.navigate({ to: isAdmin ? '/admin' : '/screener', replace: true });
+          return;
+        }
+        setCheckingSession(false);
+      })
+      .catch(() => {
+        if (!cancelled) setCheckingSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
+
+  if (checkingSession) {
+    return (
+      <div className="relative min-h-screen flex items-center justify-center bg-primary text-main">
+        <div className="h-7 w-7 rounded-full border-2 border-[#1A3654] border-t-[#24C4E8] animate-spin" />
+      </div>
+    );
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

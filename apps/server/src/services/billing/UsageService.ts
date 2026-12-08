@@ -1,16 +1,17 @@
 import { UsageStats } from '../../types/index.js';
-import { DatabaseService } from '../../db/database.js';
+import {
+  subscriptionRepo,
+  alertRepo,
+  watchlistRepo,
+  notificationRepo,
+} from '../../repositories/index.js';
 import { getPlanDefinition } from './planConfig.js';
 import { TradingService } from '../trading/TradingService.js';
 import { TradingRiskService } from '../trading/TradingRiskService.js';
 
 export class UsageService {
   private static instance: UsageService;
-  private db: DatabaseService;
-
-  private constructor() {
-    this.db = DatabaseService.getInstance();
-  }
+  private constructor() {}
 
   public static getInstance(): UsageService {
     if (!UsageService.instance) {
@@ -20,13 +21,13 @@ export class UsageService {
   }
 
   public async getUsage(userId: string): Promise<UsageStats> {
-    const subscription = await this.db.getUserSubscription(userId);
+    const subscription = await subscriptionRepo.getByUser(userId);
     const planDef = getPlanDefinition(subscription.plan);
 
-    const rules = await this.db.getAlertRules(userId);
+    const rules = await alertRepo.findRulesByUser(userId);
     const activeAlertsCount = rules.filter(r => r.enabled).length;
 
-    const watchlists = await this.db.getWatchlists(userId);
+    const watchlists = await watchlistRepo.findByUser(userId);
     let watchlistItemsCount = 0;
     for (const wl of watchlists) {
       watchlistItemsCount += wl.items.length;
@@ -36,7 +37,7 @@ export class UsageService {
       r.enabled && r.conditions.some(c => c.type === 'WALL_DETECTED')
     ).length;
 
-    const notificationDeliveries24h = await this.db.getNotificationDeliveryCount24h(userId);
+    const notificationDeliveries24h = await notificationRepo.countRecent24h(userId);
 
     const tradingService = TradingService.getInstance();
     const exchangeAccountsCount = await tradingService.countAccounts(userId);

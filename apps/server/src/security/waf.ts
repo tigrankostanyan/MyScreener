@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { recordAbuse } from './ipBlacklist.js';
+import { recordAbuse } from '../middleware/ipBlacklist.js';
 import { logSecurityEvent } from './securityLogger.js';
 
 const SKIP_VALUE_KEYS = new Set([

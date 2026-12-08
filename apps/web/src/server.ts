@@ -31,7 +31,43 @@ function buildContentSecurityPolicy(nonce: string, isDev: boolean) {
 
 const startHandler = createStartHandler(defaultStreamHandler);
 
+async function proxyApiRequest(request: Request): Promise<Response> {
+  const apiTarget = (
+    process.env.API_PROXY_TARGET ||
+    `http://127.0.0.1:${process.env.PORT || '3300'}`
+  ).replace(/\/+$/, '');
+  const incomingUrl = new URL(request.url);
+  const targetUrl = `${apiTarget}${incomingUrl.pathname}${incomingUrl.search}`;
+
+  const headers = new Headers(request.headers);
+  headers.delete('host');
+
+  const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+  const init: RequestInit & { duplex?: 'half' } = {
+    method: request.method,
+    headers,
+    redirect: 'manual',
+    ...(hasBody ? { body: request.body, duplex: 'half' } : {}),
+  };
+
+  const upstream = await globalThis.fetch(targetUrl, init);
+  const responseHeaders = new Headers(upstream.headers);
+  responseHeaders.delete('content-encoding');
+  responseHeaders.delete('content-length');
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: responseHeaders,
+  });
+}
+
 async function fetch(request: Request) {
+  const pathname = new URL(request.url).pathname;
+  if (pathname === '/api' || pathname.startsWith('/api/')) {
+    return proxyApiRequest(request);
+  }
+
   const nonce = Buffer.from(randomUUID()).toString('base64');
   const isDev = process.env.NODE_ENV !== 'production';
   const csp = buildContentSecurityPolicy(nonce, isDev);
@@ -45,7 +81,6 @@ async function fetch(request: Request) {
     response.headers.set('Content-Security-Policy', csp);
     response.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
   }
-  const pathname = new URL(request.url).pathname;
   const isPublicPage =
     pathname === '/' ||
     pathname === '/login' ||

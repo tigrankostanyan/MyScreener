@@ -10,12 +10,12 @@ interface StatCardProps {
   className?: string;
 }
 
-export function StatCard({ label, value, sub, accent = 'text-white', size = 'lg', borderClassName, className = '' }: StatCardProps) {
+export function StatCard({ label, value, sub, accent = 'text-slate-100', size = 'lg', borderClassName, className = '' }: StatCardProps) {
   return (
-    <div className={`bg-surface px-3.5 py-2.5 rounded-lg border ${borderClassName || 'border-divider'} ${className}`}>
-      <div className="text-[11px] text-muted font-semibold uppercase tracking-wider">{label}</div>
-      <div className={`${size === 'xl' ? 'text-xl' : 'text-lg'} font-bold font-mono tabular-nums mt-1 ${accent}`}>{value}</div>
-      {sub && <div className="text-[11px] text-muted mt-0.5 tabular-nums">{sub}</div>}
+    <div className={`bg-card px-4 py-3.5 rounded-xl border ${borderClassName || 'border-white/[0.06]'} ${className}`}>
+      <div className="text-xs text-slate-400 font-medium">{label}</div>
+      <div className={`${size === 'xl' ? 'text-2xl' : 'text-xl'} font-semibold tracking-tight font-mono tabular-nums mt-1.5 ${accent}`}>{value}</div>
+      {sub && <div className="text-xs text-slate-500 mt-1 tabular-nums">{sub}</div>}
     </div>
   );
 }

@@ -11,10 +11,12 @@ import {
 import { motion, useScroll, useTransform } from 'motion/react';
 import { useI18n } from '@/i18n';
 import { HeroFloatingCards } from './HeroFloatingCards';
+import type { HeroSettingsData } from '@/lib/api-admin';
 
 interface HeroSectionProps {
   isSignedIn: boolean;
   primaryCtaTo: string;
+  hero?: HeroSettingsData | null;
 }
 
 const HERO_PILLARS = [
@@ -64,7 +66,7 @@ const HERO_PILLARS = [
   },
 ];
 
-export function HeroSection({ isSignedIn, primaryCtaTo }: HeroSectionProps) {
+export function HeroSection({ isSignedIn, primaryCtaTo, hero }: HeroSectionProps) {
   const { t, tr } = useI18n();
   const heroRef = useRef<HTMLElement>(null);
 
@@ -105,6 +107,20 @@ export function HeroSection({ isSignedIn, primaryCtaTo }: HeroSectionProps) {
       ref={heroRef}
       className="relative z-10 min-h-[92vh] sm:min-h-[95vh] bg-transparent flex flex-col justify-between overflow-hidden pt-28 sm:pt-32 pb-12 sm:pb-16"
     >
+      {hero?.backgroundImageUrl && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0 opacity-25"
+          style={{
+            backgroundImage: `url(${hero.backgroundImageUrl})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            maskImage: 'linear-gradient(180deg, black 0%, black 60%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(180deg, black 0%, black 60%, transparent 100%)',
+          }}
+        />
+      )}
+
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"
@@ -157,7 +173,7 @@ export function HeroSection({ isSignedIn, primaryCtaTo }: HeroSectionProps) {
               >
                 <span className="w-2 h-2 rounded-full bg-[#24C4E8] shadow-[0_0_10px_#24C4E8]" />
                 <span className="text-xs sm:text-[13px] font-medium tracking-wide text-slate-200">
-                  {t('landing.hero.eyebrow')}
+                  {hero?.eyebrow || t('landing.hero.eyebrow')}
                 </span>
               </div>
             </motion.div>
@@ -168,11 +184,11 @@ export function HeroSection({ isSignedIn, primaryCtaTo }: HeroSectionProps) {
               <h1
                 className="landing-display text-4xl sm:text-5xl lg:text-[56px] xl:text-[64px] leading-[1.06] text-white"
               >
-                {t('landing.hero.titleLine1')}
+                {hero?.titleLine1 || t('landing.hero.titleLine1')}
                 <br />
-                {t('landing.hero.titleLine2Prefix')}
+                {hero?.titleLine2Prefix || t('landing.hero.titleLine2Prefix')}
                 <span className="bg-gradient-to-r from-[#BCEFFF] via-[#24C4E8] to-[#168FD6] bg-clip-text text-transparent">
-                  {t('landing.hero.titleLine2Accent')}
+                  {hero?.titleLine2Accent || t('landing.hero.titleLine2Accent')}
                 </span>
               </h1>
             </motion.div>
@@ -183,7 +199,7 @@ export function HeroSection({ isSignedIn, primaryCtaTo }: HeroSectionProps) {
               <p
                 className="mt-6 text-base sm:text-[17px] text-slate-300/90 max-w-xl leading-relaxed font-normal"
               >
-                {t('landing.hero.subtitle')}
+                {hero?.subtitle || t('landing.hero.subtitle')}
               </p>
             </motion.div>
 
@@ -198,9 +214,10 @@ export function HeroSection({ isSignedIn, primaryCtaTo }: HeroSectionProps) {
                   className="ms-btn-primary inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full text-sm font-semibold transition-all"
                 >
                   <span>
-                    {isSignedIn
-                      ? t('landing.cta.openTerminal')
-                      : t('landing.cta.startScreening')}
+                    {hero?.primaryCtaText ||
+                      (isSignedIn
+                        ? t('landing.cta.openTerminal')
+                        : t('landing.cta.startScreening'))}
                   </span>
                   <ArrowRight size={16} strokeWidth={2.4} />
                 </Link>
@@ -213,7 +230,7 @@ export function HeroSection({ isSignedIn, primaryCtaTo }: HeroSectionProps) {
                   <span className="w-6 h-6 rounded-full bg-[#168FD6]/30 flex items-center justify-center text-white">
                     <Play size={11} className="fill-current ml-0.5" />
                   </span>
-                  <span>{t('landing.cta.watchDemo')}</span>
+                  <span>{hero?.secondaryCtaText || t('landing.cta.watchDemo')}</span>
                 </button>
               </div>
             </motion.div>

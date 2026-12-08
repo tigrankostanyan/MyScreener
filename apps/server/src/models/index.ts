@@ -1,3 +1,4 @@
+import DB from '../utils/db.js';
 import { User } from './User.js';
 import { Session } from './Session.js';
 import { AuditLog } from './AuditLog.js';
@@ -23,7 +24,14 @@ import { ExchangeAccount } from './ExchangeAccount.js';
 import { TradingOrder } from './TradingOrder.js';
 import { SecurityEvent } from './SecurityEvent.js';
 import { LoginAttempt } from './LoginAttempt.js';
+import { StoredFile } from './StoredFile.js';
+import { SiteSetting } from './SiteSetting.js';
+import { HeroSetting } from './HeroSetting.js';
+import { PlanConfig } from './PlanConfig.js';
+import { Review } from './Review.js';
+import { LandingSection } from './LandingSection.js';
 
+// Associations
 User.hasMany(Session, { foreignKey: 'userId', onDelete: 'CASCADE' });
 Session.belongsTo(User, { foreignKey: 'userId' });
 
@@ -78,6 +86,40 @@ TradingOrder.belongsTo(User, { foreignKey: 'userId' });
 ExchangeAccount.hasMany(TradingOrder, { foreignKey: 'accountId', onDelete: 'CASCADE' });
 TradingOrder.belongsTo(ExchangeAccount, { foreignKey: 'accountId' });
 
+export const models = {
+  User,
+  Session,
+  AuditLog,
+  UserSettings,
+  Watchlist,
+  WatchlistItem,
+  SavedFilterPreset,
+  AlertRule,
+  AlertTrigger,
+  DetectedWall,
+  WallHistory,
+  DailyWallAggregate,
+  BlacklistEntry,
+  Subscription,
+  BillingEvent,
+  BillingWebhookEvent,
+  NotificationDelivery,
+  PaymentProof,
+  TelegramLinkToken,
+  UserTelegramLink,
+  DeletedAccount,
+  ExchangeAccount,
+  TradingOrder,
+  SecurityEvent,
+  LoginAttempt,
+  StoredFile,
+  SiteSetting,
+  HeroSetting,
+  PlanConfig,
+  Review,
+  LandingSection,
+};
+
 export {
   User,
   Session,
@@ -104,4 +146,15 @@ export {
   TradingOrder,
   SecurityEvent,
   LoginAttempt,
+  StoredFile,
+  SiteSetting,
+  HeroSetting,
+  PlanConfig,
+  Review,
+  LandingSection,
+};
+
+export default {
+  ...DB,
+  models,
 };

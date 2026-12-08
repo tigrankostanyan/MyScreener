@@ -40,34 +40,34 @@ export const SidebarFeedsFooter: React.FC<SidebarFeedsFooterProps> = ({
   const allLive = totalConfigured > 0 && connectedCount === totalConfigured;
 
   return (
-    <div ref={feedsRef} className="relative border-t border-divider bg-primary/50 shrink-0">
+    <div ref={feedsRef} className="relative shrink-0">
       {showFeedsPopover && (
-        <div className="absolute bottom-full left-2 mb-2 w-52 rounded-xl bg-surface border border-divider shadow-2xl p-2.5 z-50 animate-dropdown-in">
-          <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-divider text-[11px] font-semibold text-main">
+        <div className="absolute bottom-full left-2 mb-2 w-56 rounded-xl bg-[#111827] border border-white/[0.08] shadow-2xl p-3 z-50 animate-dropdown-in">
+          <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/[0.06] text-xs font-semibold text-slate-200">
             <span className="flex items-center gap-1.5">
-              <Activity size={12} className="text-accent" />
+              <Activity size={13} className="text-accent" />
               {t('nav.exchangeFeeds')}
             </span>
-            <span className="font-mono text-muted">
+            <span className="font-mono tabular-nums text-slate-400">
               {connectedCount}/{totalConfigured}
             </span>
           </div>
-          <div className="space-y-1 max-h-48 overflow-y-auto">
+          <div className="space-y-1.5 max-h-48 overflow-y-auto">
             {configuredConnectors.map((c) => (
-              <div key={c.exchange} className="flex items-center justify-between text-[11px] py-0.5">
-                <span className="flex items-center gap-1.5 text-main truncate">
+              <div key={c.exchange} className="flex items-center justify-between text-xs py-0.5">
+                <span className="flex items-center gap-2 text-slate-200 truncate">
                   <span
                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                       c.connected
                         ? 'bg-bid'
                         : c.status === 'RECONNECTING'
                           ? 'bg-amber-400 animate-pulse'
-                          : 'bg-muted/50'
+                          : 'bg-slate-600'
                     }`}
                   />
                   <span className="truncate">{c.name}</span>
                 </span>
-                <span className="font-mono text-muted shrink-0 ml-2">
+                <span className="font-mono tabular-nums text-slate-400 shrink-0 ml-2">
                   {c.connected
                     ? c.pingMs
                       ? `${c.pingMs}ms`
@@ -84,23 +84,23 @@ export const SidebarFeedsFooter: React.FC<SidebarFeedsFooterProps> = ({
       <button
         type="button"
         onClick={() => setShowFeedsPopover((v) => !v)}
-        className={`w-full h-11 px-3 text-xs text-muted hover:text-main hover:bg-surface/60 transition-colors cursor-pointer flex items-center ${
+        className={`w-full h-11 px-3.5 text-[13px] text-slate-400 hover:text-slate-100 hover:bg-white/[0.04] transition-colors cursor-pointer flex items-center ${
           isCompact ? 'justify-center' : 'justify-between'
         }`}
         title={t('nav.liveFeedsTitle', {
           status: totalConfigured > 0 ? `${connectedCount}/${totalConfigured}` : t('nav.connecting'),
         })}
       >
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-2.5">
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
-              allLive ? 'bg-bid' : connectedCount > 0 ? 'bg-amber-400' : 'bg-muted/50'
+              allLive ? 'bg-bid' : connectedCount > 0 ? 'bg-amber-400' : 'bg-slate-600'
             }`}
           />
           {!isCompact && <span className="font-medium whitespace-nowrap">{t('nav.liveFeeds')}</span>}
         </span>
         {!isCompact && (
-          <span className="font-mono tabular-nums text-main font-semibold text-xs">
+          <span className="font-mono tabular-nums text-slate-200 font-semibold text-xs">
             {totalConfigured > 0 ? `${connectedCount}/${totalConfigured}` : t('nav.connecting')}
           </span>
         )}

@@ -1,5 +1,5 @@
 import { DataTypes, Model, InferAttributes, InferCreationAttributes, CreationOptional } from 'sequelize';
-import { sequelize } from '../db/sequelize.js';
+import { sequelize } from '../utils/db.js';
 
 export class AlertTrigger extends Model<InferAttributes<AlertTrigger>, InferCreationAttributes<AlertTrigger>> {
   declare id: CreationOptional<string>;

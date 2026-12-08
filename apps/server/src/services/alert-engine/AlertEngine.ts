@@ -6,7 +6,7 @@ import {
   MarketTicker,
   NotificationChannelType 
 } from '../../types/index.js';
-import { DatabaseService } from '../../db/database.js';
+import { alertRepo, userRepo, telegramRepo } from '../../repositories/index.js';
 import { MarketStateService } from '../market-data/MarketStateService.js';
 import { NotificationQueue } from '../notifications/NotificationQueue.js';
 
@@ -14,7 +14,6 @@ export type AlertTriggerListener = (trigger: AlertTrigger) => void;
 
 export class AlertEngine {
   private static instance: AlertEngine;
-  private db: DatabaseService;
   private marketState: MarketStateService;
   private queue: NotificationQueue;
   private listeners: AlertTriggerListener[] = [];
@@ -24,9 +23,11 @@ export class AlertEngine {
   private readonly RULES_TTL_MS = 5000;
 
   private constructor() {
-    this.db = DatabaseService.getInstance();
     this.marketState = MarketStateService.getInstance();
     this.queue = NotificationQueue.getInstance();
+    alertRepo.onRulesChange(() => {
+      this.rulesLoadedAt = 0;
+    });
   }
 
   private async getEnabledRulesCached(): Promise<AlertRule[]> {
@@ -35,7 +36,7 @@ export class AlertEngine {
       return this.cachedRules;
     }
     if (!this.rulesRefreshInFlight) {
-      this.rulesRefreshInFlight = this.db.getAllAlertRules().then((rows) => {
+      this.rulesRefreshInFlight = alertRepo.findAllRules().then((rows) => {
         this.cachedRules = rows.filter(r => r.enabled);
         this.rulesLoadedAt = Date.now();
         return this.cachedRules;
@@ -215,10 +216,10 @@ export class AlertEngine {
     metricValue: string
   ): Promise<void> {
     const now = Date.now();
-    await this.db.updateAlertRuleLastTriggered(rule.id, now);
+    await alertRepo.updateRuleLastTriggered(rule.id, now);
     const userId = rule.userId;
     if (!userId) return;
-    const settings = await this.db.getUserSettings(userId);
+    const settings = await userRepo.getSettings(userId);
 
     for (const ch of rule.notifyChannels) {
       const trigger: Omit<AlertTrigger, 'id'> = {
@@ -237,13 +238,13 @@ export class AlertEngine {
         read: false
       };
 
-      const saved = await this.db.saveAlertTrigger(trigger, userId);
+      const saved = await alertRepo.saveTrigger(trigger, userId);
       this.listeners.forEach(l => l(saved));
 
       let destination = 'in_app';
       if (ch === 'EMAIL') destination = settings.emailRecipient || '';
       else if (ch === 'TELEGRAM') {
-        const tgLink = await this.db.getUserTelegramLink(userId);
+        const tgLink = await telegramRepo.findByUser(userId);
         destination = (tgLink?.enabled ? tgLink.telegramChatId : '') || settings.telegramChatId || '';
       }
       else if (ch === 'WEBHOOK') destination = settings.webhookUrl || '';
@@ -260,10 +261,10 @@ export class AlertEngine {
     metricValue: string
   ): Promise<void> {
     const now = Date.now();
-    await this.db.updateAlertRuleLastTriggered(rule.id, now);
+    await alertRepo.updateRuleLastTriggered(rule.id, now);
     const userId = rule.userId;
     if (!userId) return;
-    const settings = await this.db.getUserSettings(userId);
+    const settings = await userRepo.getSettings(userId);
 
     for (const ch of rule.notifyChannels) {
       const trigger: Omit<AlertTrigger, 'id'> = {
@@ -282,13 +283,13 @@ export class AlertEngine {
         read: false
       };
 
-      const saved = await this.db.saveAlertTrigger(trigger, userId);
+      const saved = await alertRepo.saveTrigger(trigger, userId);
       this.listeners.forEach(l => l(saved));
 
       let destination = 'in_app';
       if (ch === 'EMAIL') destination = settings.emailRecipient || '';
       else if (ch === 'TELEGRAM') {
-        const tgLink = await this.db.getUserTelegramLink(userId);
+        const tgLink = await telegramRepo.findByUser(userId);
         destination = (tgLink?.enabled ? tgLink.telegramChatId : '') || settings.telegramChatId || '';
       }
       else if (ch === 'WEBHOOK') destination = settings.webhookUrl || '';

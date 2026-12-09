@@ -2,11 +2,16 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const currentDir =
+  typeof __dirname !== 'undefined'
+    ? __dirname
+    : path.dirname(fileURLToPath(import.meta.url));
 
-// Resolve to apps/server/public regardless of current working directory.
-export const PUBLIC_DIR = path.resolve(__dirname, '..', '..', '..', 'public');
+// Resolve to apps/server/public regardless of current working directory or bundle output.
+export const PUBLIC_DIR =
+  path.basename(currentDir) === 'storage'
+    ? path.resolve(currentDir, '..', '..', '..', 'public')
+    : path.resolve(currentDir, 'public');
 
 export async function unlinkContained(targetPath: string): Promise<void> {
   const full = path.resolve(targetPath);

@@ -231,12 +231,16 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
       </div>
 
       {hiddenToastSymbol && (
-        <div className="fixed bottom-14 right-5 z-[95] flex items-center gap-3 px-4 py-2.5 rounded-xl bg-surface border border-divider shadow-2xl text-xs text-main animate-toast-in">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 left-5 z-[9998] flex items-center gap-3 px-4 py-3 rounded-2xl bg-[#0D1422]/95 backdrop-blur-xl border border-[#24C4E8]/30 ring-1 ring-inset ring-white/[0.06] shadow-[0_20px_50px_rgba(0,0,0,0.65),0_4px_16px_rgba(0,0,0,0.4)] text-[13px] text-slate-100 animate-toast-in"
+        >
           <span>{t('screener.hiddenToast', { symbol: hiddenToastSymbol })}</span>
           <button
             type="button"
             onClick={handleUndoBlacklist}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-accent/15 hover:bg-accent/25 text-accent font-semibold transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#24C4E8]/15 hover:bg-[#24C4E8]/25 border border-[#24C4E8]/30 text-[#38BDF8] text-xs font-semibold transition-colors cursor-pointer"
           >
             <RotateCcw size={12} />
             <span>{t('screener.undo')}</span>

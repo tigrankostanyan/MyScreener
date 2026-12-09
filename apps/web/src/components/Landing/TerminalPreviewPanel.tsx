@@ -61,7 +61,7 @@ export function TerminalPreviewPanel() {
             scale,
             y,
             transformOrigin: '50% 100%',
-            willChange: 'transform',
+            WebkitBackfaceVisibility: 'hidden',
             backfaceVisibility: 'hidden',
           }}
           className="rounded-3xl border border-white/[0.11] bg-[#070B13]/96 shadow-[0_45px_120px_rgba(0,0,0,0.92),0_0_70px_rgba(36,196,232,0.12)] overflow-hidden"

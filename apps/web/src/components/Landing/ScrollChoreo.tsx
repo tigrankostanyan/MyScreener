@@ -32,7 +32,6 @@ export function ScrollRevealRise({
           y,
           scale,
           opacity,
-          willChange: 'transform, opacity',
         }}
       >
         {children}
@@ -71,7 +70,6 @@ export function ScrollSplitRow({ left, right, className = '' }: ScrollSplitRowPr
           x: leftX,
           y: leftY,
           opacity: leftOpacity,
-          willChange: 'transform, opacity',
         }}
         className="lg:col-span-5 lg:pr-10"
       >
@@ -87,7 +85,6 @@ export function ScrollSplitRow({ left, right, className = '' }: ScrollSplitRowPr
             rotateX: rightRotateX,
             opacity: rightOpacity,
             transformOrigin: '50% 100%',
-            willChange: 'transform, opacity',
           }}
         >
           {right}

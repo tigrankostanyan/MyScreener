@@ -109,13 +109,15 @@ export function HeroScannerCard({ y, opacity, inView }: HeroScannerCardProps) {
             })}
 
             <motion.line
+              x1="8"
+              x2="8"
               y1="2"
               y2="90"
               stroke="#24C4E8"
               strokeWidth="1.5"
               strokeOpacity="0.7"
-              initial={{ x1: 8, x2: 8 }}
-              animate={inView ? { x1: [8, 210, 8], x2: [8, 210, 8] } : { x1: 8, x2: 8 }}
+              initial={{ x: 0 }}
+              animate={inView ? { x: [0, 202, 0] } : { x: 0 }}
               transition={
                 inView
                   ? { duration: 4.8, repeat: Infinity, ease: 'easeInOut' }

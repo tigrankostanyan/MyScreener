@@ -146,7 +146,7 @@ export class FileStorage {
       if (this.table.ext === 'svg') {
         const saved = await this._saveSvg();
         if (!saved) return this._result();
-        this.table.url = `/images/${this.table.tableName}/large/${this.table.name}.svg`;
+        this.table.url = `/api/images/${this.table.tableName}/large/${this.table.name}.svg`;
       } else {
         const dims = allowed.limits?.dimensions;
         if (dims) {
@@ -156,11 +156,11 @@ export class FileStorage {
             if (!saved) return this._result();
           }
           const primarySize = dims.large ? 'large' : 'small';
-          this.table.url = `/images/${this.table.tableName}/${primarySize}/${this.table.name}.${this.table.ext}`;
+          this.table.url = `/api/images/${this.table.tableName}/${primarySize}/${this.table.name}.${this.table.ext}`;
         } else {
           const saved = await this._saveImage(undefined, undefined, true);
           if (!saved) return this._result();
-          this.table.url = `/images/${this.table.tableName}/${this.table.name}.${this.table.ext}`;
+          this.table.url = `/api/images/${this.table.tableName}/${this.table.name}.${this.table.ext}`;
         }
       }
     } else {

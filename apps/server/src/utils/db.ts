@@ -1,4 +1,5 @@
 import './env.js';
+import fs from 'fs';
 import { Sequelize } from 'sequelize';
 import { logger } from './logger.js';
 
@@ -10,10 +11,28 @@ function requireEnv(name: string): string {
   return value;
 }
 
-const dbHost =
-  process.env.DB_HOST === 'localhost' ? '127.0.0.1' : process.env.DB_HOST || '127.0.0.1';
+const rawDbHost = (process.env.DB_HOST || '127.0.0.1').trim();
+const isLocalHost = rawDbHost === 'localhost' || rawDbHost === '127.0.0.1';
+const dbHost = rawDbHost === 'localhost' ? '127.0.0.1' : rawDbHost;
 const dbPort = Number(process.env.DB_PORT) || 3306;
 const useSsl = process.env.DB_SSL === 'true';
+
+const socketCandidates = [
+  process.env.DB_SOCKET,
+  ...(process.platform === 'linux' && isLocalHost
+    ? ['/var/lib/mysql/mysql.sock', '/run/mysqld/mysqld.sock', '/var/run/mysqld/mysqld.sock']
+    : []),
+].filter((p): p is string => Boolean(p && p.trim()));
+
+const dbSocket = socketCandidates.find((p) => fs.existsSync(p));
+
+const dialectOptions: Record<string, any> = {};
+if (dbSocket) {
+  dialectOptions.socketPath = dbSocket;
+}
+if (useSsl) {
+  dialectOptions.ssl = { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' };
+}
 
 const con = new Sequelize(
   requireEnv('DB_NAME'),
@@ -23,9 +42,7 @@ const con = new Sequelize(
     host: dbHost,
     port: dbPort,
     dialect: 'mysql',
-    dialectOptions: useSsl
-      ? { ssl: { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' } }
-      : undefined,
+    dialectOptions: Object.keys(dialectOptions).length > 0 ? dialectOptions : undefined,
     logging: false,
     timezone: '+00:00',
     pool: {

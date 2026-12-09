@@ -144,10 +144,6 @@ export function applyConstellationLighting(
 
     if (iconEl) {
       iconEl.style.opacity = (0.32 + illum * 0.68).toFixed(3);
-      iconEl.style.filter =
-        spotProx > 0.04
-          ? `drop-shadow(0 0 ${(spotProx * 12).toFixed(1)}px rgba(${rgb}, ${(spotProx * 0.88).toFixed(3)}))`
-          : 'none';
     }
   });
 

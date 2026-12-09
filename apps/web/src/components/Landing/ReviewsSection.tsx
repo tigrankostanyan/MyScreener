@@ -192,27 +192,27 @@ export function ReviewsSection() {
         </ScrollRevealRise>
       </div>
 
-      <div
-        className="relative z-10 overflow-hidden"
-        style={{
-          maskImage:
-            'linear-gradient(180deg, transparent 0%, black 20%, black 80%, transparent 100%)',
-          WebkitMaskImage:
-            'linear-gradient(180deg, transparent 0%, black 20%, black 80%, transparent 100%)',
-        }}
-      >
+      <div className="relative z-10 overflow-hidden">
         <div
-          className="py-28 sm:py-40"
-          style={{
-            maskImage:
-              'linear-gradient(90deg, transparent 0%, black 12%, black 88%, transparent 100%)',
-            WebkitMaskImage:
-              'linear-gradient(90deg, transparent 0%, black 12%, black 88%, transparent 100%)',
-          }}
-        >
-          <div className="-rotate-[7deg] sm:-rotate-[8deg] scale-[1.08] space-y-5 will-change-transform">
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 sm:h-32 bg-gradient-to-b from-[#03050A] to-transparent"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-24 sm:h-32 bg-gradient-to-t from-[#03050A] to-transparent"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 z-20 w-16 sm:w-32 bg-gradient-to-r from-[#03050A] to-transparent"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 z-20 w-16 sm:w-32 bg-gradient-to-l from-[#03050A] to-transparent"
+        />
+        <div className="py-28 sm:py-40">
+          <div className="-rotate-[7deg] sm:-rotate-[8deg] scale-[1.08] space-y-5">
             <div className="overflow-visible">
-              <motion.div style={{ x: row1ScrollX, willChange: 'transform' }}>
+              <motion.div style={{ x: row1ScrollX }}>
                 <div className="ms-reviews-track-left flex items-stretch gap-5 pr-5">
                   {row1.map((review, idx) => (
                     <ReviewCard key={`r1-${review.name}-${idx}`} review={review} />
@@ -222,7 +222,7 @@ export function ReviewsSection() {
             </div>
 
             <div className="overflow-visible">
-              <motion.div style={{ x: row2ScrollX, willChange: 'transform' }}>
+              <motion.div style={{ x: row2ScrollX }}>
                 <div className="ms-reviews-track-right flex items-stretch gap-5 pr-5">
                   {row2.map((review, idx) => (
                     <ReviewCard key={`r2-${review.name}-${idx}`} review={review} />

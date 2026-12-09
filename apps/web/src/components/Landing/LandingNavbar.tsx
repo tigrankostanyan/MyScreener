@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ArrowRight, Menu, X } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -25,6 +25,42 @@ export function LandingNavbar({
   const [scrolled, setScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState<NavSectionId | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const navLinkRefs = useRef<Partial<Record<NavSectionId, HTMLAnchorElement | null>>>({});
+  const [pillRect, setPillRect] = useState<{ left: number; width: number } | null>(null);
+
+  const syncPillRect = useCallback((section: NavSectionId | null) => {
+    if (!section) {
+      setPillRect(null);
+      return;
+    }
+    const el = navLinkRefs.current[section];
+    if (el) {
+      setPillRect({ left: el.offsetLeft, width: el.offsetWidth });
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    syncPillRect(activeSection);
+  }, [activeSection, syncPillRect, t]);
+
+  useEffect(() => {
+    const onResize = () => syncPillRect(activeSection);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, [activeSection, syncPillRect]);
+
+  const handleNavClick = useCallback((e: React.MouseEvent<HTMLAnchorElement>, id: NavSectionId) => {
+    e.preventDefault();
+    setActiveSection(id);
+    const evt = new CustomEvent('ms:scroll-to-section', { detail: { id }, cancelable: true });
+    window.dispatchEvent(evt);
+    if (!evt.defaultPrevented) {
+      const target = document.getElementById(id);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, []);
 
   useEffect(() => {
     let rafId = 0;
@@ -152,38 +188,38 @@ export function LandingNavbar({
 
         <nav
           aria-label={t('landing.nav.primary')}
-          className="hidden md:flex items-center gap-1 rounded-full bg-white/[0.03] border border-white/[0.08] backdrop-blur-xl px-2 py-1.5 text-[14px] font-medium text-slate-300"
+          className="relative hidden md:flex items-center gap-1 rounded-full bg-white/[0.03] border border-white/[0.08] backdrop-blur-xl px-2 py-1.5 text-[14px] font-medium text-slate-300"
         >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1.5 bottom-1.5 left-0 rounded-full"
+            style={{
+              width: pillRect ? `${pillRect.width}px` : '0px',
+              opacity: pillRect ? 1 : 0,
+              transform: `translate3d(${pillRect ? pillRect.left : 0}px, 0, 0)`,
+              transition:
+                'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), width 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
+              background: 'linear-gradient(90deg, #168FD6 0%, #24C4E8 100%)',
+              boxShadow:
+                '0 0 18px rgba(36,196,232,0.42), inset 0 1px 0 rgba(255,255,255,0.24)',
+            }}
+          />
           {NAV_ITEMS.map((item) => {
             const isActive = activeSection === item.id;
             return (
               <a
                 key={item.id}
+                ref={(el) => {
+                  navLinkRefs.current[item.id] = el;
+                }}
                 href={`#${item.id}`}
-                onClick={() => setActiveSection(item.id)}
-                className={`relative px-4 py-1.5 rounded-full transition-colors duration-200 ${
+                onClick={(e) => handleNavClick(e, item.id)}
+                className={`relative z-10 px-4 py-1.5 rounded-full transition-colors duration-200 ${
                   isActive
                     ? 'text-white font-semibold'
                     : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
                 }`}
               >
-                {isActive && (
-                  <motion.span
-                    layoutId="landingNavActivePill"
-                    transition={{
-                      type: 'spring',
-                      stiffness: 360,
-                      damping: 32,
-                      mass: 0.72,
-                    }}
-                    className="pointer-events-none absolute inset-0 rounded-full"
-                    style={{
-                      background: 'linear-gradient(90deg, #168FD6 0%, #24C4E8 100%)',
-                      boxShadow:
-                        '0 0 18px rgba(36,196,232,0.42), inset 0 1px 0 rgba(255,255,255,0.24)',
-                    }}
-                  />
-                )}
                 <span className="relative z-10">{t(item.labelKey)}</span>
               </a>
             );

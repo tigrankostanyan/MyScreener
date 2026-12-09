@@ -123,19 +123,71 @@ export async function updateWallConfig(config: Partial<WallConfig>): Promise<Wal
   return res.config;
 }
 
+const CANDLE_CACHE_MAX = 400;
+const candleClientCache = new Map<string, { data: Candle[]; ts: number }>();
+
+function candleCacheKey(
+  symbol: string,
+  exchange: ExchangeId,
+  marketType: MarketType,
+  timeframe: string,
+  limit: number,
+): string {
+  return `${exchange}:${marketType}:${symbol.toUpperCase()}:${timeframe.toLowerCase()}:${limit}`;
+}
+
+function candleTtlMs(timeframe: string): number {
+  const tf = timeframe.toLowerCase();
+  if (tf === '1m') return 20_000;
+  if (tf === '5m' || tf === '15m' || tf === '30m') return 45_000;
+  return 90_000;
+}
+
+export function getCachedCandles(
+  symbol: string,
+  exchange: ExchangeId = 'BINANCE',
+  marketType: MarketType = 'SPOT',
+  timeframe: string = '1h',
+  limit = 60,
+): Candle[] | null {
+  const key = candleCacheKey(symbol, exchange, marketType, timeframe, limit);
+  const entry = candleClientCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > candleTtlMs(timeframe)) {
+    candleClientCache.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
 export async function fetchCandles(
   symbol: string,
   exchange: ExchangeId = 'BINANCE',
   marketType: MarketType = 'SPOT',
   timeframe: string = '1h',
   limit = 60,
+  signal?: AbortSignal,
 ): Promise<Candle[]> {
+  const cached = getCachedCandles(symbol, exchange, marketType, timeframe, limit);
+  if (cached && cached.length >= 2) {
+    return cached;
+  }
+
   const json = await safeFetch<{ candles: Candle[] }>(
     `/api/market/candles/${encodeURIComponent(symbol)}?exchange=${encodeURIComponent(exchange)}&marketType=${encodeURIComponent(marketType)}&timeframe=${encodeURIComponent(timeframe)}&limit=${limit}`,
-    undefined,
+    signal ? { signal } : undefined,
     { candles: [] },
   );
-  return json?.candles || [];
+  const candles = json?.candles || [];
+  if (candles.length >= 2 && !signal?.aborted) {
+    const key = candleCacheKey(symbol, exchange, marketType, timeframe, limit);
+    if (candleClientCache.size >= CANDLE_CACHE_MAX) {
+      const oldest = candleClientCache.keys().next().value;
+      if (oldest) candleClientCache.delete(oldest);
+    }
+    candleClientCache.set(key, { data: candles, ts: Date.now() });
+  }
+  return candles;
 }
 
 export interface WhaleTradeItem {

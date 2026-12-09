@@ -58,12 +58,16 @@ export function LiveSignalPipeline({ primaryCtaTo }: LiveSignalPipelineProps) {
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1080px] h-[760px]"
-          style={{
-            background:
-              'radial-gradient(ellipse 50% 50% at 50% 50%, rgba(36,196,232,0.09) 0%, rgba(22,143,214,0.04) 42%, transparent 70%)',
-          }}
-        />
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
+          <div
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1080px] h-[760px]"
+            style={{
+              background:
+                'radial-gradient(ellipse 50% 50% at 50% 50%, rgba(36,196,232,0.09) 0%, rgba(22,143,214,0.04) 42%, transparent 70%)',
+            }}
+          />
+        </div>
 
         <div className="relative z-20 flex flex-col md:flex-row md:items-center justify-between gap-5 mb-12 sm:mb-16">
           <div className="flex items-center gap-3">

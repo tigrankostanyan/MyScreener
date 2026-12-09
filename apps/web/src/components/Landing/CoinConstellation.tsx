@@ -240,7 +240,7 @@ export function CoinConstellation({ inView }: CoinConstellationProps) {
                       }
                     }}
                     title={coin.name}
-                    className="w-16 h-16 sm:w-[82px] sm:h-[82px] lg:w-[90px] lg:h-[90px] rounded-full border border-transparent flex items-center justify-center shrink-0 will-change-transform"
+                    className="w-16 h-16 sm:w-[82px] sm:h-[82px] lg:w-[90px] lg:h-[90px] rounded-full border border-transparent flex items-center justify-center shrink-0"
                   >
                     <div className="flex items-center justify-center">
                       <CryptoCoinIcon

@@ -64,7 +64,6 @@
     font-feature-settings: "tnum" on, "lnum" on;
     background-color: var(--bg-primary);
     color: var(--text-main);
-    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -97,7 +96,9 @@
 
 .text-brand-gradient {
   background: linear-gradient(42deg, #173D9A 0%, #2455C3 28%, #168FD6 61%, #24C4E8 86%, #BCEFFF 100%);
+  background-clip: text;
   -webkit-background-clip: text;
+  color: transparent;
   -webkit-text-fill-color: transparent;
 }
 
@@ -153,20 +154,29 @@
   animation: flashRedDark 1s cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
-/* ── Toast Slide-In Animation ── */
+/* ── Toast Slide-In Animation (Bottom-Left) ── */
 @keyframes toastSlideIn {
   from {
     opacity: 0;
-    transform: translateX(100%) scale(0.95);
+    transform: translate(-18px, 10px) scale(0.96);
   }
   to {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translate(0, 0) scale(1);
   }
 }
 
 .animate-toast-in {
-  animation: toastSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: toastSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes toastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }
 
 /* ── Smooth Page, View, Dropdown & Modal Motion ── */

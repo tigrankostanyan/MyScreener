@@ -182,6 +182,27 @@ export async function adminUpdateUserStatus(
   );
 }
 
+export async function adminDeleteUser(
+  userId: string,
+): Promise<{ status: string; deletedCount: number; deletedIds: string[]; skippedIds: string[] }> {
+  return authFetch<{ status: string; deletedCount: number; deletedIds: string[]; skippedIds: string[] }>(
+    `/api/admin/users/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export async function adminBulkDeleteUsers(
+  userIds: string[],
+): Promise<{ status: string; deletedCount: number; deletedIds: string[]; skippedIds: string[] }> {
+  return authFetch<{ status: string; deletedCount: number; deletedIds: string[]; skippedIds: string[] }>(
+    '/api/admin/users/bulk-delete',
+    {
+      method: 'POST',
+      body: JSON.stringify({ userIds }),
+    },
+  );
+}
+
 export async function fetchAdminDeliveries(status?: string): Promise<DeliveryLogRow[]> {
   const params = status ? `?status=${status}` : '';
   const json = await authFetch<{ count: number; data: DeliveryLogRow[] }>(
@@ -307,7 +328,10 @@ export async function adminUpdateStepsSection(
 }
 
 export async function fetchPublicContent(): Promise<PublicContentResponse> {
-  const res = await fetch('/api/content/public', { credentials: 'include' });
+  const res = await fetch('/api/content/public', {
+    credentials: 'include',
+    cache: 'no-store',
+  });
   if (!res.ok) {
     throw new Error(`Failed to fetch public content (${res.status})`);
   }

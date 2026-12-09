@@ -1,14 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Search, RotateCw, Ban, CheckCircle2, Radio, Link2, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, RotateCw, Ban, CheckCircle2, Radio, Link2, ChevronDown, ChevronLeft, ChevronRight, Trash2, X, AlertTriangle } from 'lucide-react';
 import {
   fetchAdminUsers,
   adminUpdateUserPlan,
   adminUpdateUserRole,
   adminUpdateUserStatus,
+  adminBulkDeleteUsers,
 } from '@/lib/api-admin';
 import type { AdminUserRow } from '@/lib/api-admin';
 import { useApp } from '@/providers/AppProviders';
 import { MessageBanner } from '@/components/ui/MessageBanner';
+import { Modal } from '@/components/ui/Modal';
 import { PageLoader } from '@/components/ui/PageLoader';
 
 function formatRelativeTime(ts?: number): string {
@@ -28,13 +30,27 @@ export const AdminUsersPage: React.FC = () => {
   const [filter, setFilter] = useState<'all' | 'online' | 'paid' | 'suspended'>('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [confirmDeleteIds, setConfirmDeleteIds] = useState<string[] | null>(null);
+  const [confirmDeleteText, setConfirmDeleteText] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const headerCheckboxRef = useRef<HTMLInputElement>(null);
 
   const loadUsers = async () => {
     try {
       setLoading(true);
       const data = await fetchAdminUsers();
       setUsers(data);
+      const validIds = new Set(data.map((u) => u.id));
+      setSelectedIds((prev) => {
+        if (prev.size === 0) return prev;
+        const next = new Set<string>();
+        prev.forEach((id) => {
+          if (validIds.has(id)) next.add(id);
+        });
+        return next;
+      });
     } catch (err: any) {
       setMessage({ text: err?.message || 'Failed to load users.', type: 'error' });
     } finally {
@@ -73,6 +89,107 @@ export const AdminUsersPage: React.FC = () => {
     () => filtered.slice(startIdx, startIdx + pageSize),
     [filtered, startIdx, pageSize],
   );
+
+  const selectableFiltered = useMemo(
+    () => filtered.filter((u) => u.id !== currentAdmin?.id),
+    [filtered, currentAdmin?.id],
+  );
+
+  const selectablePageUsers = useMemo(
+    () => paginatedUsers.filter((u) => u.id !== currentAdmin?.id),
+    [paginatedUsers, currentAdmin?.id],
+  );
+
+  const selectedOnPageCount = useMemo(
+    () => selectablePageUsers.filter((u) => selectedIds.has(u.id)).length,
+    [selectablePageUsers, selectedIds],
+  );
+
+  const allPageSelected =
+    selectablePageUsers.length > 0 && selectedOnPageCount === selectablePageUsers.length;
+  const somePageSelected = selectedOnPageCount > 0 && !allPageSelected;
+
+  useEffect(() => {
+    if (headerCheckboxRef.current) {
+      headerCheckboxRef.current.indeterminate = somePageSelected;
+    }
+  }, [somePageSelected]);
+
+  const toggleSelectOne = (userId: string) => {
+    if (userId === currentAdmin?.id) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(userId)) next.delete(userId);
+      else next.add(userId);
+      return next;
+    });
+  };
+
+  const toggleSelectPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) {
+        selectablePageUsers.forEach((u) => next.delete(u.id));
+      } else {
+        selectablePageUsers.forEach((u) => next.add(u.id));
+      }
+      return next;
+    });
+  };
+
+  const selectAllFiltered = () => {
+    setSelectedIds(new Set(selectableFiltered.map((u) => u.id)));
+  };
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+  };
+
+  const openDeleteConfirm = (ids: string[]) => {
+    setConfirmDeleteText('');
+    setConfirmDeleteIds(ids);
+  };
+
+  const closeDeleteConfirm = () => {
+    if (deleting) return;
+    setConfirmDeleteIds(null);
+    setConfirmDeleteText('');
+  };
+
+  const isDeleteConfirmed = confirmDeleteText.trim().toUpperCase() === 'DELETE';
+
+  const usersPendingDelete = useMemo(() => {
+    if (!confirmDeleteIds || confirmDeleteIds.length === 0) return [];
+    const byId = new Map(users.map((u) => [u.id, u]));
+    return confirmDeleteIds.map((id) => byId.get(id)).filter((u): u is AdminUserRow => Boolean(u));
+  }, [confirmDeleteIds, users]);
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteIds || confirmDeleteIds.length === 0 || !isDeleteConfirmed || deleting) return;
+    try {
+      setDeleting(true);
+      const res = await adminBulkDeleteUsers(confirmDeleteIds);
+      setConfirmDeleteIds(null);
+      setConfirmDeleteText('');
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        confirmDeleteIds.forEach((id) => next.delete(id));
+        return next;
+      });
+      setMessage({
+        text:
+          res.deletedCount === 1
+            ? '1 user permanently deleted.'
+            : `${res.deletedCount} users permanently deleted.`,
+        type: 'success',
+      });
+      await loadUsers();
+    } catch (err: any) {
+      setMessage({ text: err?.message || 'Failed to delete users.', type: 'error' });
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const pageNumbers = useMemo(() => {
     const pages: (number | 'ellipsis')[] = [];
@@ -197,13 +314,61 @@ export const AdminUsersPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Bulk Selection Bar */}
+      {selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-ask/10 border border-ask/25">
+          <div className="flex flex-wrap items-center gap-3 text-[13px]">
+            <span className="font-semibold text-slate-100 tabular-nums">
+              {selectedIds.size} {selectedIds.size === 1 ? 'user' : 'users'} selected
+            </span>
+            {selectableFiltered.length > selectedIds.size && (
+              <button
+                type="button"
+                onClick={selectAllFiltered}
+                className="text-xs font-medium text-[#24C4E8] hover:underline cursor-pointer"
+              >
+                Select all {selectableFiltered.length} users
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-100 cursor-pointer"
+            >
+              <X size={13} />
+              <span>Clear</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => openDeleteConfirm(Array.from(selectedIds))}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-ask hover:bg-ask/90 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <Trash2 size={14} />
+            <span>Delete Selected ({selectedIds.size})</span>
+          </button>
+        </div>
+      )}
+
       {/* Users Table */}
       <div className="bg-card border border-white/[0.06] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr className="bg-white/[0.02] text-slate-400 border-b border-white/[0.06] text-xs font-medium">
-                <th className="py-3.5 px-5">User</th>
+                <th className="py-3.5 pl-5 pr-2 w-10">
+                  <input
+                    ref={headerCheckboxRef}
+                    type="checkbox"
+                    checked={allPageSelected}
+                    disabled={selectablePageUsers.length === 0}
+                    onChange={toggleSelectPage}
+                    aria-label="Select all users on this page"
+                    className="w-4 h-4 rounded border-white/20 bg-[#0B0F17] accent-[#24C4E8] cursor-pointer disabled:opacity-40"
+                  />
+                </th>
+                <th className="py-3.5 px-4">User</th>
                 <th className="py-3.5 px-4">Presence</th>
                 <th className="py-3.5 px-4">Plan & Access</th>
                 <th className="py-3.5 px-4">Accounts / Activity</th>
@@ -216,12 +381,25 @@ export const AdminUsersPage: React.FC = () => {
               {paginatedUsers.map((u) => {
                 const isSelf = currentAdmin?.id === u.id;
                 const isSuspended = u.status === 'suspended';
+                const isSelected = selectedIds.has(u.id);
                 return (
                   <tr
                     key={u.id}
-                    className={`hover:bg-white/[0.025] transition-colors ${isSuspended ? 'opacity-65' : ''}`}
+                    className={`hover:bg-white/[0.025] transition-colors ${isSuspended ? 'opacity-65' : ''} ${
+                      isSelected ? 'bg-[#24C4E8]/[0.05]' : ''
+                    }`}
                   >
-                    <td className="py-3.5 px-5">
+                    <td className="py-3.5 pl-5 pr-2 w-10">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        disabled={isSelf}
+                        onChange={() => toggleSelectOne(u.id)}
+                        aria-label={`Select ${u.email}`}
+                        className="w-4 h-4 rounded border-white/20 bg-[#0B0F17] accent-[#24C4E8] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                      />
+                    </td>
+                    <td className="py-3.5 px-4">
                       <div className="font-medium text-slate-100">{u.displayName}</div>
                       <div className="text-xs text-slate-500 mt-0.5">{u.email}</div>
                     </td>
@@ -291,27 +469,38 @@ export const AdminUsersPage: React.FC = () => {
                       {isSelf ? (
                         <span className="text-xs text-slate-500 font-mono">Current Admin</span>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(u)}
-                          className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                            isSuspended
-                              ? 'bg-bid/12 text-bid border border-bid/25 hover:bg-bid/20'
-                              : 'bg-ask/12 text-ask border border-ask/25 hover:bg-ask/20'
-                          }`}
-                        >
-                          {isSuspended ? (
-                            <>
-                              <CheckCircle2 size={13} />
-                              <span>Restore Access</span>
-                            </>
-                          ) : (
-                            <>
-                              <Ban size={13} />
-                              <span>Revoke Access</span>
-                            </>
-                          )}
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(u)}
+                            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                              isSuspended
+                                ? 'bg-bid/12 text-bid border border-bid/25 hover:bg-bid/20'
+                                : 'bg-ask/12 text-ask border border-ask/25 hover:bg-ask/20'
+                            }`}
+                          >
+                            {isSuspended ? (
+                              <>
+                                <CheckCircle2 size={13} />
+                                <span>Restore Access</span>
+                              </>
+                            ) : (
+                              <>
+                                <Ban size={13} />
+                                <span>Revoke Access</span>
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openDeleteConfirm([u.id])}
+                            title={`Delete ${u.email}`}
+                            aria-label={`Delete ${u.email}`}
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/[0.04] hover:bg-ask/20 text-slate-400 hover:text-ask border border-white/[0.08] hover:border-ask/30 transition-colors cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -320,7 +509,7 @@ export const AdminUsersPage: React.FC = () => {
 
               {!loading && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-500 text-sm">
+                  <td colSpan={8} className="py-10 text-center text-slate-500 text-sm">
                     No users match the current filter.
                   </td>
                 </tr>
@@ -412,6 +601,89 @@ export const AdminUsersPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      <Modal
+        open={Boolean(confirmDeleteIds && confirmDeleteIds.length > 0)}
+        onClose={closeDeleteConfirm}
+        title={
+          confirmDeleteIds && confirmDeleteIds.length === 1
+            ? 'Confirm User Deletion'
+            : `Confirm Deletion of ${confirmDeleteIds?.length ?? 0} Users`
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={closeDeleteConfirm}
+              className="h-9 px-4 rounded-lg bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-xs font-medium text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!isDeleteConfirmed || deleting}
+              onClick={handleConfirmDelete}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-ask hover:bg-ask/90 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Trash2 size={13} />
+              <span>
+                {deleting
+                  ? 'Deleting...'
+                  : confirmDeleteIds && confirmDeleteIds.length === 1
+                    ? 'Delete User'
+                    : `Delete ${confirmDeleteIds?.length ?? 0} Users`}
+              </span>
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 p-3.5 rounded-xl bg-ask/10 border border-ask/25">
+            <span className="w-8 h-8 rounded-lg bg-ask/15 text-ask flex items-center justify-center shrink-0 mt-0.5">
+              <AlertTriangle size={16} />
+            </span>
+            <p className="text-xs text-slate-200 leading-relaxed">
+              This action permanently deletes the selected{' '}
+              {confirmDeleteIds && confirmDeleteIds.length === 1 ? 'account' : 'accounts'} and all
+              associated sessions, watchlists, alerts, and settings. This cannot be undone.
+            </p>
+          </div>
+
+          {usersPendingDelete.length > 0 && (
+            <div className="max-h-36 overflow-y-auto rounded-lg bg-[#0B0F17] border border-white/[0.08] divide-y divide-white/[0.05]">
+              {usersPendingDelete.map((u) => (
+                <div key={u.id} className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-slate-200 truncate">{u.displayName}</span>
+                  <span className="font-mono text-slate-400 truncate">{u.email}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label htmlFor="admin-delete-confirm-input" className="block text-xs text-slate-300">
+              Type <span className="font-mono font-bold text-ask">DELETE</span> to confirm:
+            </label>
+            <input
+              id="admin-delete-confirm-input"
+              type="text"
+              autoFocus
+              value={confirmDeleteText}
+              onChange={(e) => setConfirmDeleteText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && isDeleteConfirmed && !deleting) {
+                  e.preventDefault();
+                  handleConfirmDelete();
+                }
+              }}
+              placeholder="DELETE"
+              disabled={deleting}
+              className="w-full h-10 px-3.5 rounded-lg bg-[#0B0F17] border border-white/[0.1] text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-ask focus:ring-2 focus:ring-ask/20 disabled:opacity-50"
+            />
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

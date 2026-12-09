@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
-import { motion, useScroll, useTransform } from 'motion/react';
+import { cancelFrame, frame, motion, useScroll, useTransform } from 'motion/react';
+import 'lenis/dist/lenis.css';
 import { fetchSession } from '@/lib/api';
 import { useSiteBranding } from '@/providers/SiteBrandingProvider';
 import { useI18n } from '@/i18n';
@@ -44,47 +45,70 @@ function LandingPage() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const ua = navigator.userAgent;
+    const isSafari = /^((?!chrome|chromium|crios|android|fxios|edg|opr).)*safari/i.test(ua);
+    if (isSafari) {
+      document.documentElement.classList.add('ms-safari');
+    }
+
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
+    const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+    if (prefersReduced || isCoarsePointer) {
+      return () => {
+        if (isSafari) document.documentElement.classList.remove('ms-safari');
+      };
+    }
 
     let cancelled = false;
-    let rafId = 0;
     let destroyLenis: (() => void) | null = null;
+    let frameCallback: ((data: { timestamp: number }) => void) | null = null;
     let handleScrollToTop: ((e: Event) => void) | null = null;
+    let handleScrollToSection: ((e: Event) => void) | null = null;
 
-    const timer = window.setTimeout(async () => {
-      if (cancelled) return;
-      const { default: Lenis } = await import('lenis');
+    import('lenis').then(({ default: Lenis }) => {
       if (cancelled) return;
 
       const lenis = new Lenis({
-        lerp: 0.12,
+        lerp: isSafari ? 0.14 : 0.12,
         smoothWheel: true,
         wheelMultiplier: 1,
         touchMultiplier: 1.5,
         syncTouch: false,
         anchors: true,
+        autoRaf: false,
       });
 
-      const raf = (time: number) => {
-        lenis.raf(time);
-        rafId = window.requestAnimationFrame(raf);
+      // Sync Lenis directly into motion's frame.update loop so scroll position
+      // and motion scroll transforms execute in the exact same frame (zero 1-frame stutter).
+      frameCallback = (data: { timestamp: number }) => {
+        lenis.raf(data.timestamp);
       };
-      rafId = window.requestAnimationFrame(raf);
+      frame.update(frameCallback, true);
 
       handleScrollToTop = (e: Event) => {
         e.preventDefault();
-        lenis.scrollTo(0, { duration: 1.15 });
+        lenis.scrollTo(0, { duration: 1.1 });
+      };
+      handleScrollToSection = (e: Event) => {
+        const custom = e as CustomEvent<{ id?: string }>;
+        const id = custom.detail?.id;
+        if (!id) return;
+        const target = document.getElementById(id);
+        if (!target) return;
+        e.preventDefault();
+        lenis.scrollTo(target, { duration: 1.05 });
       };
       window.addEventListener('ms:scroll-to-top', handleScrollToTop);
+      window.addEventListener('ms:scroll-to-section', handleScrollToSection);
       destroyLenis = () => lenis.destroy();
-    }, 900);
+    });
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      if (isSafari) document.documentElement.classList.remove('ms-safari');
       if (handleScrollToTop) window.removeEventListener('ms:scroll-to-top', handleScrollToTop);
-      if (rafId) window.cancelAnimationFrame(rafId);
+      if (handleScrollToSection) window.removeEventListener('ms:scroll-to-section', handleScrollToSection);
+      if (frameCallback) cancelFrame(frameCallback);
       destroyLenis?.();
     };
   }, []);
@@ -100,11 +124,6 @@ function LandingPage() {
     [0, 0.22, 0.46, 0.65, 0.84, 1],
     [0, 0.85, 0.18, 1, 0.45, 0]
   );
-  const sheenOpacity = useTransform(
-    scrollYProgress,
-    [0, 0.22, 0.46, 0.65, 0.84, 1],
-    [0, 0.55, 0.15, 0.65, 0.3, 0]
-  );
 
   return (
     <div className="landing-root relative min-h-screen selection:bg-[#24C4E8]/30 selection:text-white">
@@ -113,15 +132,10 @@ function LandingPage() {
         className="pointer-events-none fixed inset-0 z-0 bg-[#03050A]"
       >
         <motion.div
-          style={{ opacity: graphiteOpacity, willChange: 'opacity' }}
-          className="absolute inset-0 bg-[#11141B]"
-        />
-        <motion.div
           style={{
-            opacity: sheenOpacity,
-            willChange: 'opacity',
+            opacity: graphiteOpacity,
             background:
-              'radial-gradient(ellipse 85% 65% at 50% 42%, rgba(148,163,184,0.065) 0%, rgba(100,116,139,0.025) 48%, transparent 80%)',
+              'radial-gradient(ellipse 85% 65% at 50% 42%, rgba(148,163,184,0.06) 0%, rgba(17,20,27,0.92) 48%, #11141B 100%)',
           }}
           className="absolute inset-0"
         />

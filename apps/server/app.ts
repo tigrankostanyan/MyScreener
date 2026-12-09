@@ -50,18 +50,19 @@ export function createApp(): Express {
     res.status(200).json({ status: 'ok', uptime: Math.round(process.uptime()) });
   });
 
-  // Serve uploaded media assets from apps/server/public/images
-  app.use(
-    '/images',
-    express.static(path.join(PUBLIC_DIR, 'images'), {
-      etag: true,
-      maxAge: '30d',
-      setHeaders: (res) => {
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-      },
-    }),
-  );
+  // Serve uploaded media assets from apps/server/public/images.
+  // Mount under /api/images (required on cPanel/Passenger where Node is mounted at /api)
+  // as well as /images for backwards compatibility.
+  const imagesStatic = express.static(path.join(PUBLIC_DIR, 'images'), {
+    etag: true,
+    maxAge: '30d',
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    },
+  });
+  app.use('/api/images', imagesStatic);
+  app.use('/images', imagesStatic);
 
   app.use(cookieParser());
   app.use(
@@ -106,7 +107,16 @@ const app = createApp();
 
 export default app;
 
+const isPassenger = Boolean(
+  process.env.PASSENGER_APP_ENV ||
+    process.env.IN_PASSENGER ||
+    typeof (globalThis as any).PhusionPassenger !== 'undefined' ||
+    process.argv[1]?.includes('lsnode') ||
+    process.argv[1]?.includes('passenger'),
+);
+
 const isMain =
+  isPassenger ||
   (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) ||
   Boolean(process.argv[1]?.match(/(^|[/\\])app\.(ts|js|cjs)$/));
 

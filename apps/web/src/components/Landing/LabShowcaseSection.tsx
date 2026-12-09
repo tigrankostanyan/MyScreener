@@ -48,6 +48,10 @@ function PortalZoomThroughStage({
 
   const portalScale = useTransform(scrollYProgress, [0, 0.14, 0.54], [0.92, 1.05, 10.5]);
   const portalFrameOpacity = useTransform(scrollYProgress, [0, 0.32, 0.46], [1, 1, 0]);
+  const portalFrameVisibility = useTransform(scrollYProgress, (v) =>
+    v >= 0.47 ? 'hidden' : 'visible'
+  );
+  const portalAuraScale = useTransform(scrollYProgress, [0, 0.46], [0.95, 2.2]);
   const portalAuraOpacity = useTransform(scrollYProgress, [0, 0.26, 0.46], [0.9, 1, 0]);
 
   const innerBackdropOpacity = useTransform(scrollYProgress, [0.2, 0.44], [0, 1]);
@@ -146,6 +150,8 @@ function PortalZoomThroughStage({
           innerBackdropOpacity={innerBackdropOpacity}
           portalScale={portalScale}
           portalFrameOpacity={portalFrameOpacity}
+          portalFrameVisibility={portalFrameVisibility}
+          portalAuraScale={portalAuraScale}
           portalAuraOpacity={portalAuraOpacity}
           ribbonsOpacity={ribbonsOpacity}
           ribbonsScale={ribbonsScale}
@@ -210,7 +216,7 @@ export function LabShowcaseSection({
   return (
     <section
       aria-label={tr('MyScreener Lab and Reviews', 'Платформа MyScreener и отзывы')}
-      className="relative z-10 bg-transparent overflow-x-clip"
+      className="relative z-10 bg-transparent"
     >
       <PortalZoomThroughStage primaryCtaTo={primaryCtaTo} primaryCtaLabel={primaryCtaLabel} />
       <ReviewsSection />

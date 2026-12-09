@@ -82,6 +82,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = React.memo(({
     normalizedCandles,
     symbolWalls,
     userHLines: drawings.userHLines,
+    hasOverlays: drawings.trendlines.length > 0 || Boolean(drawings.draftStart) || Boolean(drawings.activeMeasure),
     labels: {
       bid: t('walls.side.bid'),
       ask: t('walls.side.ask'),

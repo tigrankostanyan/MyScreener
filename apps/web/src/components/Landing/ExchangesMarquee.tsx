@@ -23,7 +23,7 @@ export function ExchangesMarquee() {
     <section
       ref={sectionRef}
       aria-label={t('landing.marquee.aria')}
-      className={`relative z-10 bg-transparent py-12 sm:py-16 overflow-x-clip ${
+      className={`relative z-10 bg-transparent py-12 sm:py-16 overflow-hidden ${
         inView ? '' : 'ms-offscreen-paused'
       }`}
     >
@@ -31,16 +31,16 @@ export function ExchangesMarquee() {
         {t('landing.marquee.subtitle')}
       </p>
 
-      <div className="relative -mx-8 -rotate-[1.8deg] py-5 sm:py-6 border-y border-[#24C4E8]/18 bg-gradient-to-r from-[#060E1C]/70 via-[#0B1D36]/80 to-[#060E1C]/70 backdrop-blur-md shadow-[0_16px_48px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(188,239,255,0.14),inset_0_-1px_0_rgba(36,196,232,0.12)]">
-        <div
-          className="relative overflow-hidden"
-          style={{
-            maskImage:
-              'linear-gradient(90deg, transparent 0%, black 10%, black 90%, transparent 100%)',
-            WebkitMaskImage:
-              'linear-gradient(90deg, transparent 0%, black 10%, black 90%, transparent 100%)',
-          }}
-        >
+      <div className="ms-marquee-banner relative -mx-8 -rotate-[1.8deg] py-5 sm:py-6 border-y border-[#24C4E8]/18 bg-gradient-to-r from-[#060E1C]/88 via-[#0B1D36]/92 to-[#060E1C]/88 backdrop-blur-md shadow-[0_16px_48px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(188,239,255,0.14),inset_0_-1px_0_rgba(36,196,232,0.12)]">
+        <div className="relative overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-24 sm:w-36 bg-gradient-to-r from-[#060E1C] to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-24 sm:w-36 bg-gradient-to-l from-[#060E1C] to-transparent"
+          />
           <div className="ms-marquee-track items-center gap-14 sm:gap-20 lg:gap-24 px-10">
             {items.map((name, idx) => (
               <div

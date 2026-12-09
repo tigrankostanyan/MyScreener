@@ -63,7 +63,7 @@ export function NumbersSection({ primaryCtaTo = '/login' }: NumbersSectionProps)
       ref={sectionRef}
       id="numbers"
       aria-label={tr('Start Screening in Minutes', 'Запуск скрининга за минуты')}
-      className="relative z-10 bg-transparent py-12 sm:py-16 lg:py-20"
+      className="relative z-10 bg-transparent py-12 sm:py-16 lg:py-20 overflow-hidden"
     >
       <div className="landing-container relative z-10 px-6 sm:px-10 lg:px-14">
         <ScrollRevealRise distance={36} tilt={3}>

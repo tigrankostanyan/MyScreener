@@ -31,6 +31,7 @@ interface UseLightweightChartParams {
   normalizedCandles: NormalizedCandle[];
   symbolWalls: DetectedWall[];
   userHLines: number[];
+  hasOverlays?: boolean;
   labels: { bid: string; ask: string; levelTitle: string };
 }
 
@@ -47,6 +48,7 @@ export function useLightweightChart({
   normalizedCandles,
   symbolWalls,
   userHLines,
+  hasOverlays = false,
   labels,
 }: UseLightweightChartParams) {
   const chartRef = useRef<IChartApi | null>(null);
@@ -55,7 +57,13 @@ export function useLightweightChart({
   const wallLinesRef = useRef<IPriceLine[]>([]);
   const userHLinesRef = useRef<IPriceLine[]>([]);
   const lastFittedCountRef = useRef(0);
+  const lastPrecisionRef = useRef<number | null>(null);
+  const lastPriceRef = useRef(lastPrice);
+  const hasOverlaysRef = useRef(hasOverlays);
   const chartWidthRef = useRef(400);
+
+  lastPriceRef.current = lastPrice;
+  hasOverlaysRef.current = hasOverlays;
 
   const [hoveredOhlc, setHoveredOhlc] = useState<OhlcLegend | null>(null);
   const [, setRenderTick] = useState(0);
@@ -145,21 +153,28 @@ export function useLightweightChart({
     });
 
     chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
-      setRenderTick((tick) => (tick + 1) % 100000);
+      if (hasOverlaysRef.current) {
+        setRenderTick((tick) => (tick + 1) % 100000);
+      }
     });
 
     chartRef.current = chart;
     candleSeriesRef.current = candleSeries;
     volumeSeriesRef.current = volumeSeries;
     lastFittedCountRef.current = 0;
+    lastPrecisionRef.current = null;
 
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         if (entry.contentRect.width > 0) {
           const w = Math.floor(entry.contentRect.width);
-          chartWidthRef.current = w;
-          chart.applyOptions({ width: w });
-          setRenderTick((tick) => (tick + 1) % 100000);
+          if (w !== chartWidthRef.current) {
+            chartWidthRef.current = w;
+            chart.applyOptions({ width: w });
+            if (hasOverlaysRef.current) {
+              setRenderTick((tick) => (tick + 1) % 100000);
+            }
+          }
         }
       }
     });
@@ -174,7 +189,13 @@ export function useLightweightChart({
       candleSeriesRef.current = null;
       volumeSeriesRef.current = null;
     };
-  }, [containerRef, height, compact]);
+  }, [containerRef, compact]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.applyOptions({ height });
+  }, [height]);
 
   useEffect(() => {
     lastFittedCountRef.current = 0;
@@ -189,24 +210,32 @@ export function useLightweightChart({
     cs.setData(candleData);
     vs.setData(volumeData);
 
-    const refPrice = lastPrice || candleData[candleData.length - 1]?.close || 1;
+    if (candleData.length === 0) {
+      lastFittedCountRef.current = 0;
+      return;
+    }
+
+    const refPrice = candleData[candleData.length - 1]?.close || lastPriceRef.current || 1;
     const precision = refPrice < 0.0001 ? 8 : refPrice < 0.001 ? 7 : refPrice < 0.01 ? 6 : refPrice < 1 ? 4 : refPrice < 100 ? 3 : 2;
-    cs.applyOptions({
-      priceFormat: {
-        type: 'price',
-        precision,
-        minMove: Number((1 / Math.pow(10, precision)).toFixed(precision)),
-      },
-    });
+    if (lastPrecisionRef.current !== precision) {
+      lastPrecisionRef.current = precision;
+      cs.applyOptions({
+        priceFormat: {
+          type: 'price',
+          precision,
+          minMove: Number((1 / Math.pow(10, precision)).toFixed(precision)),
+        },
+      });
+    }
 
     if (
-      candleData.length > 0 &&
-      (lastFittedCountRef.current === 0 || (lastFittedCountRef.current < 10 && candleData.length >= 10))
+      lastFittedCountRef.current === 0 ||
+      (lastFittedCountRef.current < 10 && candleData.length >= 10)
     ) {
       chart.timeScale().fitContent();
       lastFittedCountRef.current = candleData.length;
     }
-  }, [candleData, volumeData, lastPrice]);
+  }, [candleData, volumeData]);
 
   useEffect(() => {
     const cs = candleSeriesRef.current;

@@ -3,7 +3,6 @@
 .landing-root {
   background-color: #03050a;
   color: #f4f7fa;
-  overflow-x: clip;
   font-family: "Inter", "Manrope Variable", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
@@ -22,7 +21,9 @@
 
 .text-ms-gradient {
   background: linear-gradient(95deg, #ffffff 0%, #bcefff 46%, #168fd6 100%);
+  background-clip: text;
   -webkit-background-clip: text;
+  color: transparent;
   -webkit-text-fill-color: transparent;
 }
 
@@ -126,6 +127,8 @@
   width: max-content;
   animation: msMarquee 34s linear infinite;
   will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 .ms-marquee-track:hover {
@@ -145,12 +148,16 @@
   width: max-content;
   animation: msMarquee 58s linear infinite;
   will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 .ms-reviews-track-right {
   width: max-content;
   animation: msMarqueeReverse 64s linear infinite;
   will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 .ms-reviews-track-left:hover,
@@ -192,14 +199,20 @@
 
 .ms-float-a {
   animation: msFloatGentle 6.5s ease-in-out infinite;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 .ms-float-b {
   animation: msFloatGentle 7.8s ease-in-out 1.2s infinite;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 .ms-float-c {
   animation: msFloatGentle 7.1s ease-in-out 0.6s infinite;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 @keyframes msPortalTwinkle {
@@ -216,7 +229,8 @@
 
 .ms-portal-star {
   animation: msPortalTwinkle 3.4s ease-in-out infinite;
-  box-shadow: 0 0 6px rgba(188, 239, 255, 0.7);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 /* Pause continuous offscreen animations to free GPU/compositor budget while scrolling */
@@ -229,6 +243,47 @@
 .ms-offscreen-paused .ms-portal-star,
 .ms-offscreen-paused .animate-pulse {
   animation-play-state: paused !important;
+}
+
+/* Safari/WebKit compositor safeguards: keep identical visuals while avoiding per-frame backdrop-filter readback stalls */
+html.ms-safari .ms-glass-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: linear-gradient(
+    160deg,
+    rgba(11, 24, 42, 0.94) 0%,
+    rgba(5, 10, 19, 0.98) 100%
+  );
+}
+
+html.ms-safari .ms-btn-secondary {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: linear-gradient(
+    90deg,
+    rgba(22, 143, 214, 0.2) 0%,
+    rgba(22, 143, 214, 0.28) 50%,
+    rgba(36, 196, 232, 0.34) 100%
+  );
+}
+
+html.ms-safari header,
+html.ms-safari header nav,
+html.ms-safari .ms-marquee-banner {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.ms-safari header.border-b {
+  background-color: rgba(3, 5, 10, 0.94);
+}
+
+html.ms-safari header nav {
+  background-color: rgba(7, 14, 26, 0.88);
+}
+
+html.ms-safari .ms-hero-cards-3d {
+  transform-style: flat !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -2,14 +2,14 @@
   "name": "@myscreener/server",
   "version": "1.0.0",
   "private": true,
-  "type": "module",
-  "main": "app.ts",
+  "main": "app.js",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "dev": "tsx watch app.ts",
-    "start": "tsx app.ts",
+    "build": "esbuild app.ts --bundle --platform=node --format=cjs --target=node22 --packages=external --outfile=app.js",
+    "start": "node app.js",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

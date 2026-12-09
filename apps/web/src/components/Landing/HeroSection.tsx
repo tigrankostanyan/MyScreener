@@ -124,12 +124,6 @@ export function HeroSection({ isSignedIn, primaryCtaTo, hero }: HeroSectionProps
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"
-        style={{
-          maskImage:
-            'linear-gradient(180deg, transparent 0%, black 12%, black 82%, transparent 100%)',
-          WebkitMaskImage:
-            'linear-gradient(180deg, transparent 0%, black 12%, black 82%, transparent 100%)',
-        }}
       >
         <motion.div
           style={{
@@ -138,15 +132,14 @@ export function HeroSection({ isSignedIn, primaryCtaTo, hero }: HeroSectionProps
             y: arcY,
             opacity: arcOpacity,
             transformOrigin: '50% 85%',
-            willChange: 'transform, opacity',
           }}
           className="absolute inset-0"
         >
           <div
-            className="absolute left-1/2 -translate-x-1/2 bottom-[2%] w-[130vw] max-w-[1720px] h-[520px] rounded-full opacity-65"
+            className="absolute left-1/2 -translate-x-1/2 bottom-[2%] w-[130vw] max-w-[1720px] h-[520px] rounded-full opacity-75"
             style={{
               background:
-                'radial-gradient(ellipse 50% 50% at 50% 50%, rgba(22,143,214,0.34) 0%, rgba(17,113,178,0.16) 36%, rgba(17,113,178,0.04) 60%, transparent 76%)',
+                'radial-gradient(ellipse 50% 50% at 50% 50%, rgba(22,143,214,0.44) 0%, rgba(17,113,178,0.22) 38%, rgba(17,113,178,0.05) 62%, transparent 78%)',
             }}
           />
 
@@ -155,21 +148,32 @@ export function HeroSection({ isSignedIn, primaryCtaTo, hero }: HeroSectionProps
             style={{
               background:
                 'radial-gradient(circle at 50% 44%, rgba(3,5,10,0.94) 46%, rgba(8,29,49,0.94) 63%, rgba(17,113,178,0.88) 79%, rgba(22,143,214,0.94) 92%, rgba(188,239,255,0.95) 100%)',
-              boxShadow:
-                '0 22px 115px rgba(22,143,214,0.36), inset 0 -2px 26px rgba(188,239,255,0.50)',
+              boxShadow: 'inset 0 -2px 24px rgba(188,239,255,0.50)',
             }}
           />
         </motion.div>
+        <div
+          className="absolute inset-x-0 top-0 h-24"
+          style={{
+            background: 'linear-gradient(180deg, rgba(3,5,10,0.9) 0%, transparent 100%)',
+          }}
+        />
+        <div
+          className="absolute inset-x-0 bottom-0 h-32"
+          style={{
+            background: 'linear-gradient(0deg, rgba(3,5,10,0.95) 0%, transparent 100%)',
+          }}
+        />
       </div>
 
       <div className="landing-container relative z-20 flex-1 flex items-center px-6 sm:px-10 lg:px-14">
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 items-center gap-12 lg:gap-8 py-4 sm:py-8">
           <div className="lg:col-span-6 text-left">
             <motion.div
-              style={{ y: eyebrowY, opacity: eyebrowOpacity, willChange: 'transform, opacity' }}
+              style={{ y: eyebrowY, opacity: eyebrowOpacity }}
             >
               <div
-                className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.12] backdrop-blur-md mb-6"
+                className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-[#0A1526]/85 border border-white/[0.12] mb-6"
               >
                 <span className="w-2 h-2 rounded-full bg-[#24C4E8] shadow-[0_0_10px_#24C4E8]" />
                 <span className="text-xs sm:text-[13px] font-medium tracking-wide text-slate-200">
@@ -179,7 +183,7 @@ export function HeroSection({ isSignedIn, primaryCtaTo, hero }: HeroSectionProps
             </motion.div>
 
             <motion.div
-              style={{ y: titleY, opacity: titleOpacity, willChange: 'transform, opacity' }}
+              style={{ y: titleY, opacity: titleOpacity }}
             >
               <h1
                 className="landing-display text-4xl sm:text-5xl lg:text-[56px] xl:text-[64px] leading-[1.06] text-white"
@@ -194,7 +198,7 @@ export function HeroSection({ isSignedIn, primaryCtaTo, hero }: HeroSectionProps
             </motion.div>
 
             <motion.div
-              style={{ y: subtitleY, opacity: subtitleOpacity, willChange: 'transform, opacity' }}
+              style={{ y: subtitleY, opacity: subtitleOpacity }}
             >
               <p
                 className="mt-6 text-base sm:text-[17px] text-slate-300/90 max-w-xl leading-relaxed font-normal"
@@ -204,7 +208,7 @@ export function HeroSection({ isSignedIn, primaryCtaTo, hero }: HeroSectionProps
             </motion.div>
 
             <motion.div
-              style={{ y: ctaY, opacity: ctaOpacity, willChange: 'transform, opacity' }}
+              style={{ y: ctaY, opacity: ctaOpacity }}
             >
               <div
                 className="mt-8 flex flex-wrap items-center gap-3.5 sm:gap-4"
@@ -243,7 +247,7 @@ export function HeroSection({ isSignedIn, primaryCtaTo, hero }: HeroSectionProps
       </div>
 
       <motion.div
-        style={{ y: pillarsY, opacity: pillarsOpacity, willChange: 'transform, opacity' }}
+        style={{ y: pillarsY, opacity: pillarsOpacity }}
         className="landing-container relative z-20 px-6 sm:px-10 lg:px-14 mt-10 sm:mt-14"
       >
         <div

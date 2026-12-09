@@ -101,7 +101,7 @@ export function HeroFloatingCards({ scrollProgress }: HeroFloatingCardsProps) {
       </svg>
 
       <div
-        className="relative w-full max-w-[630px] h-[460px] sm:h-[540px] origin-right lg:scale-[1.04] xl:scale-[1.08] lg:-translate-x-5 xl:-translate-x-8"
+        className="ms-hero-cards-3d relative w-full max-w-[630px] h-[460px] sm:h-[540px] origin-right lg:scale-[1.04] xl:scale-[1.08] lg:-translate-x-5 xl:-translate-x-8"
         style={{ transformStyle: 'preserve-3d' }}
       >
         <motion.div

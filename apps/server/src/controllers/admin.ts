@@ -29,6 +29,16 @@ export const adminController = {
     res.json({ status: 'ok', userStatus: status });
   }),
 
+  deleteUser: catchAsync(async (req, res) => {
+    const result = await adminService.deleteUsers(req.user!.id, [req.params.id], req.ip);
+    res.json({ status: 'ok', ...result });
+  }),
+
+  bulkDeleteUsers: catchAsync(async (req, res) => {
+    const result = await adminService.deleteUsers(req.user!.id, req.body?.userIds, req.ip);
+    res.json({ status: 'ok', ...result });
+  }),
+
   notificationDeliveries: catchAsync(async (req, res) => {
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
     const status = req.query.status as string | undefined;

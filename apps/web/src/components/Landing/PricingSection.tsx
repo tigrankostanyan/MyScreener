@@ -112,7 +112,7 @@ export function PricingSection({
   return (
     <section
       id="pricing"
-      className="relative z-10 bg-transparent py-28 sm:py-36"
+      className="relative z-10 bg-transparent py-28 sm:py-36 overflow-hidden"
     >
       <div
         aria-hidden="true"
@@ -181,7 +181,6 @@ export function PricingSection({
                   y: cardMotion[idx].y,
                   scale: cardMotion[idx].scale,
                   opacity: cardMotion[idx].opacity,
-                  willChange: 'transform, opacity',
                   background: theme.bgGradient,
                 }}
               >

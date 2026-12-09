@@ -161,6 +161,65 @@ export const adminService = {
     return normalizedRole as UserRole;
   },
 
+  async deleteUsers(
+    adminId: string,
+    rawUserIds: unknown,
+    ipAddress?: string,
+  ): Promise<{ deletedCount: number; deletedIds: string[]; skippedIds: string[] }> {
+    if (!Array.isArray(rawUserIds) || rawUserIds.length === 0) {
+      throw new AppError('At least one user ID is required.', 400, 'INVALID_USER_IDS');
+    }
+
+    const uniqueIds = Array.from(
+      new Set(
+        rawUserIds
+          .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          .map((id) => id.trim()),
+      ),
+    );
+
+    if (uniqueIds.length === 0) {
+      throw new AppError('At least one valid user ID is required.', 400, 'INVALID_USER_IDS');
+    }
+
+    if (uniqueIds.length > 500) {
+      throw new AppError('Cannot delete more than 500 users in a single request.', 400, 'TOO_MANY_USERS');
+    }
+
+    const targetIds = uniqueIds.filter((id) => id !== adminId);
+    const skippedIds: string[] = uniqueIds.filter((id) => id === adminId);
+
+    if (targetIds.length === 0) {
+      throw new AppError('You cannot delete your own admin account.', 400, 'SELF_DELETE_FORBIDDEN');
+    }
+
+    const sse = SSEManager.getInstance();
+    const deletedIds: string[] = [];
+
+    for (const targetId of targetIds) {
+      try {
+        sse.disconnectUser(targetId);
+        await userRepo.deleteUserAccount(targetId, { blockEmailReRegistration: false });
+        deletedIds.push(targetId);
+      } catch {
+        skippedIds.push(targetId);
+      }
+    }
+
+    if (deletedIds.length > 0) {
+      await userRepo.addAuditLog({
+        userId: adminId,
+        action: 'ADMIN_USERS_DELETED',
+        resource: 'USER',
+        resourceId: deletedIds.length === 1 ? deletedIds[0] : 'bulk',
+        details: { deletedCount: deletedIds.length, deletedIds, skippedIds },
+        ipAddress,
+      });
+    }
+
+    return { deletedCount: deletedIds.length, deletedIds, skippedIds };
+  },
+
   async listNotificationDeliveries(status?: string, limit = 50) {
     return notificationRepo.findByStatus(status, limit);
   },

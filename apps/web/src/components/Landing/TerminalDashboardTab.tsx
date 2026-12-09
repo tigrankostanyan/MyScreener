@@ -131,7 +131,7 @@ export function TerminalDashboardTab({
               })}
             </svg>
 
-            <div className="absolute top-3 right-2 px-2.5 py-0.5 rounded-md bg-[#168FD6]/25 border border-[#24C4E8]/40 backdrop-blur-md text-[10px] font-mono font-semibold text-[#BCEFFF]">
+            <div className="absolute top-3 right-2 px-2.5 py-0.5 rounded-md bg-[#0B2239]/95 border border-[#24C4E8]/40 text-[10px] font-mono font-semibold text-[#BCEFFF]">
               $96,428.50
             </div>
           </div>

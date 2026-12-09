@@ -7,6 +7,8 @@ const router = Router();
 const adminOnly = [requireAuth, requireRole('ADMIN')];
 
 router.get('/users', ...adminOnly, ctrls.admin.users);
+router.post('/users/bulk-delete', ...adminOnly, ctrls.admin.bulkDeleteUsers);
+router.delete('/users/:id', ...adminOnly, ctrls.admin.deleteUser);
 router.post('/users/:id/plan', ...adminOnly, ctrls.admin.setPlan);
 router.post('/users/:id/role', ...adminOnly, ctrls.admin.setRole);
 router.post('/users/:id/status', ...adminOnly, ctrls.admin.setStatus);

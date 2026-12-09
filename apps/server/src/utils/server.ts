@@ -203,12 +203,14 @@ export function startServer(app: Express): typeof DB {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`${signal} received, shutting down gracefully...`);
-    const forceExit = setTimeout(() => process.exit(1), 10_000);
+    const forceExit = setTimeout(() => process.exit(1), 5_000);
     if (forceExit.unref) forceExit.unref();
     if (httpServer) {
       httpServer.close(() => {
         void closeResources();
       });
+      // Immediately close keep-alive & SSE sockets so the port is freed right away on reload.
+      httpServer.closeAllConnections?.();
     } else {
       void closeResources();
     }
@@ -217,17 +219,33 @@ export function startServer(app: Express): typeof DB {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
 
+  const listenWithRetry = (attempt = 1) => {
+    if (shuttingDown) return;
+    const server = app.listen(PORT, '0.0.0.0', () => {
+      console.log(`\n✅ Server started successfully on port ${PORT}`);
+      console.log(`📡 API: http://localhost:${PORT}/api`);
+      console.log(`🕒 ${new Date().toLocaleString()}\n`);
+    });
+    httpServer = server;
+    server.on('error', (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EADDRINUSE' && attempt <= 15 && !shuttingDown) {
+        const delay = Math.min(3000, attempt * 500);
+        console.warn(`[Server] Port ${PORT} is busy (attempt ${attempt}), retrying in ${delay}ms...`);
+        server.close();
+        setTimeout(() => listenWithRetry(attempt + 1), delay);
+        return;
+      }
+      console.error(`[Server] Failed to listen on port ${PORT}:`, err);
+    });
+  };
+
   const connectWithRetry = (attempt = 1) => {
     initDb()
       .then(async () => {
         console.log('DB connection ready');
         await seedAdmin(AuthService.getInstance());
         timers = wireDomainEvents();
-        httpServer = app.listen(PORT, '0.0.0.0', () => {
-          console.log(`\n✅ Server started successfully on port ${PORT}`);
-          console.log(`📡 API: http://localhost:${PORT}/api`);
-          console.log(`🕒 ${new Date().toLocaleString()}\n`);
-        });
+        listenWithRetry();
       })
       .catch((e: any) => {
         const delay = Math.min(DB_RETRY_MAX_DELAY_MS, attempt * 3000);

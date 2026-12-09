@@ -161,16 +161,16 @@ export function AnimatedCtaChart({ mode }: { mode: DockMode }) {
   }, []);
 
   return (
-    <canvas
-      ref={canvasRef}
+    <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] w-full opacity-95"
-      style={{
-        maskImage:
-          'linear-gradient(90deg, transparent 0%, black 16%, black 84%, transparent 100%)',
-        WebkitMaskImage:
-          'linear-gradient(90deg, transparent 0%, black 16%, black 84%, transparent 100%)',
-      }}
-    />
+      className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] w-full overflow-hidden"
+    >
+      <canvas
+        ref={canvasRef}
+        className="h-full w-full opacity-95"
+      />
+      <div className="absolute inset-y-0 left-0 w-24 sm:w-40 bg-gradient-to-r from-[#03050A] to-transparent" />
+      <div className="absolute inset-y-0 right-0 w-24 sm:w-40 bg-gradient-to-l from-[#03050A] to-transparent" />
+    </div>
   );
 }

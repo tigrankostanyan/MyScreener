@@ -25,7 +25,11 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   const { site } = useSiteBranding();
   const [imgError, setImgError] = useState(false);
 
-  const logoUrl = site?.logoUrl || null;
+  const rawLogoUrl = site?.logoUrl?.trim() || null;
+  const logoUrl =
+    rawLogoUrl && site?.updatedAt && !rawLogoUrl.startsWith('data:') && !rawLogoUrl.startsWith('blob:')
+      ? `${rawLogoUrl}${rawLogoUrl.includes('?') ? '&' : '?'}v=${site.updatedAt}`
+      : rawLogoUrl;
   const brandName = site?.siteName || alt || 'MyScreener';
 
   useEffect(() => {

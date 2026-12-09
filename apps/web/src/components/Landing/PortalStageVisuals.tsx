@@ -22,6 +22,8 @@ interface PortalStageVisualsProps {
   innerBackdropOpacity: MotionValue<number>;
   portalScale: MotionValue<number>;
   portalFrameOpacity: MotionValue<number>;
+  portalFrameVisibility: MotionValue<'visible' | 'hidden'>;
+  portalAuraScale: MotionValue<number>;
   portalAuraOpacity: MotionValue<number>;
   ribbonsOpacity: MotionValue<number>;
   ribbonsScale: MotionValue<number>;
@@ -31,6 +33,8 @@ export function PortalStageVisuals({
   innerBackdropOpacity,
   portalScale,
   portalFrameOpacity,
+  portalFrameVisibility,
+  portalAuraScale,
   portalAuraOpacity,
   ribbonsOpacity,
   ribbonsScale,
@@ -60,30 +64,35 @@ export function PortalStageVisuals({
       <motion.div
         aria-hidden="true"
         style={{
+          scale: portalAuraScale,
+          opacity: portalAuraOpacity,
+          visibility: portalFrameVisibility,
+        }}
+        className="pointer-events-none absolute z-[5] w-[420px] sm:w-[480px] h-[540px] sm:h-[620px] rounded-[56px]"
+      >
+        <div
+          className="w-full h-full rounded-[56px]"
+          style={{
+            background:
+              'radial-gradient(ellipse 52% 52% at 50% 56%, rgba(36,196,232,0.42) 0%, rgba(22,143,214,0.18) 38%, rgba(22,143,214,0.04) 58%, transparent 74%)',
+          }}
+        />
+      </motion.div>
+
+      <motion.div
+        aria-hidden="true"
+        style={{
           scale: portalScale,
           opacity: portalFrameOpacity,
-          willChange: 'transform, opacity',
+          visibility: portalFrameVisibility,
         }}
         className="pointer-events-none relative z-10 w-[230px] sm:w-[270px] h-[350px] sm:h-[420px] rounded-[22px]"
       >
-        <motion.div
-          style={{ opacity: portalAuraOpacity }}
-          className="absolute -inset-24 rounded-[56px]"
-        >
-          <div
-            className="w-full h-full rounded-[56px]"
-            style={{
-              background:
-                'radial-gradient(ellipse 52% 52% at 50% 56%, rgba(36,196,232,0.42) 0%, rgba(22,143,214,0.18) 38%, rgba(22,143,214,0.04) 58%, transparent 74%)',
-            }}
-          />
-        </motion.div>
-
         <div
-          className="relative w-full h-full rounded-[22px] p-[2px] shadow-[0_0_45px_rgba(36,196,232,0.5),inset_0_0_28px_rgba(36,196,232,0.3)]"
+          className="relative w-full h-full rounded-[22px] p-[2px]"
           style={{
             background:
-              'linear-gradient(180deg, rgba(188,239,255,0.92) 0%, rgba(36,196,232,0.88) 52%, rgba(22,143,214,0.95) 100%)',
+              'linear-gradient(180deg, rgba(188,239,255,0.95) 0%, rgba(36,196,232,0.9) 52%, rgba(22,143,214,0.96) 100%)',
           }}
         >
           <div className="relative w-full h-full rounded-[20px] bg-[#030711] overflow-hidden">

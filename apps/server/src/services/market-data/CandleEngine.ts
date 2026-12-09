@@ -25,9 +25,10 @@ export class CandleEngine {
   private static instance: CandleEngine;
   
   private candleStore = new Map<string, CandleData[]>();
+  private timeframeCandleCache = new Map<string, { candles: CandleData[]; fetchedAt: number }>();
   private priceHistoryStore = new Map<string, { time: number; price: number; volumeUsd?: number; volDelta?: number; openInterest?: number }[]>();
   private lastVolumeUsdMap = new Map<string, number>();
-  private fetchingKeys = new Set<string>();
+  private inFlightFetches = new Map<string, Promise<CandleData[]>>();
   private binanceAlphaSymbols = new Map<string, string>();
 
   public registerBinanceAlphaSymbol(symbol: string, alphaTradeSymbol: string): void {
@@ -47,308 +48,431 @@ export class CandleEngine {
     return `${exchange}:${marketType}:${symbol.toUpperCase()}`;
   }
 
+  private getTimeframeTtlMs(tf: string): number {
+    if (tf === '1m') return 25_000;
+    if (tf === '5m' || tf === '15m' || tf === '30m') return 60_000;
+    if (tf === '1h') return 120_000;
+    return 300_000;
+  }
+
+  private getTimeframeStepMs(tf: string): number {
+    switch (tf) {
+      case '1m': return 60_000;
+      case '5m': return 5 * 60_000;
+      case '15m': return 15 * 60_000;
+      case '30m': return 30 * 60_000;
+      case '4h': return 4 * 60 * 60_000;
+      case '1d': return 24 * 60 * 60_000;
+      default: return 60 * 60_000;
+    }
+  }
+
+  private normalizeFetchTimeframe(timeframe: string): string {
+    const tf = timeframe.toLowerCase();
+    if (tf === '1m' || tf === '5m' || tf === '15m' || tf === '30m' || tf === '1h' || tf === '4h' || tf === '1d') {
+      return tf;
+    }
+    return '1h';
+  }
+
+  private async fetchExchangeKlines(
+    exchange: ExchangeId,
+    marketType: MarketType,
+    symbol: string,
+    tf: string,
+  ): Promise<CandleData[]> {
+    const upperSym = symbol.toUpperCase();
+    const limit = 150;
+
+    if (exchange === 'BINANCE') {
+      const alphaSym = marketType === 'SPOT' ? this.binanceAlphaSymbols.get(upperSym) : undefined;
+      if (alphaSym) {
+        const url = `https://www.binance.com/bapi/defi/v1/public/alpha-trade/klines?symbol=${encodeURIComponent(alphaSym)}&interval=${tf}&limit=${limit}`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+        if (res.ok) {
+          const json: any = await res.json();
+          const raw: any[] = Array.isArray(json?.data) ? json.data : [];
+          return raw.map((k) => ({
+            time: Number(k[0]),
+            open: parseFloat(k[1]),
+            high: parseFloat(k[2]),
+            low: parseFloat(k[3]),
+            close: parseFloat(k[4]),
+            volume: parseFloat(k[5]),
+          }));
+        }
+        return [];
+      }
+      const baseUrl = marketType === 'FUTURES'
+        ? 'https://fapi.binance.com/fapi/v1/klines'
+        : 'https://api.binance.com/api/v3/klines';
+      const url = `${baseUrl}?symbol=${encodeURIComponent(upperSym)}&interval=${tf}&limit=${limit}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const raw: any[] = await res.json();
+        if (Array.isArray(raw)) {
+          return raw.map((k) => ({
+            time: Number(k[0]),
+            open: parseFloat(k[1]),
+            high: parseFloat(k[2]),
+            low: parseFloat(k[3]),
+            close: parseFloat(k[4]),
+            volume: parseFloat(k[5]),
+          }));
+        }
+      }
+      return [];
+    }
+
+    if (exchange === 'BYBIT') {
+      const bybitMap: Record<string, string> = { '1m': '1', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '1d': 'D' };
+      const interval = bybitMap[tf] || '60';
+      const category = marketType === 'FUTURES' ? 'linear' : 'spot';
+      const url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const json: any = await res.json();
+        if (json.retCode === 0 && Array.isArray(json.result?.list)) {
+          return [...json.result.list].reverse().map((k: any) => ({
+            time: parseInt(k[0], 10),
+            open: parseFloat(k[1]),
+            high: parseFloat(k[2]),
+            low: parseFloat(k[3]),
+            close: parseFloat(k[4]),
+            volume: parseFloat(k[5]),
+          }));
+        }
+      }
+      return [];
+    }
+
+    if (exchange === 'OKX') {
+      const okxMap: Record<string, string> = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1D' };
+      const bar = okxMap[tf] || '1H';
+      let instId: string;
+      if (upperSym.endsWith('-SWAP')) {
+        instId = upperSym;
+      } else if (upperSym.includes('-')) {
+        instId = marketType === 'FUTURES' ? `${upperSym}-SWAP` : upperSym;
+      } else {
+        const base = upperSym.endsWith('USDT') ? upperSym.slice(0, -4) : upperSym;
+        instId = marketType === 'FUTURES' ? `${base}-USDT-SWAP` : `${base}-USDT`;
+      }
+      const url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=${bar}&limit=100`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const json: any = await res.json();
+        if (json.code === '0' && Array.isArray(json.data)) {
+          return [...json.data].reverse().map((k: any) => ({
+            time: parseInt(k[0], 10),
+            open: parseFloat(k[1]),
+            high: parseFloat(k[2]),
+            low: parseFloat(k[3]),
+            close: parseFloat(k[4]),
+            volume: parseFloat(k[5]),
+          }));
+        }
+      }
+      return [];
+    }
+
+    if (exchange === 'MEXC') {
+      if (marketType === 'FUTURES') {
+        const mexcFutMap: Record<string, string> = { '1m': 'Min1', '5m': 'Min5', '15m': 'Min15', '30m': 'Min30', '1h': 'Min60', '4h': 'Hour4', '1d': 'Day1' };
+        const interval = mexcFutMap[tf] || 'Min60';
+        const pair = upperSym.includes('_') ? upperSym : upperSym.endsWith('USDT') ? `${upperSym.slice(0, -4)}_USDT` : upperSym;
+        const url = `https://contract.mexc.com/api/v1/contract/kline/${encodeURIComponent(pair)}?interval=${interval}`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+        if (res.ok) {
+          const json: any = await res.json();
+          const d = json?.data;
+          if (json?.success && d && Array.isArray(d.time) && d.time.length > 0) {
+            const len = Math.min(d.time.length, d.open?.length ?? 0, d.close?.length ?? 0);
+            const start = Math.max(0, len - limit);
+            const parsed: CandleData[] = [];
+            for (let i = start; i < len; i++) {
+              parsed.push({
+                time: Number(d.time[i]) * 1000,
+                open: Number(d.open[i]),
+                high: Number(d.high[i]),
+                low: Number(d.low[i]),
+                close: Number(d.close[i]),
+                volume: Number(d.vol?.[i] ?? 0),
+              });
+            }
+            return parsed;
+          }
+        }
+        return [];
+      }
+      const mexcSpotMap: Record<string, string> = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '60m', '4h': '4h', '1d': '1d' };
+      const interval = mexcSpotMap[tf] || '60m';
+      const url = `https://api.mexc.com/api/v3/klines?symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const raw: any[] = await res.json();
+        if (Array.isArray(raw)) {
+          return raw.map((k) => ({
+            time: Number(k[0]),
+            open: parseFloat(k[1]),
+            high: parseFloat(k[2]),
+            low: parseFloat(k[3]),
+            close: parseFloat(k[4]),
+            volume: parseFloat(k[5]),
+          }));
+        }
+      }
+      return [];
+    }
+
+    if (exchange === 'GATE') {
+      const pair = upperSym.includes('_') ? upperSym : upperSym.endsWith('USDT') ? `${upperSym.slice(0, -4)}_USDT` : upperSym;
+      const url = marketType === 'FUTURES'
+        ? `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${encodeURIComponent(pair)}&interval=${tf}&limit=100`
+        : `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const raw: any[] = await res.json();
+        if (Array.isArray(raw)) {
+          return raw.map((k: any) =>
+            marketType === 'FUTURES'
+              ? {
+                  time: Number(k.t) * 1000,
+                  open: parseFloat(k.o),
+                  high: parseFloat(k.h),
+                  low: parseFloat(k.l),
+                  close: parseFloat(k.c),
+                  volume: parseFloat(k.v || 0),
+                }
+              : {
+                  time: Number(k[0]) * 1000,
+                  volume: parseFloat(k[1]),
+                  close: parseFloat(k[2]),
+                  high: parseFloat(k[3]),
+                  low: parseFloat(k[4]),
+                  open: parseFloat(k[5]),
+                },
+          );
+        }
+      }
+      return [];
+    }
+
+    if (exchange === 'BITGET') {
+      const bitgetFutMap: Record<string, string> = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1D' };
+      const bitgetSpotMap: Record<string, string> = { '1m': '1min', '5m': '5min', '15m': '15min', '30m': '30min', '1h': '1h', '4h': '4h', '1d': '1day' };
+      const url = marketType === 'FUTURES'
+        ? `https://api.bitget.com/api/v2/mix/market/candles?symbol=${encodeURIComponent(upperSym)}&productType=USDT-FUTURES&granularity=${bitgetFutMap[tf] || '1H'}&limit=100`
+        : `https://api.bitget.com/api/v2/spot/market/candles?symbol=${encodeURIComponent(upperSym)}&granularity=${bitgetSpotMap[tf] || '1h'}&limit=100`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const json: any = await res.json();
+        if (json.code === '00000' && Array.isArray(json.data)) {
+          return json.data
+            .map((k: any) => ({
+              time: parseInt(k[0], 10),
+              open: parseFloat(k[1]),
+              high: parseFloat(k[2]),
+              low: parseFloat(k[3]),
+              close: parseFloat(k[4]),
+              volume: parseFloat(k[5]),
+            }))
+            .sort((a: CandleData, b: CandleData) => a.time - b.time);
+        }
+      }
+      return [];
+    }
+
+    if (exchange === 'KUCOIN') {
+      const kucoinMap: Record<string, string> = { '1m': '1min', '5m': '5min', '15m': '15min', '30m': '30min', '1h': '1hour', '4h': '4hour', '1d': '1day' };
+      const pair = upperSym.includes('-') ? upperSym : upperSym.endsWith('USDT') ? `${upperSym.slice(0, -4)}-USDT` : upperSym;
+      const url = `https://api.kucoin.com/api/v1/market/candles?type=${kucoinMap[tf] || '1hour'}&symbol=${encodeURIComponent(pair)}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const json: any = await res.json();
+        if (json.code === '200000' && Array.isArray(json.data)) {
+          return [...json.data]
+            .slice(0, 100)
+            .reverse()
+            .map((k: any) => ({
+              time: parseInt(k[0], 10) * 1000,
+              open: parseFloat(k[1]),
+              close: parseFloat(k[2]),
+              high: parseFloat(k[3]),
+              low: parseFloat(k[4]),
+              volume: parseFloat(k[5]),
+            }));
+        }
+      }
+      return [];
+    }
+
+    if (exchange === 'HYPERLIQUID') {
+      const coin = upperSym.replace(/(USDT|USDC|USD|-PERP)$/, '');
+      const endTime = Date.now();
+      const startTime = endTime - 120 * this.getTimeframeStepMs(tf);
+      const res = await fetch('https://api.hyperliquid.xyz/info', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'candleSnapshot',
+          req: { coin, interval: tf, startTime, endTime },
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.ok) {
+        const raw: any[] = await res.json();
+        if (Array.isArray(raw)) {
+          return raw.map((k: any) => ({
+            time: Number(k.t),
+            open: parseFloat(k.o),
+            high: parseFloat(k.h),
+            low: parseFloat(k.l),
+            close: parseFloat(k.c),
+            volume: parseFloat(k.v || 0),
+          }));
+        }
+      }
+      return [];
+    }
+
+    if (exchange === 'KRAKEN') {
+      const krakenMap: Record<string, number> = { '1m': 1, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 240, '1d': 1440 };
+      const pair = upperSym.replace(/^BTC/, 'XBT');
+      const res = await fetch(
+        `https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(pair)}&interval=${krakenMap[tf] || 60}`,
+        { signal: AbortSignal.timeout(5000) },
+      );
+      if (res.ok) {
+        const json: any = await res.json();
+        const series: any[] = json?.result ? (Object.values(json.result).find((v) => Array.isArray(v)) as any[]) : [];
+        if (Array.isArray(series)) {
+          return series.slice(-120).map((k: any[]) => ({
+            time: Number(k[0]) * 1000,
+            open: parseFloat(k[1]),
+            high: parseFloat(k[2]),
+            low: parseFloat(k[3]),
+            close: parseFloat(k[4]),
+            volume: parseFloat(k[6] || '0'),
+          }));
+        }
+      }
+      return [];
+    }
+
+    if (exchange === 'BINGX') {
+      const pair = upperSym.includes('-') ? upperSym : upperSym.endsWith('USDT') ? `${upperSym.slice(0, -4)}-USDT` : upperSym;
+      const url = marketType === 'FUTURES'
+        ? `https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100`
+        : `https://open-api.bingx.com/openApi/spot/v2/market/kline?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const json: any = await res.json();
+        const list: any[] = Array.isArray(json?.data) ? json.data : [];
+        if (list.length > 0) {
+          return list
+            .map((k: any) =>
+              Array.isArray(k)
+                ? {
+                    time: Number(k[0]),
+                    open: parseFloat(k[1]),
+                    high: parseFloat(k[2]),
+                    low: parseFloat(k[3]),
+                    close: parseFloat(k[4]),
+                    volume: parseFloat(k[5] || '0'),
+                  }
+                : {
+                    time: Number(k.time),
+                    open: parseFloat(k.open),
+                    high: parseFloat(k.high),
+                    low: parseFloat(k.low),
+                    close: parseFloat(k.close),
+                    volume: parseFloat(k.volume || '0'),
+                  },
+            )
+            .sort((a, b) => a.time - b.time);
+        }
+      }
+      return [];
+    }
+
+    return [];
+  }
+
+  public async fetchCandlesForTimeframe(
+    exchange: ExchangeId,
+    marketType: MarketType,
+    symbol: string,
+    timeframe: string = '1h',
+  ): Promise<CandleData[]> {
+    const baseKey = this.getKey(exchange, marketType, symbol);
+    const tf = this.normalizeFetchTimeframe(timeframe);
+    const cacheKey = `${baseKey}:${tf}`;
+
+    const cached = this.timeframeCandleCache.get(cacheKey);
+    const ttl = this.getTimeframeTtlMs(tf);
+    if (cached && cached.candles.length >= 2 && Date.now() - cached.fetchedAt < ttl) {
+      return cached.candles;
+    }
+
+    const existingPromise = this.inFlightFetches.get(cacheKey);
+    if (existingPromise) {
+      return existingPromise;
+    }
+
+    const promise = (async (): Promise<CandleData[]> => {
+      try {
+        const parsed = await this.fetchExchangeKlines(exchange, marketType, symbol, tf);
+        if (parsed.length > 0) {
+          if (this.timeframeCandleCache.size > 2000) {
+            const oldestKey = this.timeframeCandleCache.keys().next().value;
+            if (oldestKey) this.timeframeCandleCache.delete(oldestKey);
+          }
+          this.timeframeCandleCache.set(cacheKey, { candles: parsed, fetchedAt: Date.now() });
+          if (tf === '1h') {
+            this.candleStore.set(baseKey, parsed);
+          }
+          return parsed;
+        }
+      } catch (err: any) {
+        console.warn(`[CandleEngine] Could not fetch ${tf} candles for ${baseKey}:`, err.message);
+      } finally {
+        this.inFlightFetches.delete(cacheKey);
+      }
+      return cached?.candles || [];
+    })();
+
+    this.inFlightFetches.set(cacheKey, promise);
+    return promise;
+  }
+
   public async loadInitialCandles(exchange: ExchangeId, marketType: MarketType, symbol: string): Promise<void> {
     const key = this.getKey(exchange, marketType, symbol);
     const existing = this.candleStore.get(key);
-    if (this.fetchingKeys.has(key) || (existing && existing.length >= 10)) return;
+    if (existing && existing.length >= 10) return;
+    await this.fetchCandlesForTimeframe(exchange, marketType, symbol, '1h');
+  }
 
-    this.fetchingKeys.add(key);
-
-    try {
-      if (exchange === 'BINANCE') {
-        const alphaSym = marketType === 'SPOT' ? this.binanceAlphaSymbols.get(symbol.toUpperCase()) : undefined;
-        if (alphaSym) {
-          const url = `https://www.binance.com/bapi/defi/v1/public/alpha-trade/klines?symbol=${encodeURIComponent(alphaSym)}&interval=1h&limit=150`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-          if (res.ok) {
-            const json: any = await res.json();
-            const raw: any[] = Array.isArray(json?.data) ? json.data : [];
-            if (raw.length > 0) {
-              const parsed: CandleData[] = raw.map((k) => ({
-                time: Number(k[0]),
-                open: parseFloat(k[1]),
-                high: parseFloat(k[2]),
-                low: parseFloat(k[3]),
-                close: parseFloat(k[4]),
-                volume: parseFloat(k[5])
-              }));
-              this.candleStore.set(key, parsed);
-            }
-          }
-        } else {
-          const baseUrl = marketType === 'FUTURES' 
-            ? 'https://fapi.binance.com/fapi/v1/klines' 
-            : 'https://api.binance.com/api/v3/klines';
-          
-          const url = `${baseUrl}?symbol=${symbol.toUpperCase()}&interval=1h&limit=150`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-          if (res.ok) {
-            const raw: any[] = await res.json();
-            const parsed: CandleData[] = raw.map((k) => ({
-              time: k[0],
-              open: parseFloat(k[1]),
-              high: parseFloat(k[2]),
-              low: parseFloat(k[3]),
-              close: parseFloat(k[4]),
-              volume: parseFloat(k[5])
-            }));
-            this.candleStore.set(key, parsed);
-          }
-        }
-      } else if (exchange === 'BYBIT') {
-        const category = marketType === 'FUTURES' ? 'linear' : 'spot';
-        const url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${symbol.toUpperCase()}&interval=60&limit=150`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-        if (res.ok) {
-          const json = await res.json();
-          if (json.retCode === 0 && json.result?.list) {
-            const list = [...json.result.list].reverse();
-            const parsed: CandleData[] = list.map((k: any) => ({
-              time: parseInt(k[0], 10),
-              open: parseFloat(k[1]),
-              high: parseFloat(k[2]),
-              low: parseFloat(k[3]),
-              close: parseFloat(k[4]),
-              volume: parseFloat(k[5])
-            }));
-            this.candleStore.set(key, parsed);
-          }
-        }
-      } else if (exchange === 'OKX') {
-        const sym = symbol.toUpperCase();
-        let instId: string;
-        if (sym.endsWith('-SWAP')) {
-          instId = sym;
-        } else if (sym.includes('-')) {
-          instId = marketType === 'FUTURES' ? `${sym}-SWAP` : sym;
-        } else {
-          const base = sym.endsWith('USDT') ? sym.slice(0, -4) : sym;
-          instId = marketType === 'FUTURES' ? `${base}-USDT-SWAP` : `${base}-USDT`;
-        }
-        const url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=1H&limit=100`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-        if (res.ok) {
-          const json = await res.json();
-          if (json.code === '0' && Array.isArray(json.data) && json.data.length > 0) {
-            const parsed: CandleData[] = [...json.data].reverse().map((k: any) => ({
-              time: parseInt(k[0], 10),
-              open: parseFloat(k[1]),
-              high: parseFloat(k[2]),
-              low: parseFloat(k[3]),
-              close: parseFloat(k[4]),
-              volume: parseFloat(k[5])
-            }));
-            this.candleStore.set(key, parsed);
-          }
-        }
-      } else if (exchange === 'MEXC') {
-        const sym = symbol.toUpperCase();
-        if (marketType === 'FUTURES') {
-          const pair = sym.includes('_') ? sym : sym.endsWith('USDT') ? `${sym.slice(0, -4)}_USDT` : sym;
-          const url = `https://contract.mexc.com/api/v1/contract/kline/${encodeURIComponent(pair)}?interval=Min60`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-          if (res.ok) {
-            const json: any = await res.json();
-            const d = json?.data;
-            if (json?.success && d && Array.isArray(d.time) && d.time.length > 0) {
-              const len = Math.min(d.time.length, d.open?.length ?? 0, d.close?.length ?? 0);
-              const start = Math.max(0, len - 150);
-              const parsed: CandleData[] = [];
-              for (let i = start; i < len; i++) {
-                parsed.push({
-                  time: Number(d.time[i]) * 1000,
-                  open: Number(d.open[i]),
-                  high: Number(d.high[i]),
-                  low: Number(d.low[i]),
-                  close: Number(d.close[i]),
-                  volume: Number(d.vol?.[i] ?? 0),
-                });
-              }
-              if (parsed.length > 0) this.candleStore.set(key, parsed);
-            }
-          }
-        } else {
-          const url = `https://api.mexc.com/api/v3/klines?symbol=${sym}&interval=60m&limit=150`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-          if (res.ok) {
-            const raw: any[] = await res.json();
-            if (Array.isArray(raw) && raw.length > 0) {
-              const parsed: CandleData[] = raw.map((k) => ({
-                time: Number(k[0]),
-                open: parseFloat(k[1]),
-                high: parseFloat(k[2]),
-                low: parseFloat(k[3]),
-                close: parseFloat(k[4]),
-                volume: parseFloat(k[5])
-              }));
-              this.candleStore.set(key, parsed);
-            }
-          }
-        }
-      } else if (exchange === 'GATE') {
-        const sym = symbol.toUpperCase();
-        const pair = sym.includes('_') ? sym : sym.endsWith('USDT') ? `${sym.slice(0, -4)}_USDT` : sym;
-        const url = marketType === 'FUTURES'
-          ? `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${pair}&interval=1h&limit=100`
-          : `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${pair}&interval=1h&limit=100`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-        if (res.ok) {
-          const raw: any[] = await res.json();
-          if (Array.isArray(raw) && raw.length > 0) {
-            const parsed: CandleData[] = raw.map((k: any) =>
-              marketType === 'FUTURES'
-                ? {
-                    time: Number(k.t) * 1000,
-                    open: parseFloat(k.o),
-                    high: parseFloat(k.h),
-                    low: parseFloat(k.l),
-                    close: parseFloat(k.c),
-                    volume: parseFloat(k.v || 0)
-                  }
-                : {
-                    time: Number(k[0]) * 1000,
-                    volume: parseFloat(k[1]),
-                    close: parseFloat(k[2]),
-                    high: parseFloat(k[3]),
-                    low: parseFloat(k[4]),
-                    open: parseFloat(k[5])
-                  }
-            );
-            this.candleStore.set(key, parsed);
-          }
-        }
-      } else if (exchange === 'BITGET') {
-        const sym = symbol.toUpperCase();
-        const url = marketType === 'FUTURES'
-          ? `https://api.bitget.com/api/v2/mix/market/candles?symbol=${sym}&productType=USDT-FUTURES&granularity=1H&limit=100`
-          : `https://api.bitget.com/api/v2/spot/market/candles?symbol=${sym}&granularity=1h&limit=100`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-        if (res.ok) {
-          const json = await res.json();
-          if (json.code === '00000' && Array.isArray(json.data) && json.data.length > 0) {
-            const parsed: CandleData[] = json.data
-              .map((k: any) => ({
-                time: parseInt(k[0], 10),
-                open: parseFloat(k[1]),
-                high: parseFloat(k[2]),
-                low: parseFloat(k[3]),
-                close: parseFloat(k[4]),
-                volume: parseFloat(k[5])
-              }))
-              .sort((a: CandleData, b: CandleData) => a.time - b.time);
-            this.candleStore.set(key, parsed);
-          }
-        }
-      } else if (exchange === 'KUCOIN') {
-        const sym = symbol.toUpperCase();
-        const pair = sym.includes('-') ? sym : sym.endsWith('USDT') ? `${sym.slice(0, -4)}-USDT` : sym;
-        const url = `https://api.kucoin.com/api/v1/market/candles?type=1hour&symbol=${pair}`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-        if (res.ok) {
-          const json = await res.json();
-          if (json.code === '200000' && Array.isArray(json.data) && json.data.length > 0) {
-            const parsed: CandleData[] = [...json.data]
-              .slice(0, 100)
-              .reverse()
-              .map((k: any) => ({
-                time: parseInt(k[0], 10) * 1000,
-                open: parseFloat(k[1]),
-                close: parseFloat(k[2]),
-                high: parseFloat(k[3]),
-                low: parseFloat(k[4]),
-                volume: parseFloat(k[5])
-              }));
-            this.candleStore.set(key, parsed);
-          }
-        }
-      } else if (exchange === 'HYPERLIQUID') {
-        const coin = symbol.toUpperCase().replace(/(USDT|USDC|USD|-PERP)$/, '');
-        const endTime = Date.now();
-        const startTime = endTime - 100 * 60 * 60 * 1000;
-        const res = await fetch('https://api.hyperliquid.xyz/info', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            type: 'candleSnapshot',
-            req: { coin, interval: '1h', startTime, endTime }
-          }),
-          signal: AbortSignal.timeout(4000),
-        });
-        if (res.ok) {
-          const raw: any[] = await res.json();
-          if (Array.isArray(raw) && raw.length > 0) {
-            const parsed: CandleData[] = raw.map((k: any) => ({
-              time: Number(k.t),
-              open: parseFloat(k.o),
-              high: parseFloat(k.h),
-              low: parseFloat(k.l),
-              close: parseFloat(k.c),
-              volume: parseFloat(k.v || 0)
-            }));
-            this.candleStore.set(key, parsed);
-          }
-        }
-      } else if (exchange === 'KRAKEN') {
-        const pair = symbol.toUpperCase().replace(/^BTC/, 'XBT');
-        const res = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(pair)}&interval=60`, {
-          signal: AbortSignal.timeout(4000),
-        });
-        if (res.ok) {
-          const json = await res.json();
-          const series: any[] = json?.result ? (Object.values(json.result).find((v) => Array.isArray(v)) as any[]) : [];
-          if (Array.isArray(series) && series.length > 0) {
-            const parsed: CandleData[] = series.slice(-120).map((k: any[]) => ({
-              time: Number(k[0]) * 1000,
-              open: parseFloat(k[1]),
-              high: parseFloat(k[2]),
-              low: parseFloat(k[3]),
-              close: parseFloat(k[4]),
-              volume: parseFloat(k[6] || '0'),
-            }));
-            this.candleStore.set(key, parsed);
-          }
-        }
-      } else if (exchange === 'BINGX') {
-        const sym = symbol.toUpperCase();
-        const pair = sym.includes('-') ? sym : sym.endsWith('USDT') ? `${sym.slice(0, -4)}-USDT` : sym;
-        const url = marketType === 'FUTURES'
-          ? `https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=${encodeURIComponent(pair)}&interval=1h&limit=100`
-          : `https://open-api.bingx.com/openApi/spot/v2/market/kline?symbol=${encodeURIComponent(pair)}&interval=1h&limit=100`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-        if (res.ok) {
-          const json = await res.json();
-          const list: any[] = Array.isArray(json?.data) ? json.data : [];
-          if (list.length > 0) {
-            const parsed: CandleData[] = list
-              .map((k: any) =>
-                Array.isArray(k)
-                  ? {
-                      time: Number(k[0]),
-                      open: parseFloat(k[1]),
-                      high: parseFloat(k[2]),
-                      low: parseFloat(k[3]),
-                      close: parseFloat(k[4]),
-                      volume: parseFloat(k[5] || '0'),
-                    }
-                  : {
-                      time: Number(k.time),
-                      open: parseFloat(k.open),
-                      high: parseFloat(k.high),
-                      low: parseFloat(k.low),
-                      close: parseFloat(k.close),
-                      volume: parseFloat(k.volume || '0'),
-                    },
-              )
-              .sort((a, b) => a.time - b.time);
-            this.candleStore.set(key, parsed);
-          }
-        }
-      }
-    } catch (err: any) {
-      console.warn(`[CandleEngine] Could not bootstrap candles for ${key}:`, err.message);
-    } finally {
-      this.fetchingKeys.delete(key);
+  public async getCandlesForTimeframeAsync(
+    exchange: ExchangeId,
+    marketType: MarketType,
+    symbol: string,
+    timeframe: string = '1h',
+    count = 60,
+  ): Promise<CandleData[]> {
+    const tf = timeframe.toLowerCase();
+    // Sub-minute timeframes (5s, 15s, 30s) come from live tick history
+    if (tf === '5s' || tf === '15s' || tf === '30s') {
+      return this.getCandlesForTimeframe(exchange, marketType, symbol, tf, count);
     }
+
+    const fetched = await this.fetchCandlesForTimeframe(exchange, marketType, symbol, tf);
+    if (fetched.length > 0) {
+      return fetched.slice(-count);
+    }
+
+    // Fallback to stored/aggregated candles if exchange kline fetch failed
+    return this.getCandlesForTimeframe(exchange, marketType, symbol, tf, count);
   }
 
   public recordPriceUpdate(

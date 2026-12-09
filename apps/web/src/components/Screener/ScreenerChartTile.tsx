@@ -2,10 +2,12 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Star, ExternalLink, Radar, Ban, Copy, Check } from 'lucide-react';
-import type { Candle, MarketTicker, ExchangeId, MarketType, Timeframe } from '@/types/index';
+import type { Candle, DetectedWall, MarketTicker, ExchangeId, MarketType, Timeframe } from '@/types/index';
 import type { WallSummary } from './ScreenerTable';
 import { CandlestickChart, computeNatrPercent } from '@/components/Focus/CandlestickChart';
-import { fetchCandles } from '@/lib/api-market';
+import { fetchCandles, getCachedCandles } from '@/lib/api-market';
+
+const EMPTY_WALLS: DetectedWall[] = [];
 import { formatPrice, formatSignedPercent, formatVolume, formatAmount } from '@/lib/format';
 import { EXCHANGE_LABELS } from '@/lib/constants';
 import { Badge } from '@/components/ui/Badge';
@@ -47,18 +49,31 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
   onHoverCoinLeave,
 }) => {
   const { t } = useI18n();
-  const [candles, setCandles] = useState<Candle[]>([]);
+  const [candles, setCandles] = useState<Candle[]>(
+    () => getCachedCandles(ticker.symbol, ticker.exchange, ticker.marketType, timeframe, 120) ?? [],
+  );
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-    fetchCandles(ticker.symbol, ticker.exchange, ticker.marketType, timeframe, 120)
+    const cached = getCachedCandles(ticker.symbol, ticker.exchange, ticker.marketType, timeframe, 120);
+    if (cached && cached.length >= 2) {
+      setCandles(cached);
+      return;
+    }
+
+    const controller = new AbortController();
+    setCandles([]);
+
+    fetchCandles(ticker.symbol, ticker.exchange, ticker.marketType, timeframe, 120, controller.signal)
       .then((data) => {
-        if (!cancelled) setCandles(data);
+        if (!controller.signal.aborted && data.length > 0) {
+          setCandles(data);
+        }
       })
       .catch(() => {});
+
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [ticker.symbol, ticker.exchange, ticker.marketType, timeframe]);
 
@@ -165,7 +180,7 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
 
       <CandlestickChart
         candles={candles}
-        symbolWalls={wallData?.walls ?? []}
+        symbolWalls={wallData?.walls ?? EMPTY_WALLS}
         chartTimeframe={timeframe}
         ticker={ticker}
         height={chartHeight}

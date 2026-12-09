@@ -204,13 +204,23 @@ async function getOrCreateHeroSetting(): Promise<HeroSetting> {
   return record;
 }
 
+function normalizeMediaUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/images/')) {
+    return `/api${trimmed}`;
+  }
+  return trimmed;
+}
+
 function toSiteDTO(row: SiteSetting, logoFile?: StoredFile | null): SiteSettingsDTO {
   return {
     id: row.id,
     siteName: row.siteName || 'MyScreener',
     tagline: row.tagline || '',
     supportEmail: row.supportEmail || '',
-    logoUrl: logoFile?.url || row.logoUrl || null,
+    logoUrl: normalizeMediaUrl(logoFile?.url || row.logoUrl),
     announcementEnabled: Boolean(row.announcementEnabled),
     announcementText: row.announcementText || '',
     footerText: row.footerText || '',
@@ -229,7 +239,7 @@ function toHeroDTO(row: HeroSetting, heroFile?: StoredFile | null): HeroSettings
     subtitle: row.subtitle || '',
     primaryCtaText: row.primaryCtaText || '',
     secondaryCtaText: row.secondaryCtaText || '',
-    backgroundImageUrl: heroFile?.url || row.backgroundImageUrl || null,
+    backgroundImageUrl: normalizeMediaUrl(heroFile?.url || row.backgroundImageUrl),
     updatedAt: row.updatedAt ? Number(row.updatedAt) : null,
   };
 }
@@ -506,7 +516,7 @@ export const cmsService = {
       name: f.name,
       ext: f.ext,
       type: f.type,
-      url: f.url,
+      url: normalizeMediaUrl(f.url) || f.url,
       title: f.title,
       sizes: (() => {
         try {
@@ -525,9 +535,11 @@ export const cmsService = {
       throw new AppError('File not found.', 404, 'NOT_FOUND');
     }
     const deletedUrl = file.url;
+    const normalizedDeletedUrl = normalizeMediaUrl(deletedUrl);
+    const urlsToClear = Array.from(new Set([deletedUrl, normalizedDeletedUrl].filter(Boolean) as string[]));
     await file.destroy();
-    await SiteSetting.update({ logoUrl: null, updatedAt: Date.now() }, { where: { logoUrl: deletedUrl } });
-    await HeroSetting.update({ backgroundImageUrl: null, updatedAt: Date.now() }, { where: { backgroundImageUrl: deletedUrl } });
+    await SiteSetting.update({ logoUrl: null, updatedAt: Date.now() }, { where: { logoUrl: urlsToClear } });
+    await HeroSetting.update({ backgroundImageUrl: null, updatedAt: Date.now() }, { where: { backgroundImageUrl: urlsToClear } });
   },
 
   async listReviews(onlyVisible = false): Promise<ReviewDTO[]> {

@@ -245,10 +245,7 @@ export class MarketStateService {
   }
 
   public async getCandlesAsync(exchange: ExchangeId, marketType: MarketType, symbol: string, count = 60, timeframe = '1h'): Promise<CandleData[]> {
-    const existing = this.candleEngine.getCandlesForTimeframe(exchange, marketType, symbol, timeframe, count);
-    if (existing.length >= 10) return existing;
-    await this.candleEngine.loadInitialCandles(exchange, marketType, symbol);
-    return this.candleEngine.getCandlesForTimeframe(exchange, marketType, symbol, timeframe, count);
+    return this.candleEngine.getCandlesForTimeframeAsync(exchange, marketType, symbol, timeframe, count);
   }
 
   public async filterTickers(filters: ScreenerFilters): Promise<MarketTicker[]> {

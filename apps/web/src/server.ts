@@ -64,7 +64,12 @@ async function proxyApiRequest(request: Request): Promise<Response> {
 
 async function fetch(request: Request) {
   const pathname = new URL(request.url).pathname;
-  if (pathname === '/api' || pathname.startsWith('/api/')) {
+  if (
+    pathname === '/api' ||
+    pathname.startsWith('/api/') ||
+    pathname === '/images' ||
+    pathname.startsWith('/images/')
+  ) {
     return proxyApiRequest(request);
   }
 

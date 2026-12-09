@@ -465,9 +465,13 @@ export const userRepo = {
     };
   },
 
-  async deleteUserAccount(userId: string): Promise<void> {
+  async deleteUserAccount(
+    userId: string,
+    options?: { blockEmailReRegistration?: boolean },
+  ): Promise<void> {
     const user = await User.findByPk(userId);
     if (!user) throw new Error(`User not found: ${userId}`);
+    const blockEmail = options?.blockEmailReRegistration !== false;
 
     const transaction = await sequelize.transaction();
     try {
@@ -503,7 +507,7 @@ export const userRepo = {
       await AuditLog.destroy({ where: { userId }, transaction });
       await Session.destroy({ where: { userId }, transaction });
 
-      if (user.email) {
+      if (blockEmail && user.email) {
         await this.markEmailPermanentlyDeleted(user.email, transaction);
       }
 

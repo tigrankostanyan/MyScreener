@@ -8,12 +8,13 @@ export const Route = createFileRoute('/_app/arbitrage')({
 });
 
 function ArbitragePage() {
-  const { openSymbolFocus, blacklist, handleAddBlacklist } = useApp();
+  const { openSymbolFocus, blacklist, tickersLoading, handleAddBlacklist } = useApp();
   const { tickers } = useRealtimeData();
 
   return (
     <ArbitrageView
       tickers={tickers}
+      isLoading={tickersLoading}
       blacklist={blacklist}
       onSelectSymbol={openSymbolFocus}
       onBlacklistSymbol={(symbol) => {

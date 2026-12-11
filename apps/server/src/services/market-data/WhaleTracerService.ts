@@ -68,21 +68,34 @@ export class WhaleTracerService {
     trades: WhaleTradeItem[];
     note?: string;
   }> {
-    const coin = normalizeCoin(symbol);
+    const baseCoin = normalizeCoin(symbol).replace(/^(1000000|100000|10000|1000|100|1M)(?=[A-Z]{2,})/, '');
+    const candidates = baseCoin.startsWith('K') ? [baseCoin] : [baseCoin, `k${baseCoin}`];
+    let coin = baseCoin;
     try {
-      const res = await fetch(HL_INFO_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'recentTrades', coin }),
-        signal: AbortSignal.timeout(6000),
-      });
-
-      if (!res.ok) {
-        return { coin, trades: [], note: `On-chain feed returned HTTP ${res.status} for ${coin}` };
+      let raw: any[] = [];
+      let lastStatus = 200;
+      for (const candidate of candidates) {
+        const res = await fetch(HL_INFO_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'recentTrades', coin: candidate }),
+          signal: AbortSignal.timeout(6000),
+        });
+        lastStatus = res.status;
+        if (!res.ok) continue;
+        const parsed: any = await res.json();
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          raw = parsed;
+          coin = candidate;
+          break;
+        }
       }
 
-      const raw: any[] = await res.json();
-      if (!Array.isArray(raw) || raw.length === 0) {
+      if (raw.length === 0 && lastStatus !== 200) {
+        return { coin, trades: [], note: `On-chain feed returned HTTP ${lastStatus} for ${coin}` };
+      }
+
+      if (raw.length === 0) {
         return {
           coin,
           trades: [],

@@ -23,6 +23,32 @@ function buildTickerKey(exchange: ExchangeId, marketType: MarketType, symbol: st
   return `${exchange}|${marketType}|${symbol.toUpperCase()}`;
 }
 
+function buildTickerFingerprint(t: MarketTicker): string {
+  const c = t.changesByTimeframe;
+  const volBucket = t.volumeUsd > 0 ? Math.round(t.volumeUsd / Math.max(5000, t.volumeUsd * 0.02)) : 0;
+  const pct = Math.round((t.percentageChange || 0) * 100);
+  const ch5s = c?.['5s'] !== undefined ? Math.round(c['5s'] * 100) : '';
+  const ch30s = c?.['30s'] !== undefined ? Math.round(c['30s'] * 100) : '';
+  const ch1m = c?.['1m'] !== undefined ? Math.round(c['1m'] * 100) : '';
+  const ch5m = c?.['5m'] !== undefined ? Math.round(c['5m'] * 100) : '';
+  const ch15m = c?.['15m'] !== undefined ? Math.round(c['15m'] * 100) : '';
+  const ch1h = c?.['1h'] !== undefined ? Math.round(c['1h'] * 100) : '';
+  const fr = t.fundingRate !== undefined ? Math.round(t.fundingRate * 100000) : '';
+  // Fields used by screener filters must be part of the fingerprint, otherwise delta updates skip them.
+  const ch15s = c?.['15s'] !== undefined ? Math.round(c['15s'] * 100) : '';
+  const ch30m = c?.['30m'] !== undefined ? Math.round(c['30m'] * 100) : '';
+  const ch4h = c?.['4h'] !== undefined ? Math.round(c['4h'] * 100) : '';
+  const v = t.volumesByTimeframe;
+  const vol5m = v?.['5m'] !== undefined ? Math.round(v['5m'] / 1000) : '';
+  const vol1h = v?.['1h'] !== undefined ? Math.round(v['1h'] / 1000) : '';
+  const oi = t.oiChangesByTimeframe;
+  const oi1h = oi?.['1h'] !== undefined ? Math.round(oi['1h'] * 100) : '';
+  const spread = t.spreadPercent !== undefined ? Math.round(t.spreadPercent * 1000) : '';
+  return `${t.lastPrice}|${pct}|${volBucket}|${fr}|${ch5s}|${ch15s}|${ch30s}|${ch1m}|${ch5m}|${ch15m}|${ch30m}|${ch1h}|${ch4h}|${vol5m}|${vol1h}|${oi1h}|${spread}|${t.dataFreshness ?? ''}`;
+}
+
+const MAX_SSE_BUFFER_BYTES = 16 * 1024 * 1024;
+
 export class SSEManager {
   private static instance: SSEManager;
   private clients: Map<string, SSEClient> = new Map();
@@ -48,7 +74,8 @@ export class SSEManager {
     user: UserProfile,
     res: Response,
     allowedExchanges?: string[],
-    supportsDelta = false
+    supportsDelta = false,
+    skipSnapshot = false
   ): boolean {
     if (this.clients.size >= this.maxTotalConnections) {
       res.status(503).json({
@@ -90,7 +117,7 @@ export class SSEManager {
       lastActiveAt: Date.now(),
       allowedExchanges,
       supportsDelta,
-      needsFullSnapshot: supportsDelta,
+      needsFullSnapshot: supportsDelta && !skipSnapshot,
     };
 
     this.clients.set(clientId, client);
@@ -153,11 +180,88 @@ export class SSEManager {
         client.lastActiveAt = Date.now();
         this.metrics.inc('sse_frames_sent_total');
 
-        if (client.res.writableLength > 4 * 1024 * 1024) {
+        if (client.res.writableLength > MAX_SSE_BUFFER_BYTES) {
           this.metrics.inc('sse_clients_dropped_total');
           toRemove.push(id);
         }
       } catch (err) {
+        toRemove.push(id);
+      }
+    }
+
+    for (const id of toRemove) {
+      this.removeClient(id);
+    }
+  }
+
+  public hasClientsNeedingFullSnapshot(): boolean {
+    for (const client of this.clients.values()) {
+      if (!client.supportsDelta || client.needsFullSnapshot) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Fast O(dirty) delta broadcast — only inspects tickers that changed since the last flush.
+   * Avoids scanning and cloning all 29k+ tickers on every 100ms tick.
+   */
+  public broadcastDirtyTickers(dirtyTickers: MarketTicker[]): void {
+    if (this.clients.size === 0 || dirtyTickers.length === 0) return;
+
+    const groupedDirty = new Map<string, MarketTicker[]>();
+    for (let i = 0; i < dirtyTickers.length; i++) {
+      const t = dirtyTickers[i];
+      let bucket = groupedDirty.get(t.exchange);
+      if (!bucket) {
+        bucket = [];
+        groupedDirty.set(t.exchange, bucket);
+      }
+      bucket.push(t);
+    }
+
+    const deltaCache = new Map<string, string | null>();
+    const toRemove: string[] = [];
+
+    for (const [id, client] of this.clients.entries()) {
+      if (!client.supportsDelta || client.needsFullSnapshot) continue;
+      try {
+        const groupKey = client.allowedExchanges ? [...client.allowedExchanges].sort().join(',') : '__ALL__';
+        if (!deltaCache.has(groupKey)) {
+          const candidates = client.allowedExchanges
+            ? client.allowedExchanges.flatMap((ex) => groupedDirty.get(ex) ?? [])
+            : dirtyTickers;
+          if (candidates.length === 0) {
+            deltaCache.set(groupKey, null);
+          } else {
+            let prev = this.lastSnapshots.get(groupKey);
+            if (!prev) {
+              prev = new Map<string, string>();
+              this.lastSnapshots.set(groupKey, prev);
+            }
+            const updated: MarketTicker[] = [];
+            for (let i = 0; i < candidates.length; i++) {
+              const t = candidates[i];
+              const key = buildTickerKey(t.exchange, t.marketType, t.symbol);
+              const fp = buildTickerFingerprint(t);
+              if (prev.get(key) !== fp) {
+                prev.set(key, fp);
+                updated.push(t);
+              }
+            }
+            deltaCache.set(
+              groupKey,
+              updated.length > 0 ? `event: tickers_delta\ndata: ${JSON.stringify({ updated, removed: [] })}\n\n` : null,
+            );
+          }
+        }
+
+        const payload = deltaCache.get(groupKey) ?? null;
+        if (payload) {
+          this.writeOrDrop(client, payload, toRemove);
+        } else {
+          client.lastActiveAt = Date.now();
+        }
+      } catch {
         toRemove.push(id);
       }
     }
@@ -189,16 +293,16 @@ export class SSEManager {
 
         let payload: string | null = null;
         if (client.needsFullSnapshot) {
+          const data = client.allowedExchanges ? client.allowedExchanges.flatMap((ex) => grouped.get(ex) ?? []) : allTickers;
+          if (data.length === 0) continue;
           let full = fullCache.get(groupKey);
           if (!full) {
-            const data = client.allowedExchanges ? client.allowedExchanges.flatMap((ex) => grouped.get(ex) ?? []) : allTickers;
             full = `event: tickers_batch\ndata: ${JSON.stringify(data)}\n\n`;
             fullCache.set(groupKey, full);
           }
           payload = full;
           client.needsFullSnapshot = false;
           if (!this.lastSnapshots.has(groupKey)) {
-            const data = client.allowedExchanges ? client.allowedExchanges.flatMap((ex) => grouped.get(ex) ?? []) : allTickers;
             this.lastSnapshots.set(groupKey, this.serializeTickerMap(data));
           }
         } else {
@@ -226,7 +330,7 @@ export class SSEManager {
   private serializeTickerMap(tickers: MarketTicker[]): Map<string, string> {
     const map = new Map<string, string>();
     for (const t of tickers) {
-      map.set(buildTickerKey(t.exchange, t.marketType, t.symbol), JSON.stringify(t));
+      map.set(buildTickerKey(t.exchange, t.marketType, t.symbol), buildTickerFingerprint(t));
     }
     return map;
   }
@@ -275,7 +379,7 @@ export class SSEManager {
     client.lastActiveAt = Date.now();
     this.metrics.inc('sse_frames_sent_total');
 
-    if (client.res.writableLength > 4 * 1024 * 1024) {
+    if (client.res.writableLength > MAX_SSE_BUFFER_BYTES) {
       this.metrics.inc('sse_clients_dropped_total');
       toRemove.push(client.id);
     }

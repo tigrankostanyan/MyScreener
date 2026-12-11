@@ -25,6 +25,7 @@ import {
 
 interface SpikesViewProps {
   tickers: MarketTicker[];
+  isLoading?: boolean;
   watchlists: Watchlist[];
   blacklist?: BlacklistEntry[];
   onSelectSymbol: (symbol: string, exchange: ExchangeId, marketType: MarketType) => void;
@@ -34,6 +35,7 @@ interface SpikesViewProps {
 
 export const SpikesView: React.FC<SpikesViewProps> = React.memo(({
   tickers,
+  isLoading = false,
   watchlists,
   blacklist = [],
   onSelectSymbol,
@@ -41,11 +43,11 @@ export const SpikesView: React.FC<SpikesViewProps> = React.memo(({
   onBlacklistSymbol,
 }) => {
   const { t: i18n } = useI18n();
-  const [timeframe, setTimeframe] = useState<SpikeTf>('1m');
+  const [timeframe, setTimeframe] = useState<SpikeTf>('5m');
   const [direction, setDirection] = useState<DirectionFilter>('ALL');
   const [marketType, setMarketType] = useState<'ALL' | MarketType>('ALL');
   const [selectedExchange, setSelectedExchange] = useState<ExchangeId | 'ALL'>('ALL');
-  const [minSpikeStr, setMinSpikeStr] = useState('1.5');
+  const [minSpikeStr, setMinSpikeStr] = useState('0.5');
   const [minVolumeStr, setMinVolumeStr] = useState('50000');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SpikeSortField>('absMove');
@@ -123,11 +125,11 @@ export const SpikesView: React.FC<SpikesViewProps> = React.memo(({
   };
 
   const handleReset = () => {
-    setTimeframe('1m');
+    setTimeframe('5m');
     setDirection('ALL');
     setMarketType('ALL');
     setSelectedExchange('ALL');
-    setMinSpikeStr('1.5');
+    setMinSpikeStr('0.5');
     setMinVolumeStr('50000');
     setSearchQuery('');
     setSortBy('absMove');
@@ -168,7 +170,16 @@ export const SpikesView: React.FC<SpikesViewProps> = React.memo(({
         <div className="flex-1 overflow-auto min-h-0 bg-card">
           {spikes.length === 0 ? (
             <div className="h-full flex items-center justify-center p-8">
-              <EmptyState message={i18n('spikes.empty', { min: minSpikeStr || '0', tf: timeframe })} />
+              {isLoading && tickers.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-3 text-muted">
+                  <div className="h-6 w-6 rounded-full border-2 border-[#1A3654] border-t-[#24C4E8] animate-spin" />
+                  <span className="text-[11px] font-mono uppercase tracking-widest">
+                    {i18n('boundary.loadingData')}
+                  </span>
+                </div>
+              ) : (
+                <EmptyState message={i18n('spikes.empty', { min: minSpikeStr || '0', tf: timeframe })} />
+              )}
             </div>
           ) : viewMode === 'charts' ? (
             <div className={`p-3 grid ${gridCfg.cols} gap-2.5`}>

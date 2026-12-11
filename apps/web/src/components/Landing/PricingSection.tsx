@@ -16,6 +16,7 @@ interface PricingSectionProps {
 export function PricingSection({
   isSignedIn,
   primaryCtaTo,
+  plans,
 }: PricingSectionProps) {
   const { t, tr } = useI18n();
   const [billingInterval, setBillingInterval] = useState<'monthly' | 'yearly'>('monthly');
@@ -44,24 +45,39 @@ export function PricingSection({
     { y: card2Y, opacity: card2Opacity, scale: card2Scale },
   ];
 
+  const byId = new Map((plans ?? []).map((p) => [p.id, p]));
+  const starterPlan = byId.get('FREE');
+  const proPlan = byId.get('PRO');
+  const instPlan = byId.get('ADVANCED');
+
+  const starterMonthly = starterPlan?.priceMonthlyUsd && starterPlan.priceMonthlyUsd > 0 ? starterPlan.priceMonthlyUsd : 19;
+  const starterYearly = starterPlan?.priceYearlyUsd && starterPlan.priceYearlyUsd > 0 ? starterPlan.priceYearlyUsd : 205.2;
+  const proMonthly = proPlan?.priceMonthlyUsd && proPlan.priceMonthlyUsd > 0 ? proPlan.priceMonthlyUsd : 35;
+  const proYearly = proPlan?.priceYearlyUsd && proPlan.priceYearlyUsd > 0 ? proPlan.priceYearlyUsd : 378;
+  const instMonthly = instPlan?.priceMonthlyUsd && instPlan.priceMonthlyUsd > 0 ? instPlan.priceMonthlyUsd : 49;
+  const instYearly = instPlan?.priceYearlyUsd && instPlan.priceYearlyUsd > 0 ? instPlan.priceYearlyUsd : 529.2;
+
   const tiers = [
     {
       id: 'STARTER' as const,
       name: tr('Starter', 'Стартовый'),
       desc: tr(
-        'Essential L2 screening for active retail traders.',
-        'Базовый скрининг стакана L2 для частных трейдеров.'
+        'Getting started — core real-time screening across all markets.',
+        'Для старта — базовый скрининг в реальном времени по всем рынкам.'
       ),
-      price: getTierPrice(19, billingInterval),
+      price: getTierPrice(starterMonthly, billingInterval, starterYearly),
       popular: false,
       features: [
-        tr('Up to 30 Watchlist Items', 'До 30 инструментов в вотчлисте'),
-        tr('Up to 10 Active Alert Rules', 'До 10 активных правил алертов'),
-        tr('In-App & Telegram alert notifications', 'Уведомления в терминале и Telegram'),
-        tr('Binance, Bybit & OKX Spot + Futures', 'Binance, Bybit и OKX Спот + Фьючерсы'),
+        tr('All 12 crypto exchanges + US stocks', 'Все 12 криптобирж + акции США'),
+        tr('30 watchlist items & 10 alert rules', '30 инструментов в вотчлисте и 10 правил алертов'),
+        tr('Screener, Focus View & Blacklist', 'Скринер, Focus View и Чёрный список'),
+        tr('Wall & Spoof Radar (Standard)', 'Радар стен и спуфинга (Standard)'),
+        tr('Whales, Spikes, Funding & OI', 'Киты, всплески, фандинг и OI'),
+        tr('In-app, Telegram & Email alerts', 'Алерты в терминале, Telegram и Email'),
+        tr('24-hour history', 'История за 24 часа'),
       ],
       cta: t('landing.pricing.cta'),
-      to: isSignedIn ? '/pricing' : primaryCtaTo,
+      to: isSignedIn ? '/pricing?plan=FREE' : primaryCtaTo,
     },
     {
       id: 'PRO' as const,
@@ -69,43 +85,47 @@ export function PricingSection({
       desc:
         billingInterval === 'yearly'
           ? tr(
-              'Best value — save up to 20% per year.',
-              'Оптимальный выбор — экономия до 20% в год.'
+              'Active traders — save 10% with annual billing.',
+              'Для активных трейдеров — экономия 10% при оплате за год.'
             )
           : tr(
-              'For active breakout, scalping & momentum traders.',
-              'Для активной торговли пробоев, скальпинга и импульсов.'
+              'Active traders — full market access, fast 250ms radar & arbitrage.',
+              'Для активных трейдеров — быстрый радар 250 мс, арбитраж и 30 дней истории.'
             ),
-      price: getTierPrice(44, billingInterval),
+      price: getTierPrice(proMonthly, billingInterval, proYearly),
       popular: true,
       features: [
-        tr('Up to 100 Watchlist Items', 'До 100 инструментов в вотчлисте'),
-        tr('Up to 40 Active Alert Rules', 'До 40 активных правил алертов'),
-        tr('Priority 250ms Whale & Spoof Radar', 'Приоритетный радар китов и спуфинга 250 мс'),
-        tr('All 10 global exchanges & US equities', 'Все 10 мировых бирж и акции США'),
-        tr('30-Day historical wall lookbacks', 'История стен ликвидности за 30 дней'),
+        tr('All 12 crypto exchanges + US stocks', 'Все 12 криптобирж + акции США'),
+        tr('100 watchlist items & 40 alert rules', '100 инструментов в вотчлисте и 40 правил алертов'),
+        tr('Wall & Spoof Radar — Fast (250ms)', 'Радар стен и спуфинга — Fast (250 мс)'),
+        tr('Screener, Focus View, Blacklist, Whales & Spikes', 'Скринер, Focus View, Чёрный список, Киты и Всплески'),
+        tr('In-app, Telegram & Email alerts', 'Алерты в терминале, Telegram и Email'),
+        tr('Arbitrage & Trading', 'Арбитраж и Трейдинг'),
+        tr('30-day history', 'История за 30 дней'),
       ],
       cta: t('landing.pricing.cta'),
-      to: isSignedIn ? '/pricing' : '/login',
+      to: isSignedIn ? '/pricing?plan=PRO' : '/login',
     },
     {
       id: 'INSTITUTIONAL' as const,
       name: tr('Institutional', 'Институциональный'),
       desc: tr(
-        'Full depth history, webhooks & multi-desk streams.',
-        'Полная история стакана, вебхуки и потоки для десков.'
+        'Desks and teams — automation, combined wall view & 90-day history.',
+        'Для десков и команд — автоматизация, объединённый просмотр стен и 90 дней истории.'
       ),
-      price: getTierPrice(89, billingInterval),
+      price: getTierPrice(instMonthly, billingInterval, instYearly),
       popular: false,
       features: [
-        tr('250 Watchlist Items & 100 Alert Rules', '250 инструментов и 100 правил алертов'),
-        tr('Custom HMAC-signed Webhooks', 'Кастомные вебхуки с HMAC-подписью'),
-        tr('Cross-Exchange Wall Aggregation', 'Агрегация стен по всем биржам'),
-        tr('90-Day Depth History & Timeline', '90-дневная история глубины и таймлайн'),
-        tr('15 concurrent multi-device SSE feeds', '15 одновременных SSE-потоков на устройствах'),
+        tr('All 12 crypto exchanges + US stocks', 'Все 12 криптобирж + акции США'),
+        tr('250 watchlist items & 100 alert rules', '250 инструментов в вотчлисте и 100 правил алертов'),
+        tr('Wall & Spoof Radar — Fast (250ms)', 'Радар стен и спуфинга — Fast (250 мс)'),
+        tr('Arbitrage & Trading', 'Арбитраж и Трейдинг'),
+        tr('Webhook alerts + In-app, Telegram & Email', 'Webhook-алерты + терминал, Telegram и Email'),
+        tr('Combined wall view', 'Объединённый просмотр стен (Combined wall view)'),
+        tr('90-day history', 'История за 90 дней'),
       ],
       cta: t('landing.pricing.cta'),
-      to: isSignedIn ? '/pricing' : '/login',
+      to: isSignedIn ? '/pricing?plan=ADVANCED' : '/login',
     },
   ];
 
@@ -161,7 +181,7 @@ export function PricingSection({
                     : 'bg-[#168FD6]/15 text-[#24C4E8]'
                 }`}
               >
-                -20%
+                -10%
               </span>
             </button>
           </div>
@@ -215,7 +235,7 @@ export function PricingSection({
                       $
                     </span>
                     <span className="landing-display text-5xl text-white tabular-nums leading-none">
-                      {tier.price.display.toLocaleString('en-US')}
+                      {tier.price.display}
                     </span>
                     <span className="text-xs text-slate-400 ml-1">
                       {t('landing.pricing.perMonth')}

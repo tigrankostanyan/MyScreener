@@ -95,7 +95,14 @@ export const ScreenerHeaderMenus: React.FC<ScreenerHeaderMenusProps> = ({
         selected={filters.marketType}
         getLabel={marketLabel}
         onSelect={(mType) => {
-          setFilters((prev) => ({ ...prev, marketType: mType }));
+          setFilters((prev) => ({
+            ...prev,
+            marketType: mType,
+            requiredVenues:
+              mType === 'ALL'
+                ? prev.requiredVenues
+                : (prev.requiredVenues ?? []).filter((v) => v.marketType === mType),
+          }));
           setOpenMenu(null);
         }}
       />
@@ -113,7 +120,16 @@ export const ScreenerHeaderMenus: React.FC<ScreenerHeaderMenusProps> = ({
         selected={filters.category as 'ALL' | (typeof ASSET_CATEGORIES)[number]}
         getLabel={categoryLabel}
         onSelect={(cat) => {
-          setFilters((prev) => ({ ...prev, category: cat }));
+          setFilters((prev) => ({
+            ...prev,
+            category: cat,
+            requiredVenues:
+              cat === 'ALL'
+                ? prev.requiredVenues
+                : (prev.requiredVenues ?? []).filter((v) =>
+                    cat === 'STOCKS' ? v.exchange === 'STOCK_EXCHANGE' : v.exchange !== 'STOCK_EXCHANGE',
+                  ),
+          }));
           setOpenMenu(null);
         }}
       />

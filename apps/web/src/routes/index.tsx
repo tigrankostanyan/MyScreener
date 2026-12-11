@@ -1,8 +1,8 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { cancelFrame, frame, motion, useScroll, useTransform } from 'motion/react';
-import 'lenis/dist/lenis.css';
 import { fetchSession } from '@/lib/api';
+import { PUBLIC_SCREENER_PREVIEW } from '@/lib/publicPreview';
 import { useSiteBranding } from '@/providers/SiteBrandingProvider';
 import { useI18n } from '@/i18n';
 import '@/components/Landing/landing.css';
@@ -65,46 +65,65 @@ function LandingPage() {
     let handleScrollToTop: ((e: Event) => void) | null = null;
     let handleScrollToSection: ((e: Event) => void) | null = null;
 
-    import('lenis').then(({ default: Lenis }) => {
+    const initLenis = () => {
       if (cancelled) return;
+      Promise.all([import('lenis'), import('lenis/dist/lenis.css')]).then(([{ default: Lenis }]) => {
+        if (cancelled) return;
 
-      const lenis = new Lenis({
-        lerp: isSafari ? 0.14 : 0.12,
-        smoothWheel: true,
-        wheelMultiplier: 1,
-        touchMultiplier: 1.5,
-        syncTouch: false,
-        anchors: true,
-        autoRaf: false,
+        const lenis = new Lenis({
+          lerp: isSafari ? 0.14 : 0.12,
+          smoothWheel: true,
+          wheelMultiplier: 1,
+          touchMultiplier: 1.5,
+          syncTouch: false,
+          anchors: true,
+          autoRaf: false,
+        });
+
+        // Sync Lenis directly into motion's frame.update loop so scroll position
+        // and motion scroll transforms execute in the exact same frame (zero 1-frame stutter).
+        frameCallback = (data: { timestamp: number }) => {
+          lenis.raf(data.timestamp);
+        };
+        frame.update(frameCallback, true);
+
+        handleScrollToTop = (e: Event) => {
+          e.preventDefault();
+          lenis.scrollTo(0, { duration: 1.1 });
+        };
+        handleScrollToSection = (e: Event) => {
+          const custom = e as CustomEvent<{ id?: string }>;
+          const id = custom.detail?.id;
+          if (!id) return;
+          const target = document.getElementById(id);
+          if (!target) return;
+          e.preventDefault();
+          lenis.scrollTo(target, { duration: 1.05 });
+        };
+        window.addEventListener('ms:scroll-to-top', handleScrollToTop);
+        window.addEventListener('ms:scroll-to-section', handleScrollToSection);
+        destroyLenis = () => lenis.destroy();
       });
+    };
 
-      // Sync Lenis directly into motion's frame.update loop so scroll position
-      // and motion scroll transforms execute in the exact same frame (zero 1-frame stutter).
-      frameCallback = (data: { timestamp: number }) => {
-        lenis.raf(data.timestamp);
-      };
-      frame.update(frameCallback, true);
-
-      handleScrollToTop = (e: Event) => {
-        e.preventDefault();
-        lenis.scrollTo(0, { duration: 1.1 });
-      };
-      handleScrollToSection = (e: Event) => {
-        const custom = e as CustomEvent<{ id?: string }>;
-        const id = custom.detail?.id;
-        if (!id) return;
-        const target = document.getElementById(id);
-        if (!target) return;
-        e.preventDefault();
-        lenis.scrollTo(target, { duration: 1.05 });
-      };
-      window.addEventListener('ms:scroll-to-top', handleScrollToTop);
-      window.addEventListener('ms:scroll-to-section', handleScrollToSection);
-      destroyLenis = () => lenis.destroy();
-    });
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+    if (typeof idleWindow.requestIdleCallback === 'function') {
+      idleId = idleWindow.requestIdleCallback(initLenis, { timeout: 600 });
+    } else {
+      timerId = window.setTimeout(initLenis, 150);
+    }
 
     return () => {
       cancelled = true;
+      if (idleId !== null && typeof idleWindow.cancelIdleCallback === 'function') {
+        idleWindow.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) window.clearTimeout(timerId);
       if (isSafari) document.documentElement.classList.remove('ms-safari');
       if (handleScrollToTop) window.removeEventListener('ms:scroll-to-top', handleScrollToTop);
       if (handleScrollToSection) window.removeEventListener('ms:scroll-to-section', handleScrollToSection);
@@ -113,7 +132,7 @@ function LandingPage() {
     };
   }, []);
 
-  const primaryCtaTo = isSignedIn ? '/screener' : '/login';
+  const primaryCtaTo = isSignedIn || PUBLIC_SCREENER_PREVIEW ? '/screener' : '/login';
   const primaryCtaLabel = isSignedIn
     ? t('landing.cta.openTerminal')
     : t('landing.cta.getStarted');
@@ -160,13 +179,19 @@ function LandingPage() {
           hero={hero}
         />
         <ExchangesMarquee />
-        <Suspense fallback={<div className="min-h-[60vh]" />}>
+        <Suspense fallback={<div className="min-h-[40vh]" />}>
           <PlatformFeaturesSection primaryCtaTo={primaryCtaTo} />
+        </Suspense>
+        <Suspense fallback={<div className="min-h-[30vh]" />}>
           <NumbersSection primaryCtaTo={primaryCtaTo} />
+        </Suspense>
+        <Suspense fallback={<div className="min-h-[40vh]" />}>
           <LabShowcaseSection
             primaryCtaTo={primaryCtaTo}
             primaryCtaLabel={primaryCtaLabel}
           />
+        </Suspense>
+        <Suspense fallback={<div className="min-h-[40vh]" />}>
           <PricingSection
             isSignedIn={isSignedIn}
             primaryCtaTo={primaryCtaTo}

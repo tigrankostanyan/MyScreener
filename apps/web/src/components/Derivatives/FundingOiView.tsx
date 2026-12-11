@@ -23,6 +23,7 @@ import {
 
 interface FundingOiViewProps {
   tickers: MarketTicker[];
+  isLoading?: boolean;
   watchlists: Watchlist[];
   blacklist?: BlacklistEntry[];
   onSelectSymbol: (symbol: string, exchange: ExchangeId, marketType: MarketType) => void;
@@ -32,6 +33,7 @@ interface FundingOiViewProps {
 
 export const FundingOiView: React.FC<FundingOiViewProps> = React.memo(({
   tickers,
+  isLoading = false,
   watchlists,
   blacklist = [],
   onSelectSymbol,
@@ -190,7 +192,16 @@ export const FundingOiView: React.FC<FundingOiViewProps> = React.memo(({
       <div className="flex-1 overflow-auto min-h-0 bg-card">
         {rows.length === 0 ? (
           <div className="h-full flex items-center justify-center p-8">
-            <EmptyState message={i18n('funding.empty')} />
+            {isLoading && tickers.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-3 text-muted">
+                <div className="h-6 w-6 rounded-full border-2 border-[#1A3654] border-t-[#24C4E8] animate-spin" />
+                <span className="text-[11px] font-mono uppercase tracking-widest">
+                  {i18n('boundary.loadingData')}
+                </span>
+              </div>
+            ) : (
+              <EmptyState message={i18n('funding.empty')} />
+            )}
           </div>
         ) : viewMode === 'charts' ? (
           <div className={`p-3 grid ${gridCfg.cols} gap-2.5`}>

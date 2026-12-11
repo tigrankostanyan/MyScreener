@@ -16,7 +16,7 @@ interface FilterBlacklistDisplaySectionsProps {
   setSymQuery: React.Dispatch<React.SetStateAction<string>>;
 }
 
-export const FilterBlacklistDisplaySections: React.FC<FilterBlacklistDisplaySectionsProps> = ({
+export const FilterBlacklistDisplaySections = React.memo<FilterBlacklistDisplaySectionsProps>(({
   draft,
   updateFilters,
   symbolOptions,
@@ -241,4 +241,5 @@ export const FilterBlacklistDisplaySections: React.FC<FilterBlacklistDisplaySect
       </FilterSection>
     </>
   );
-};
+});
+FilterBlacklistDisplaySections.displayName = 'FilterBlacklistDisplaySections';

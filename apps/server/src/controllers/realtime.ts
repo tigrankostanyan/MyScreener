@@ -3,23 +3,28 @@ import { subscriptionRepo } from '../repositories/index.js';
 import { SSEManager } from '../services/realtime/sseManager.js';
 import { WallEngine } from '../services/wall-engine/WallEngine.js';
 import { MarketStateService } from '../services/market-data/MarketStateService.js';
+import { ConnectorManager } from '../services/connectors/ConnectorManager.js';
 import { getPlanDefinition } from '../services/billing/planConfig.js';
 
 export const realtimeController = {
   stream: catchAsync(async (req, res) => {
-    const user = req.user!;
     const sseManager = SSEManager.getInstance();
     const wallEngine = WallEngine.getInstance();
 
+    // TEMP_PUBLIC_SCREENER: allow guest SSE connections when req.user is absent.
+    const guestId = `guest_${Math.random().toString(36).substring(2, 10)}`;
+    const user = req.user ?? ({ id: guestId, role: 'USER', email: '' } as any);
+
     let allowedExchanges: string[] | undefined;
-    if ((user.role || '').toUpperCase() !== 'ADMIN') {
+    if (req.user && (user.role || '').toUpperCase() !== 'ADMIN') {
       const subscription = await subscriptionRepo.getByUser(user.id);
       allowedExchanges = getPlanDefinition(subscription.plan).limits.allowedExchanges;
     }
 
     const clientId = `sse_${user.id}_${Math.random().toString(36).substring(2, 9)}`;
     const supportsDelta = req.query.delta === '1';
-    const added = sseManager.addClient(clientId, user, res, allowedExchanges, supportsDelta);
+    const skipSnapshot = req.query.skipSnapshot === '1';
+    const added = sseManager.addClient(clientId, user, res, allowedExchanges, supportsDelta, skipSnapshot);
     if (added) {
       const activeWalls = wallEngine.getActiveWalls();
       const filteredWalls = allowedExchanges
@@ -42,6 +47,9 @@ export const realtimeController = {
 
     const marketState = MarketStateService.getInstance();
     const wallEngine = WallEngine.getInstance();
+
+    // Ensure connector streams live depth & trades for the focused symbol.
+    ConnectorManager.getInstance().subscribeSymbols(exchange, [symbol], marketType);
 
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -76,7 +84,7 @@ export const realtimeController = {
         tickCount++;
         const includeCandles = force || tickCount % 8 === 0;
         const candles = includeCandles
-          ? marketState.getCandles(exchange, marketType, symbol, 100, timeframe)
+          ? await marketState.getCandlesAsync(exchange, marketType, symbol, 100, timeframe)
           : undefined;
 
         const changed =

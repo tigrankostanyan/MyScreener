@@ -29,12 +29,109 @@ export class BinanceConnector extends BaseExchangeConnector {
   private isConnecting = false;
   private pingInterval: NodeJS.Timeout | null = null;
   private pollingInterval: NodeJS.Timeout | null = null;
+  private klineRefreshInterval: NodeJS.Timeout | null = null;
+  private disposed = false;
 
   private candleEngine: CandleEngine;
 
   private futuresMarkPrices = new Map<string, { markPrice: number; fundingRate: number; nextFundingTime: number }>();
+  private futuresOpenInterestUsd = new Map<string, number>();
+  private oiInterval: NodeJS.Timeout | null = null;
+  private oiBackoffUntil = 0;
+
+  // ---- Shared Binance Futures REST limiter -------------------------------------------------
+  // Binance allows 2400 weight/min per IP; exceeding it yields 429 and, if ignored, a 418 IP ban.
+  // Everything hitting fapi.binance.com goes through fapiFetch(): a token bucket (~1200 weight/min,
+  // half the cap) plus a global pause that honours Retry-After on 429/418.
+  private fapiTokens = 120;
+  private fapiLastRefill = Date.now();
+  private fapiBlockedUntil = 0;
+
+  private async fapiFetch(url: string, timeoutMs = 8000, weight = 1): Promise<Response | null> {
+    const FAPI_RATE_PER_SEC = 20;
+    const FAPI_BURST = 120;
+    for (;;) {
+      if (this.disposed) return null;
+      const now = Date.now();
+      if (now < this.fapiBlockedUntil) return null;
+      this.fapiTokens = Math.min(FAPI_BURST, this.fapiTokens + ((now - this.fapiLastRefill) / 1000) * FAPI_RATE_PER_SEC);
+      this.fapiLastRefill = now;
+      if (this.fapiTokens >= weight) {
+        this.fapiTokens -= weight;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, Math.ceil(((weight - this.fapiTokens) / FAPI_RATE_PER_SEC) * 1000) + 5));
+    }
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+      if (res.status === 429 || res.status === 418) {
+        const retryAfter = parseInt(res.headers.get('retry-after') || '', 10);
+        const waitMs = Number.isFinite(retryAfter) ? retryAfter * 1000 : res.status === 418 ? 5 * 60_000 : 60_000;
+        this.fapiBlockedUntil = Date.now() + waitMs;
+        this.oiBackoffUntil = this.fapiBlockedUntil;
+        console.warn(`[BinanceConnector] Futures REST ${res.status}: pausing REST for ${Math.round(waitMs / 1000)}s (WebSocket data continues)`);
+        return null;
+      }
+      const used = parseInt(res.headers.get('x-mbx-used-weight-1m') || '', 10);
+      if (Number.isFinite(used) && used > 1800) {
+        // Close to the cap: back off until the minute window rolls over.
+        this.fapiBlockedUntil = Math.max(this.fapiBlockedUntil, Date.now() + 15_000);
+      }
+      return res;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Binance has no bulk open-interest endpoint, so poll per symbol (weight 1 each) in small
+   * concurrent batches, ordered by 24h volume. ~500 symbols per cycle stays far below the 2400/min cap.
+   */
+  private startOpenInterestPoller(): void {
+    if (this.oiInterval) clearInterval(this.oiInterval);
+    let running = false;
+    const cycle = async () => {
+      if (running || this.disposed || Date.now() < this.oiBackoffUntil) return;
+      running = true;
+      try {
+        const symbols = Array.from(this.latestFuturesItems.entries())
+          .filter(([s]) => s.endsWith('USDT') || s.endsWith('USDC'))
+          .sort((a, b) => parseFloat(b[1].quoteVolume || '0') - parseFloat(a[1].quoteVolume || '0'))
+          .map(([s]) => s)
+          .slice(0, 250);
+        const BATCH = 6;
+        for (let i = 0; i < symbols.length && !this.disposed; i += BATCH) {
+          if (Date.now() < this.oiBackoffUntil) break;
+          await Promise.all(
+            symbols.slice(i, i + BATCH).map(async (sym) => {
+              try {
+                const res = await this.fapiFetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${sym}`, 4000, 1);
+                if (!res) return;
+                if (!res.ok) return;
+                const j: any = await res.json();
+                const contracts = parseFloat(j.openInterest);
+                const mark = this.futuresMarkPrices.get(sym)?.markPrice ?? parseFloat(this.latestFuturesItems.get(sym)?.lastPrice || '0');
+                if (Number.isFinite(contracts) && mark > 0) this.futuresOpenInterestUsd.set(sym, contracts * mark);
+              } catch {
+                // transient network error: keep previous value
+              }
+            }),
+          );
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      } finally {
+        running = false;
+      }
+    };
+    void cycle();
+    this.oiInterval = setInterval(() => void cycle(), 120_000);
+    if (this.oiInterval.unref) this.oiInterval.unref();
+  }
   private futuresBookTickers = new Map<string, { bid: number; ask: number }>();
   private spotSymbols = new Set<string>();
+  private latestFuturesItems = new Map<string, any>();
+  private latestSpotItems = new Map<string, any>();
+  private backfillRunning = false;
 
   constructor() {
     super();
@@ -53,6 +150,7 @@ export class BinanceConnector extends BaseExchangeConnector {
 
   public async connect(): Promise<void> {
     if (this.isConnecting || this.status.connected) return;
+    this.disposed = false;
     this.isConnecting = true;
     this.updateStatus({ status: 'RECONNECTING' });
 
@@ -65,6 +163,7 @@ export class BinanceConnector extends BaseExchangeConnector {
       this.startHeartbeat();
 
       this.startRestPoller();
+      this.startOpenInterestPoller();
 
       this.isConnecting = false;
     } catch (err: any) {
@@ -76,8 +175,11 @@ export class BinanceConnector extends BaseExchangeConnector {
   }
 
   public async disconnect(): Promise<void> {
+    this.disposed = true;
     if (this.pingInterval) clearInterval(this.pingInterval);
     if (this.pollingInterval) clearInterval(this.pollingInterval);
+    if (this.klineRefreshInterval) clearInterval(this.klineRefreshInterval);
+    if (this.oiInterval) clearInterval(this.oiInterval);
 
     if (this.spotWs) {
       this.spotWs.removeAllListeners();
@@ -129,7 +231,8 @@ export class BinanceConnector extends BaseExchangeConnector {
 
   private async fetchInitialRestData(): Promise<void> {
     try {
-      const fetchWithTimeout = async (url: string, ms = 3500) => {
+      const fetchWithTimeout = async (url: string, ms = 3500, weight = 1) => {
+        if (url.includes('fapi.binance.com')) return this.fapiFetch(url, ms, weight);
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), ms);
         try {
@@ -143,6 +246,7 @@ export class BinanceConnector extends BaseExchangeConnector {
       };
 
       let activeCount = 0;
+      const spotBackfillCandidates: Array<{ symbol: string; vol: number }> = [];
       const spotRes = await fetchWithTimeout('https://api.binance.com/api/v3/ticker/24hr', 10000);
       if (spotRes && spotRes.ok) {
         const data: any[] = await spotRes.json();
@@ -151,7 +255,12 @@ export class BinanceConnector extends BaseExchangeConnector {
           const quoteVol = parseFloat(item.quoteVolume || '0');
           const baseVol = parseFloat(item.volume || '0');
           if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.spotSubscribedSymbols.has(item.symbol))) {
-            this.spotSymbols.add(String(item.symbol).toUpperCase());
+            const sym = String(item.symbol).toUpperCase();
+            this.spotSymbols.add(sym);
+            this.latestSpotItems.set(sym, item);
+            if (sym.endsWith('USDT') && quoteVol > 0) {
+              spotBackfillCandidates.push({ symbol: sym, vol: quoteVol });
+            }
             const ticker = this.normalizeBinance24hr(item, 'SPOT');
             this.emitTicker(ticker);
             activeCount++;
@@ -159,7 +268,7 @@ export class BinanceConnector extends BaseExchangeConnector {
         }
       }
 
-      const fapiPremiumRes = await fetchWithTimeout('https://fapi.binance.com/fapi/v1/premiumIndex', 10000);
+      const fapiPremiumRes = await fetchWithTimeout('https://fapi.binance.com/fapi/v1/premiumIndex', 10000, 10);
       if (fapiPremiumRes && fapiPremiumRes.ok) {
         const premiumData: any[] = await fapiPremiumRes.json();
         for (const p of premiumData) {
@@ -171,7 +280,7 @@ export class BinanceConnector extends BaseExchangeConnector {
         }
       }
 
-      const fapiBookRes = await fetchWithTimeout('https://fapi.binance.com/fapi/v1/ticker/bookTicker', 10000);
+      const fapiBookRes = await fetchWithTimeout('https://fapi.binance.com/fapi/v1/ticker/bookTicker', 10000, 5);
       if (fapiBookRes && fapiBookRes.ok) {
         const bookData: any[] = await fapiBookRes.json();
         for (const b of bookData) {
@@ -183,7 +292,8 @@ export class BinanceConnector extends BaseExchangeConnector {
         }
       }
 
-      const futuresRes = await fetchWithTimeout('https://fapi.binance.com/fapi/v1/ticker/24hr', 10000);
+      const futuresBackfillCandidates: Array<{ symbol: string; vol: number }> = [];
+      const futuresRes = await fetchWithTimeout('https://fapi.binance.com/fapi/v1/ticker/24hr', 10000, 40);
       if (futuresRes && futuresRes.ok) {
         const fData: any[] = await futuresRes.json();
         for (const item of fData) {
@@ -191,6 +301,9 @@ export class BinanceConnector extends BaseExchangeConnector {
           const quoteVol = parseFloat(item.quoteVolume || '0');
           const baseVol = parseFloat(item.volume || '0');
           if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(item.symbol))) {
+            const sym = String(item.symbol).toUpperCase();
+            this.latestFuturesItems.set(sym, item);
+            futuresBackfillCandidates.push({ symbol: sym, vol: quoteVol });
             const ticker = this.normalizeBinance24hr(item, 'FUTURES');
             this.emitTicker(ticker);
             activeCount++;
@@ -204,6 +317,16 @@ export class BinanceConnector extends BaseExchangeConnector {
       if (activeCount > 0) {
         this.updateStatus({ subscribedSymbolsCount: activeCount });
       }
+
+      const sortedFutures = futuresBackfillCandidates
+        .sort((a, b) => b.vol - a.vol)
+        .map((c) => c.symbol);
+      const sortedSpot = spotBackfillCandidates
+        .sort((a, b) => b.vol - a.vol)
+        .slice(0, 250)
+        .map((c) => c.symbol);
+
+      void this.runInitialKlineBackfill(sortedFutures, sortedSpot);
     } catch (err: any) {
       console.warn('[BinanceConnector] Initial REST fetch notice:', err.message);
     }
@@ -394,11 +517,12 @@ export class BinanceConnector extends BaseExchangeConnector {
 
     const markData = this.futuresMarkPrices.get(symbol);
     const markPrice = marketType === 'FUTURES' ? (markData ? markData.markPrice : lastPrice) : undefined;
-    const fundingRate = marketType === 'FUTURES' ? (markData ? markData.fundingRate : 0.0001) : undefined;
+    const fundingRate = marketType === 'FUTURES' ? (markData ? markData.fundingRate : undefined) : undefined;
     const nextFundingTime = marketType === 'FUTURES' ? (markData ? markData.nextFundingTime : Date.now() + 4 * 3600 * 1000) : undefined;
 
     const timestamp = Date.now();
-    this.candleEngine.recordPriceUpdate('BINANCE', marketType, symbol, lastPrice, volumeBase, timestamp, volumeQuote);
+    const openInterest = marketType === 'FUTURES' ? this.futuresOpenInterestUsd.get(symbol) : undefined;
+    this.candleEngine.recordPriceUpdate('BINANCE', marketType, symbol, lastPrice, volumeBase, timestamp, volumeQuote, openInterest);
 
     const indicators = this.candleEngine.computeIndicators('BINANCE', marketType, symbol, lastPrice);
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('BINANCE', marketType, symbol, lastPrice, priceChangePercent);
@@ -421,6 +545,7 @@ export class BinanceConnector extends BaseExchangeConnector {
       spreadPercent,
       fundingRate,
       nextFundingTime,
+      openInterest,
       volatility24h: low24h > 0 ? +(((high24h - low24h) / low24h) * 100).toFixed(2) : undefined,
       atr: indicators.atr,
       bbWidth: indicators.bbWidth,
@@ -452,11 +577,12 @@ export class BinanceConnector extends BaseExchangeConnector {
 
     const markData = this.futuresMarkPrices.get(symbol);
     const markPrice = marketType === 'FUTURES' ? (markData ? markData.markPrice : lastPrice) : undefined;
-    const fundingRate = marketType === 'FUTURES' ? (markData ? markData.fundingRate : 0.0001) : undefined;
+    const fundingRate = marketType === 'FUTURES' ? (markData ? markData.fundingRate : undefined) : undefined;
     const nextFundingTime = marketType === 'FUTURES' ? (markData ? markData.nextFundingTime : undefined) : undefined;
 
     const timestamp = raw.E || Date.now();
-    this.candleEngine.recordPriceUpdate('BINANCE', marketType, symbol, lastPrice, volumeBase, timestamp, volumeQuote);
+    const openInterest = marketType === 'FUTURES' ? this.futuresOpenInterestUsd.get(symbol) : undefined;
+    this.candleEngine.recordPriceUpdate('BINANCE', marketType, symbol, lastPrice, volumeBase, timestamp, volumeQuote, openInterest);
 
     const indicators = this.candleEngine.computeIndicators('BINANCE', marketType, symbol, lastPrice);
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('BINANCE', marketType, symbol, lastPrice, priceChangePercent);
@@ -479,6 +605,7 @@ export class BinanceConnector extends BaseExchangeConnector {
       spreadPercent,
       fundingRate,
       nextFundingTime,
+      openInterest,
       volatility24h: low24h > 0 ? +(((high24h - low24h) / low24h) * 100).toFixed(2) : undefined,
       atr: indicators.atr,
       bbWidth: indicators.bbWidth,
@@ -682,8 +809,8 @@ export class BinanceConnector extends BaseExchangeConnector {
     if (this.pollingInterval) clearInterval(this.pollingInterval);
     this.pollingInterval = setInterval(async () => {
       try {
-        const premiumRes = await fetch('https://fapi.binance.com/fapi/v1/premiumIndex', { signal: AbortSignal.timeout(8000) });
-        if (premiumRes.ok) {
+        const premiumRes = await this.fapiFetch('https://fapi.binance.com/fapi/v1/premiumIndex', 8000, 10);
+        if (premiumRes && premiumRes.ok) {
           const pData: any[] = await premiumRes.json();
           for (const p of pData) {
             this.futuresMarkPrices.set(p.symbol, {
@@ -693,14 +820,15 @@ export class BinanceConnector extends BaseExchangeConnector {
             });
           }
         }
-        const fTickerRes = await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr', { signal: AbortSignal.timeout(8000) });
-        if (fTickerRes.ok) {
+        const fTickerRes = await this.fapiFetch('https://fapi.binance.com/fapi/v1/ticker/24hr', 8000, 40);
+        if (fTickerRes && fTickerRes.ok) {
           const fData: any[] = await fTickerRes.json();
           for (const item of fData) {
             const lastPrice = parseFloat(item.lastPrice || '0');
             const quoteVol = parseFloat(item.quoteVolume || '0');
             const baseVol = parseFloat(item.volume || '0');
             if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(item.symbol))) {
+              this.latestFuturesItems.set(String(item.symbol).toUpperCase(), item);
               this.emitTicker(this.normalizeBinance24hr(item, 'FUTURES'));
             }
           }
@@ -709,5 +837,110 @@ export class BinanceConnector extends BaseExchangeConnector {
       } catch (e) {
       }
     }, 30000);
+
+    if (this.klineRefreshInterval) clearInterval(this.klineRefreshInterval);
+    this.klineRefreshInterval = setInterval(() => {
+      if (this.disposed || this.backfillRunning || Date.now() < this.fapiBlockedUntil) return;
+      const futuresSymbols = Array.from(this.latestFuturesItems.entries())
+        .sort((a, b) => parseFloat(b[1].quoteVolume || '0') - parseFloat(a[1].quoteVolume || '0'))
+        .slice(0, 200)
+        .map(([s]) => s);
+      if (futuresSymbols.length > 0) {
+        void this.backfillKlinesBatch('FUTURES', futuresSymbols, 5, 6, 250);
+      }
+    }, 5 * 60 * 1000);
+  }
+
+  private async runInitialKlineBackfill(futuresSymbols: string[], spotSymbols: string[]): Promise<void> {
+    if (this.backfillRunning || this.disposed) return;
+    this.backfillRunning = true;
+    try {
+      if (futuresSymbols.length > 0) {
+        const count = await this.backfillKlinesBatch('FUTURES', futuresSymbols, 99, 6, 250);
+        if (count > 0) {
+          console.log(`[BinanceConnector] Backfilled 1m klines for ${count}/${futuresSymbols.length} Futures symbols`);
+        }
+      }
+      if (!this.disposed && spotSymbols.length > 0) {
+        const count = await this.backfillKlinesBatch('SPOT', spotSymbols, 99, 10, 150);
+        if (count > 0) {
+          console.log(`[BinanceConnector] Backfilled 1m klines for ${count}/${spotSymbols.length} Spot symbols`);
+        }
+      }
+    } finally {
+      this.backfillRunning = false;
+    }
+  }
+
+  private async backfillKlinesBatch(
+    marketType: MarketType,
+    symbols: string[],
+    limit: number,
+    concurrency: number,
+    batchDelayMs: number,
+  ): Promise<number> {
+    const baseUrl =
+      marketType === 'FUTURES'
+        ? 'https://fapi.binance.com/fapi/v1/klines'
+        : 'https://api.binance.com/api/v3/klines';
+    let successCount = 0;
+
+    for (let i = 0; i < symbols.length; i += concurrency) {
+      if (this.disposed) break;
+      if (marketType === 'FUTURES' && Date.now() < this.fapiBlockedUntil) break;
+      const batch = symbols.slice(i, i + concurrency);
+      let rateLimited = false;
+
+      await Promise.all(
+        batch.map(async (symbol) => {
+          try {
+            const url = `${baseUrl}?symbol=${encodeURIComponent(symbol)}&interval=1m&limit=${limit}`;
+            const res =
+              marketType === 'FUTURES'
+                ? await this.fapiFetch(url, 5000, 1)
+                : await fetch(url, { signal: AbortSignal.timeout(5000) });
+            if (!res) return;
+            if (res.status === 429 || res.status === 418) {
+              rateLimited = true;
+              return;
+            }
+            if (!res.ok) return;
+            const raw: any[] = await res.json();
+            if (!Array.isArray(raw) || raw.length === 0) return;
+
+            const bars = raw.map((k) => ({
+              time: Number(k[0]),
+              open: parseFloat(k[1]),
+              high: parseFloat(k[2]),
+              low: parseFloat(k[3]),
+              close: parseFloat(k[4]),
+              quoteVolume: parseFloat(k[7] || '0'),
+              isExact: true,
+            }));
+
+            this.candleEngine.seedMinuteBars('BINANCE', marketType, symbol, bars);
+            successCount++;
+
+            const latestRaw =
+              marketType === 'FUTURES'
+                ? this.latestFuturesItems.get(symbol)
+                : this.latestSpotItems.get(symbol);
+            if (latestRaw) {
+              this.emitTicker(this.normalizeBinance24hr(latestRaw, marketType));
+            }
+          } catch {
+          }
+        }),
+      );
+
+      if (rateLimited) {
+        console.warn(`[BinanceConnector] Rate limited during ${marketType} kline backfill, pausing...`);
+        await new Promise((r) => setTimeout(r, 5000));
+      } else if (i + concurrency < symbols.length) {
+        await new Promise((r) => setTimeout(r, batchDelayMs));
+      }
+    }
+
+    return successCount;
   }
 }

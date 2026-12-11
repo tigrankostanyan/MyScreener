@@ -59,6 +59,7 @@ export function useLightweightChart({
   const lastFittedCountRef = useRef(0);
   const lastPrecisionRef = useRef<number | null>(null);
   const lastPriceRef = useRef(lastPrice);
+  const liveBarRef = useRef<CandlestickData<UTCTimestamp> | null>(null);
   const hasOverlaysRef = useRef(hasOverlays);
   const chartWidthRef = useRef(400);
 
@@ -209,6 +210,7 @@ export function useLightweightChart({
 
     cs.setData(candleData);
     vs.setData(volumeData);
+    liveBarRef.current = candleData.length > 0 ? { ...candleData[candleData.length - 1] } : null;
 
     if (candleData.length === 0) {
       lastFittedCountRef.current = 0;
@@ -236,6 +238,54 @@ export function useLightweightChart({
       lastFittedCountRef.current = candleData.length;
     }
   }, [candleData, volumeData]);
+
+  // Live-update the latest forming candle on every ticker price tick, accumulating intra-bar
+  // high/low wicks and rolling over to a new bar automatically when the timeframe bucket advances.
+  useEffect(() => {
+    const cs = candleSeriesRef.current;
+    if (!cs || lastPrice === undefined || !Number.isFinite(lastPrice) || lastPrice <= 0) return;
+    if (candleData.length === 0) return;
+
+    const tfSecMap: Record<string, number> = {
+      '30s': 30,
+      '1m': 60,
+      '5m': 300,
+      '15m': 900,
+      '30m': 1800,
+      '1h': 3600,
+      '4h': 14400,
+      '1d': 86400,
+    };
+    const tfSec = tfSecMap[chartTimeframe] ?? 300;
+    const nowBucket = (Math.floor(Date.now() / 1000 / tfSec) * tfSec) as UTCTimestamp;
+    const cur = liveBarRef.current ?? candleData[candleData.length - 1];
+
+    let nextBar: CandlestickData<UTCTimestamp>;
+    if (nowBucket > cur.time) {
+      const open = cur.close;
+      nextBar = {
+        time: nowBucket,
+        open,
+        high: Math.max(open, lastPrice),
+        low: Math.min(open, lastPrice),
+        close: lastPrice,
+      };
+    } else {
+      nextBar = {
+        time: cur.time,
+        open: cur.open,
+        high: Math.max(cur.high, lastPrice),
+        low: Math.min(cur.low, lastPrice),
+        close: lastPrice,
+      };
+    }
+    liveBarRef.current = nextBar;
+    try {
+      cs.update(nextBar);
+    } catch {
+      // Ignore out-of-order updates while timeframe/symbol is switching.
+    }
+  }, [lastPrice, candleData, chartTimeframe]);
 
   useEffect(() => {
     const cs = candleSeriesRef.current;

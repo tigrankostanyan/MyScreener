@@ -55,6 +55,10 @@ export const SymbolFocusView: React.FC<SymbolFocusViewProps> = ({
 
   useEffect(() => {
     let isMounted = true;
+    setOrderBook(null);
+    setTrades([]);
+    setCandles([]);
+    setSymbolWalls([]);
 
     fetchSymbolDetail(symbol, exchange, marketType, chartTimeframe)
       .then((data) => {

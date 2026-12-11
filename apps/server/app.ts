@@ -35,7 +35,7 @@ export function createApp(): Express {
 
   app.use(
     compression({
-      level: 4,
+      level: 1,
       threshold: 1024,
       filter: (req, res) => {
         if (req.headers['x-no-compression'] || req.path === '/api/realtime/stream') {

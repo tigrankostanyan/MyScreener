@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Filter, Search, X, LayoutGrid, Table2 } from 'lucide-react';
+import { Filter, LayoutGrid, Table2, Rows3 } from 'lucide-react';
 import type { ScreenerFilters, SavedFilterPreset } from '@/types/index';
 import { DEFAULT_SCREENER_FILTERS } from '@/lib/constants';
 import { useI18n } from '@/i18n';
@@ -35,7 +35,10 @@ export const ScreenerHeader: React.FC<ScreenerHeaderProps> = React.memo(({
     filters.onlyWithWalls,
     filters.onlyWatchlist,
     Boolean(filters.exchanges && filters.exchanges.length > 0),
-    Boolean(filters.excludedExchanges && filters.excludedExchanges.length > 0),
+    Boolean(
+      (filters.excludedExchanges && filters.excludedExchanges.length > 0) ||
+      (filters.excludedVenues && filters.excludedVenues.length > 0),
+    ),
     Boolean(filters.requiredVenues && filters.requiredVenues.length > 0),
     Boolean(filters.quoteAssets && filters.quoteAssets.length > 0),
     Boolean(filters.excludedSymbols && filters.excludedSymbols.length > 0),
@@ -60,29 +63,6 @@ export const ScreenerHeader: React.FC<ScreenerHeaderProps> = React.memo(({
           setOpenMenu={setOpenMenu}
           matchedCount={matchedCount}
         />
-
-        <div className="hidden sm:block w-px h-5 bg-white/[0.08] mx-0.5 shrink-0" aria-hidden="true" />
-
-        <div className="relative flex items-center h-9 bg-[#0B0F17] border border-white/[0.08] rounded-lg px-3 focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/15 w-48 sm:w-56 transition-colors">
-          <Search size={14} className="text-slate-500 shrink-0 mr-2" />
-          <input
-            type="text"
-            value={filters.searchQuery}
-            onChange={(e) => setFilters((prev) => ({ ...prev, searchQuery: e.target.value }))}
-            placeholder={t('screener.filterPlaceholder')}
-            className="w-full bg-transparent text-slate-100 placeholder-slate-500 focus:outline-none text-[13px] font-mono"
-          />
-          {filters.searchQuery && (
-            <button
-              type="button"
-              onClick={() => setFilters((prev) => ({ ...prev, searchQuery: '' }))}
-              className="text-slate-500 hover:text-slate-100 cursor-pointer ml-1"
-              title={t('screener.clearFilter')}
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
       </div>
 
       <div className="flex items-center gap-2.5">
@@ -90,7 +70,7 @@ export const ScreenerHeader: React.FC<ScreenerHeaderProps> = React.memo(({
           <button
             type="button"
             onClick={() => setViewMode('table')}
-            className={`flex items-center gap-1.5 h-full px-3 rounded-md text-[13px] font-medium transition-colors cursor-pointer ${
+            className={`flex items-center gap-1.5 h-full px-3 rounded-md text-[13px] font-medium transition-colors cursor-pointer outline-none focus:outline-none focus-visible:ring-1 focus-visible:ring-accent/50 ${
               viewMode === 'table' ? 'bg-white/[0.08] text-slate-100 font-semibold' : 'text-slate-400 hover:text-slate-100'
             }`}
             title={t('screener.view.tableTitle')}
@@ -101,7 +81,7 @@ export const ScreenerHeader: React.FC<ScreenerHeaderProps> = React.memo(({
           <button
             type="button"
             onClick={() => setViewMode('charts')}
-            className={`flex items-center gap-1.5 h-full px-3 rounded-md text-[13px] font-medium transition-colors cursor-pointer ${
+            className={`flex items-center gap-1.5 h-full px-3 rounded-md text-[13px] font-medium transition-colors cursor-pointer outline-none focus:outline-none focus-visible:ring-1 focus-visible:ring-accent/50 ${
               viewMode === 'charts' ? 'bg-white/[0.08] text-accent font-semibold' : 'text-slate-400 hover:text-slate-100'
             }`}
             title={t('screener.view.chartsTitle')}
@@ -111,12 +91,47 @@ export const ScreenerHeader: React.FC<ScreenerHeaderProps> = React.memo(({
           </button>
         </div>
 
+        {viewMode === 'table' && (
+          <button
+            type="button"
+            onClick={() => setFilters((prev) => ({ ...prev, compactMode: !prev.compactMode }))}
+            className={`flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-[12px] font-medium border transition-colors cursor-pointer ${
+              filters.compactMode
+                ? 'bg-accent/15 text-accent border-accent/40 font-semibold'
+                : 'bg-white/[0.04] hover:bg-white/[0.08] text-slate-300 border-white/[0.08]'
+            }`}
+            title="Compact Scalper Mode (20+ rows on screen)"
+          >
+            <Rows3 size={14} />
+            <span className="hidden xl:inline">Compact</span>
+          </button>
+        )}
+
         {presets.length > 0 && (
           <div className="hidden 2xl:flex items-center gap-1.5 pl-1 border-l border-white/[0.08]">
             {presets.slice(0, 3).map((p) => (
               <button
                 key={p.id}
-                onClick={() => setFilters({ ...DEFAULT_SCREENER_FILTERS, ...(p.filters || {}) })}
+                onClick={() => {
+                  let rawFilters: Partial<ScreenerFilters> = {};
+                  if (typeof p.filters === 'string') {
+                    try {
+                      rawFilters = JSON.parse(p.filters) || {};
+                    } catch {
+                      rawFilters = {};
+                    }
+                  } else if (p.filters && typeof p.filters === 'object') {
+                    rawFilters = p.filters;
+                  }
+                  setFilters({
+                    ...DEFAULT_SCREENER_FILTERS,
+                    ...rawFilters,
+                    visibleColumns: {
+                      ...DEFAULT_SCREENER_FILTERS.visibleColumns,
+                      ...(rawFilters.visibleColumns || {}),
+                    },
+                  });
+                }}
                 className="h-9 px-3 rounded-lg text-[13px] font-medium bg-white/[0.04] hover:bg-white/[0.08] text-slate-300 hover:text-slate-100 border border-white/[0.08] transition-colors cursor-pointer"
               >
                 {p.name}

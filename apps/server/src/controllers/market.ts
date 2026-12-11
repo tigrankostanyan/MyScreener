@@ -7,6 +7,23 @@ import type {
 } from '../services/market-data/ExchangeFlowService.js';
 import type { ExchangeId, MarketType, ScreenerFilters } from '../types/index.js';
 
+function parseVenueList(raw: unknown): Array<{ exchange: ExchangeId; marketType: MarketType }> {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [exchange, marketType] = entry.split(':');
+      if (!exchange || (marketType !== 'SPOT' && marketType !== 'FUTURES')) return null;
+      return {
+        exchange: exchange.toUpperCase() as ExchangeId,
+        marketType: marketType as MarketType,
+      };
+    })
+    .filter((v): v is { exchange: ExchangeId; marketType: MarketType } => v !== null);
+}
+
 function buildFilters(req: Request): ScreenerFilters {
   return {
     searchQuery: (req.query.searchQuery as string) || '',
@@ -16,21 +33,9 @@ function buildFilters(req: Request): ScreenerFilters {
     excludedExchanges: req.query.excludedExchanges
       ? ((req.query.excludedExchanges as string).split(',') as any)
       : [],
-    requiredVenues: req.query.requiredVenues
-      ? (req.query.requiredVenues as string)
-          .split(',')
-          .map((entry) => entry.trim())
-          .filter(Boolean)
-          .map((entry) => {
-            const [exchange, marketType] = entry.split(':');
-            if (!exchange || (marketType !== 'SPOT' && marketType !== 'FUTURES')) return null;
-            return {
-              exchange: exchange.toUpperCase() as ExchangeId,
-              marketType: marketType as MarketType,
-            };
-          })
-          .filter((v): v is { exchange: ExchangeId; marketType: MarketType } => v !== null)
-      : [],
+    excludedVenues: parseVenueList(req.query.excludedVenues),
+    excludeBaseAcrossVenues: req.query.excludeBaseAcrossVenues === '1',
+    requiredVenues: parseVenueList(req.query.requiredVenues),
     venueMatchMode: req.query.venueMatchMode === 'ANY' ? 'ANY' : 'ALL',
     quoteAssets: req.query.quoteAssets
       ? (req.query.quoteAssets as string)
@@ -148,6 +153,117 @@ export const marketController = {
       forceRefresh: req.query.refresh === '1' || req.query.refresh === 'true',
     });
     res.json(result);
+  }),
+
+  arbRatio: catchAsync(async (req, res) => {
+    const buySymbol = String(req.query.buySymbol || '').trim();
+    const sellSymbol = String(req.query.sellSymbol || '').trim();
+    const buyExchange = String(req.query.buyExchange || 'BINANCE').toUpperCase().trim() as ExchangeId;
+    const sellExchange = String(req.query.sellExchange || 'BYBIT').toUpperCase().trim() as ExchangeId;
+    const buyMarketType = (String(req.query.buyMarketType || 'SPOT').toUpperCase() === 'FUTURES'
+      ? 'FUTURES'
+      : 'SPOT') as MarketType;
+    const sellMarketType = (String(req.query.sellMarketType || 'FUTURES').toUpperCase() === 'FUTURES'
+      ? 'FUTURES'
+      : 'SPOT') as MarketType;
+    const days = Number(req.query.days) || 15;
+
+    if (!buySymbol || !sellSymbol) {
+      res.status(400).json({ error: 'BAD_REQUEST', message: 'buySymbol and sellSymbol are required' });
+      return;
+    }
+
+    const result = await marketService.getArbRatio({
+      buySymbol,
+      buyExchange,
+      buyMarketType,
+      sellSymbol,
+      sellExchange,
+      sellMarketType,
+      days,
+    });
+    res.json(result);
+  }),
+
+  arbRatiosBatch: catchAsync(async (req, res) => {
+    const body = (req.body || {}) as {
+      pairs?: Array<{
+        id?: string;
+        buySymbol?: string;
+        buyExchange?: string;
+        buyMarketType?: string;
+        sellSymbol?: string;
+        sellExchange?: string;
+        sellMarketType?: string;
+      }>;
+      days?: number;
+    };
+
+    if (!Array.isArray(body.pairs) || body.pairs.length === 0) {
+      res.status(400).json({ error: 'BAD_REQUEST', message: 'pairs array is required' });
+      return;
+    }
+
+    const normalized = body.pairs
+      .slice(0, 30)
+      .filter((p) => p && typeof p.buySymbol === 'string' && typeof p.sellSymbol === 'string')
+      .map((p) => ({
+        id: typeof p.id === 'string' ? p.id : undefined,
+        buySymbol: String(p.buySymbol).trim(),
+        buyExchange: String(p.buyExchange || 'BINANCE').toUpperCase().trim() as ExchangeId,
+        buyMarketType: (String(p.buyMarketType || 'SPOT').toUpperCase() === 'FUTURES'
+          ? 'FUTURES'
+          : 'SPOT') as MarketType,
+        sellSymbol: String(p.sellSymbol).trim(),
+        sellExchange: String(p.sellExchange || 'BYBIT').toUpperCase().trim() as ExchangeId,
+        sellMarketType: (String(p.sellMarketType || 'FUTURES').toUpperCase() === 'FUTURES'
+          ? 'FUTURES'
+          : 'SPOT') as MarketType,
+      }));
+
+    const days = Number(body.days) || 15;
+    const results = await marketService.getArbRatiosBatch(normalized, days);
+    res.json({ results });
+  }),
+
+  /** Per-venue data coverage: how many tickers carry each screener-relevant field. */
+  diagnostics: catchAsync(async (_req, res) => {
+    const { MarketStateService } = await import('../services/market-data/MarketStateService.js');
+    const all = await MarketStateService.getInstance().getAllTickers();
+    const fields = [
+      'lastPrice', 'volumeUsd', 'spreadPercent', 'fundingRate', 'openInterest',
+      'ma20Distance', 'ma50Distance', 'ma200Distance', 'athDistance', 'atlDistance', 'volatility24h',
+    ] as const;
+    const tfFields = ['changesByTimeframe', 'volumesByTimeframe', 'oiChangesByTimeframe'] as const;
+    const venues: Record<string, any> = {};
+    for (const t of all) {
+      const k = `${t.exchange}:${t.marketType}`;
+      const v = (venues[k] ??= { count: 0, fields: {}, tf: {} });
+      v.count++;
+      for (const f of fields) {
+        const val = (t as any)[f];
+        if (val !== undefined && val !== null && !(typeof val === 'number' && !Number.isFinite(val))) {
+          v.fields[f] = (v.fields[f] ?? 0) + 1;
+        }
+      }
+      for (const f of tfFields) {
+        const obj = (t as any)[f];
+        if (!obj) continue;
+        for (const [tf, val] of Object.entries(obj)) {
+          if (val !== undefined) {
+            const kk = `${f}.${tf}`;
+            v.tf[kk] = (v.tf[kk] ?? 0) + 1;
+          }
+        }
+      }
+    }
+    for (const v of Object.values(venues)) {
+      v.coveragePct = {} as Record<string, number>;
+      for (const [f, n] of Object.entries({ ...v.fields, ...v.tf })) {
+        v.coveragePct[f] = Math.round(((n as number) / v.count) * 100);
+      }
+    }
+    res.json({ total: all.length, venues });
   }),
 };
 

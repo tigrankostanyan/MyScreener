@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import type { ExchangeId, MarketType } from '@/types/index';
+import type { ArbRatioVerification } from '@/lib/api-market';
 import { EXCHANGE_LABELS } from '@/lib/constants';
 import { formatPrice, formatVolume } from '@/lib/format';
 import { MiniSparkline } from '@/components/Screener/MiniSparkline';
@@ -13,6 +14,7 @@ import type { ArbOpportunity, ArbSortField } from './arbitrageUtils';
 
 interface ArbitrageTableProps {
   opportunities: ArbOpportunity[];
+  ratioMap?: Record<string, ArbRatioVerification>;
   sortBy: ArbSortField;
   sortOrder: 'asc' | 'desc';
   onSort: (field: ArbSortField) => void;
@@ -22,6 +24,7 @@ interface ArbitrageTableProps {
 
 export const ArbitrageTable: React.FC<ArbitrageTableProps> = React.memo(({
   opportunities,
+  ratioMap = {},
   sortBy,
   sortOrder,
   onSort,
@@ -101,6 +104,41 @@ export const ArbitrageTable: React.FC<ArbitrageTableProps> = React.memo(({
                 {onBlacklistSymbol && (
                   <BlacklistButton symbol={opp.base} onBlacklist={onBlacklistSymbol} padded />
                 )}
+                <a
+                  href={opp.tradingViewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="px-1.5 py-0.5 rounded bg-accent/15 hover:bg-accent/25 border border-accent/35 text-accent font-bold text-[10px] transition cursor-pointer"
+                  title={`TradingView Ratio (${opp.sell.exchange}/${opp.buy.exchange}): ${opp.liveRatio.toFixed(4)}`}
+                >
+                  TV
+                </a>
+                {ratioMap[opp.id] && ratioMap[opp.id].medianRatio !== null && (
+                  <span
+                    className={`px-1 py-0.5 rounded text-[10px] font-semibold ${
+                      ratioMap[opp.id].isPeggedToOne
+                        ? 'bg-bid/15 text-bid'
+                        : 'bg-amber-500/15 text-amber-400'
+                    }`}
+                    title={`15d median Sell/Buy ratio: ${ratioMap[opp.id].medianRatio!.toFixed(4)} · Live: ${opp.liveRatio.toFixed(4)}`}
+                  >
+                    {ratioMap[opp.id].isPeggedToOne ? '0%→' : '≠0% '}
+                    {ratioMap[opp.id].medianRatio!.toFixed(2)}→{opp.liveRatio.toFixed(2)}
+                  </span>
+                )}
+                {ratioMap[opp.id]?.isPeggedToOne &&
+                  ratioMap[opp.id].minAbsSpreadPct !== null &&
+                  ratioMap[opp.id].minAbsSpreadPct !== undefined &&
+                  ratioMap[opp.id].minAbsSpreadPct! <= 1.0 &&
+                  opp.spreadPct >= 1.5 && (
+                    <span
+                      className="px-1 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-purple-200 font-bold text-[10px]"
+                      title={i18n('arb.spikeFromZeroTitle')}
+                    >
+                      ⚡ {i18n('arb.spikeFromZero')}
+                    </span>
+                  )}
               </div>
             </td>
             <td className="py-1.5 px-2">

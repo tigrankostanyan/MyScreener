@@ -1,17 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createFileRoute, Link, redirect, useRouter } from '@tanstack/react-router';
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router';
 import { fetchAuthConfig, fetchSession, googleLogin } from '@/lib/api';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { LanguageSwitcher, useI18n } from '@/i18n';
 
 export const Route = createFileRoute('/login')({
-  beforeLoad: async () => {
-    if (typeof window === 'undefined') return;
-    const session = await fetchSession().catch(() => null);
-    if (session?.authenticated) {
-      throw redirect({ to: '/screener', replace: true });
-    }
-  },
   component: LoginPage,
 });
 
@@ -78,7 +71,6 @@ function LoginPage() {
   const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [checkingSession, setCheckingSession] = useState(true);
   const [, setGsiReady] = useState(false);
 
   useEffect(() => {
@@ -88,20 +80,15 @@ function LoginPage() {
         if (cancelled) return;
         if (session?.authenticated) {
           router.navigate({ to: '/screener', replace: true });
-          return;
         }
-        setCheckingSession(false);
       })
-      .catch(() => {
-        if (!cancelled) setCheckingSession(false);
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [router]);
 
   useEffect(() => {
-    if (checkingSession) return;
     let cancelled = false;
 
     const handleCredential = async (response: { credential: string }) => {
@@ -159,15 +146,7 @@ function LoginPage() {
       window.google?.accounts.id.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router, checkingSession]);
-
-  if (checkingSession) {
-    return (
-      <main className="relative min-h-screen flex items-center justify-center bg-primary text-main">
-        <div className="h-7 w-7 rounded-full border-2 border-[#1A3654] border-t-[#24C4E8] animate-spin" />
-      </main>
-    );
-  }
+  }, [router]);
 
   return (
     <main className="relative min-h-screen flex items-center justify-center bg-primary bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(23,61,154,0.35),rgba(7,21,34,0))] px-4">

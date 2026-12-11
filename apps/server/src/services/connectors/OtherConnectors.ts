@@ -119,8 +119,8 @@ export class BybitConnector extends BaseExchangeConnector {
         const spotJson = await spotRes.json();
         if (spotJson.retCode === 0 && spotJson.result?.list) {
           for (const item of spotJson.result.list) {
-            const turnover = parseFloat(item.turnover24h || '0');
-            if (turnover >= 1000 || this.activeSymbols.includes(item.symbol)) {
+            const lastPrice = parseFloat(item.lastPrice || '0');
+            if (lastPrice > 0) {
               this.handleBybitTicker(item, 'SPOT');
               totalLoaded++;
             }
@@ -135,8 +135,8 @@ export class BybitConnector extends BaseExchangeConnector {
         const linearJson = await linearRes.json();
         if (linearJson.retCode === 0 && linearJson.result?.list) {
           for (const item of linearJson.result.list) {
-            const turnover = parseFloat(item.turnover24h || '0');
-            if (turnover >= 1000 || this.activeSymbols.includes(item.symbol)) {
+            const lastPrice = parseFloat(item.lastPrice || '0');
+            if (lastPrice > 0) {
               this.handleBybitTicker(item, 'FUTURES');
               totalLoaded++;
             }
@@ -372,9 +372,12 @@ export class BybitConnector extends BaseExchangeConnector {
 
   private startRestSync(): void {
     if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
     this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15000);
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 2000);
   }
 }
 
@@ -387,9 +390,56 @@ export class OKXConnector extends BaseExchangeConnector {
   private pingInterval: NodeJS.Timeout | null = null;
   private restPollInterval: NodeJS.Timeout | null = null;
   private candleEngine: CandleEngine;
+  private okxOiUsd = new Map<string, number>();
+  private okxFunding = new Map<string, { rate: number; next?: number }>();
+  private derivInterval: NodeJS.Timeout | null = null;
+
+  private async refreshDerivativesData(): Promise<void> {
+    try {
+      const oiRes = await fetch('https://www.okx.com/api/v5/public/open-interest?instType=SWAP', {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (oiRes.ok) {
+        const j: any = await oiRes.json();
+        if (j.code === '0' && Array.isArray(j.data)) {
+          for (const d of j.data) {
+            const usd = parseFloat(d.oiUsd);
+            if (d.instId && Number.isFinite(usd) && usd > 0) this.okxOiUsd.set(d.instId, usd);
+          }
+        }
+      }
+    } catch {
+      // keep previous values
+    }
+    try {
+      const frRes = await fetch('https://www.okx.com/api/v5/public/funding-rate?instId=ANY', {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (frRes.ok) {
+        const j: any = await frRes.json();
+        if (j.code === '0' && Array.isArray(j.data)) {
+          for (const d of j.data) {
+            const rate = parseFloat(d.fundingRate);
+            if (d.instId && Number.isFinite(rate)) {
+              const next = parseInt(d.nextFundingTime || d.fundingTime || '', 10);
+              this.okxFunding.set(d.instId, { rate, next: Number.isFinite(next) ? next : undefined });
+            }
+          }
+        }
+      }
+    } catch {
+      // keep previous values
+    }
+  }
+
+  private startDerivativesPoller(): void {
+    if (this.derivInterval) clearInterval(this.derivInterval);
+    void this.refreshDerivativesData();
+    this.derivInterval = setInterval(() => void this.refreshDerivativesData(), 30_000);
+    if (this.derivInterval.unref) this.derivInterval.unref();
+  }
 
   private activeSymbols = [
-    'BTC-USDT', 'ETH-USDT', 'SOL-USDT', 'XRP-USDT',
     'DOGE-USDT', 'BNB-USDT', 'SUI-USDT', 'AVAX-USDT',
     'LINK-USDT', 'ADA-USDT', 'AAVE-USDT', 'NEAR-USDT'
   ];
@@ -420,6 +470,7 @@ export class OKXConnector extends BaseExchangeConnector {
       this.startPing();
 
       this.startRestSync();
+      this.startDerivativesPoller();
     } catch (err: any) {
       console.warn('[OKXConnector] Connection issue:', err.message);
       this.updateStatus({ status: 'ERROR', error: err.message });
@@ -429,6 +480,7 @@ export class OKXConnector extends BaseExchangeConnector {
   public async disconnect(): Promise<void> {
     if (this.pingInterval) clearInterval(this.pingInterval);
     if (this.restPollInterval) clearInterval(this.restPollInterval);
+    if (this.derivInterval) clearInterval(this.derivInterval);
 
     if (this.ws) {
       this.ws.removeAllListeners();
@@ -586,8 +638,19 @@ export class OKXConnector extends BaseExchangeConnector {
     const high24h = parseFloat(raw.high24h || String(lastPrice));
     const low24h = parseFloat(raw.low24h || String(lastPrice));
 
+    const volumeUsd =
+      marketType === 'FUTURES'
+        ? volCcy24h > 0
+          ? volCcy24h * lastPrice
+          : volume24h * lastPrice
+        : volCcy24h > 0
+          ? volCcy24h
+          : volume24h * lastPrice;
+
     const timestamp = raw.ts ? parseInt(raw.ts, 10) : Date.now();
-    this.candleEngine.recordPriceUpdate('OKX', marketType, symbol, lastPrice, volume24h, timestamp);
+    const okxOi = marketType === 'FUTURES' ? this.okxOiUsd.get(symbol) : undefined;
+    const okxFr = marketType === 'FUTURES' ? this.okxFunding.get(symbol) : undefined;
+    this.candleEngine.recordPriceUpdate('OKX', marketType, symbol, lastPrice, volume24h, timestamp, volumeUsd, okxOi);
 
     const indicators = this.candleEngine.computeIndicators('OKX', marketType, symbol, lastPrice);
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('OKX', marketType, symbol, lastPrice, price24hPcnt);
@@ -604,9 +667,12 @@ export class OKXConnector extends BaseExchangeConnector {
       category: 'CRYPTO',
       lastPrice,
       spreadPercent,
+      openInterest: okxOi,
+      fundingRate: okxFr?.rate,
+      nextFundingTime: okxFr?.next,
       percentageChange: price24hPcnt,
       changesByTimeframe: timeframeChanges,
-      volumeUsd: volCcy24h > 0 ? volCcy24h : volume24h * lastPrice,
+      volumeUsd,
       volume24h,
       high24h,
       low24h,
@@ -673,9 +739,12 @@ export class OKXConnector extends BaseExchangeConnector {
 
   private startRestSync(): void {
     if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
     this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15000);
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 2000);
   }
 }
 
@@ -759,20 +828,81 @@ export class MEXCConnector extends BaseExchangeConnector {
   private async fetchRestSnapshot(): Promise<void> {
     try {
       let totalLoaded = 0;
-      const res = await fetch('https://api.mexc.com/api/v3/ticker/24hr', {
-        signal: AbortSignal.timeout(8000)
-      });
-      if (res.ok) {
-        const json = await res.json();
+      const [spotResult, futResult] = await Promise.allSettled([
+        fetch('https://api.mexc.com/api/v3/ticker/24hr', { signal: AbortSignal.timeout(18000) }),
+        fetch('https://contract.mexc.com/api/v1/contract/ticker', { signal: AbortSignal.timeout(18000) }),
+      ]);
+      if (spotResult.status === 'fulfilled' && spotResult.value.ok) {
+        const json = await spotResult.value.json();
         if (Array.isArray(json)) {
           for (const item of json) {
-            const quoteVol = parseFloat(item.quoteVolume || '0');
             const lastPrice = parseFloat(item.lastPrice || '0');
-            if (lastPrice > 0 && (quoteVol >= 1000 || this.activeSymbols.includes(item.symbol))) {
-              this.handleMexcTicker(item);
+            if (lastPrice > 0) {
+              this.handleMexcTicker(item, 'SPOT');
               totalLoaded++;
             }
           }
+        }
+      }
+      if (futResult.status === 'fulfilled' && futResult.value.ok) {
+        const json = await futResult.value.json();
+        const items = Array.isArray(json?.data) ? json.data : [];
+        for (const item of items) {
+          const symbol = String(item.symbol || '');
+          const lastPrice = parseFloat(item.lastPrice || '0');
+          const volumeUsd = parseFloat(item.amount24 || '0');
+          if (!symbol || !lastPrice || isNaN(lastPrice)) continue;
+          const changePercent = parseFloat(item.riseFallRate || '0') * 100;
+          const volume24h = parseFloat(item.volume24 || '0');
+          const high24h = parseFloat(item.high24Price || String(lastPrice));
+          const low24h = parseFloat(item.lower24Price || String(lastPrice));
+          const fundingRate = item.fundingRate !== undefined ? parseFloat(item.fundingRate) : undefined;
+          const markPrice = item.fairPrice ? parseFloat(item.fairPrice) : undefined;
+          const indexPrice = item.indexPrice ? parseFloat(item.indexPrice) : undefined;
+          const spreadPercent = computeSpreadPercent(parseFloat(item.bid1 || '0'), parseFloat(item.ask1 || '0'));
+          const holdVol = parseFloat(item.holdVol || '0');
+          // MEXC reports both volume24 and holdVol in contracts, and amount24 in quote USD;
+          // multiplying holdVol by (amount24 / volume24) converts open interest to exact USD.
+          const openInterest =
+            holdVol > 0 && volume24h > 0 && volumeUsd > 0
+              ? holdVol * (volumeUsd / volume24h)
+              : undefined;
+          const parsed = parseSymbolPair(symbol);
+          const timestamp = Date.now();
+          this.candleEngine.recordPriceUpdate('MEXC', 'FUTURES', symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
+          const indicators = this.candleEngine.computeIndicators('MEXC', 'FUTURES', symbol, lastPrice);
+          const timeframeChanges = this.candleEngine.computeTimeframeChanges('MEXC', 'FUTURES', symbol, lastPrice, changePercent);
+          this.emitTicker({
+            symbol,
+            baseAsset: parsed.baseAsset,
+            quoteAsset: parsed.quoteAsset,
+            exchange: 'MEXC',
+            marketType: 'FUTURES',
+            category: 'CRYPTO',
+            lastPrice,
+            markPrice: Number.isFinite(markPrice) ? markPrice : undefined,
+            indexPrice: Number.isFinite(indexPrice) ? indexPrice : undefined,
+            fundingRate: Number.isFinite(fundingRate) ? fundingRate : undefined,
+            openInterest: Number.isFinite(openInterest) ? openInterest : undefined,
+            spreadPercent,
+            percentageChange: +changePercent.toFixed(2),
+            changesByTimeframe: timeframeChanges,
+            volumeUsd,
+            volume24h,
+            high24h,
+            low24h,
+            volatility24h: low24h > 0 ? +(((high24h - low24h) / low24h) * 100).toFixed(2) : undefined,
+            rsi: indicators.rsi,
+            atr: indicators.atr,
+            bbWidth: indicators.bbWidth,
+            ma20Distance: indicators.ma20Distance,
+            ma50Distance: indicators.ma50Distance,
+            ma200Distance: indicators.ma200Distance,
+            macd: indicators.macd,
+            timestamp,
+            isLive: true,
+          });
+          totalLoaded++;
         }
       }
 
@@ -959,30 +1089,37 @@ export class MEXCConnector extends BaseExchangeConnector {
 
   private startRestSync(): void {
     if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
     this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15000);
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 2000);
   }
 }
 
 export class GateConnector extends BaseExchangeConnector {
   public readonly exchangeId: ExchangeId = 'GATE';
-  public readonly name = 'Gate.io';
+  public readonly name = 'Gate.io (Spot & Futures)';
   public readonly isProductionReady = true;
 
   private ws: WebSocket | null = null;
+  private futuresWs: WebSocket | null = null;
   private pingInterval: NodeJS.Timeout | null = null;
   private restPollInterval: NodeJS.Timeout | null = null;
   private candleEngine: CandleEngine;
 
+  private futuresHistorySeeded = false;
+  private lastWallScanAt = 0;
+  private futuresLastCache = new Map<string, { spreadPercent?: number; openInterest?: number }>();
   private activeSymbols = ['BTC_USDT', 'ETH_USDT', 'SOL_USDT', 'XRP_USDT'];
 
   constructor() {
     super();
     this.candleEngine = CandleEngine.getInstance();
     this.status = {
-      exchange: 'GATE', name: 'Gate.io', connected: false, status: 'DISCONNECTED',
-      pingMs: 0, lastMessageAt: 0, subscribedSymbolsCount: this.activeSymbols.length, isProductionReady: true
+      exchange: 'GATE', name: 'Gate.io (Spot & Futures)', connected: false, status: 'DISCONNECTED',
+      pingMs: 0, lastMessageAt: 0, subscribedSymbolsCount: this.activeSymbols.length * 2, isProductionReady: true
     };
   }
 
@@ -991,6 +1128,7 @@ export class GateConnector extends BaseExchangeConnector {
     try {
       await this.fetchRestSnapshot();
       this.initWs();
+      this.initFuturesWs();
       this.startPing();
       this.startRestSync();
     } catch (err: any) {
@@ -1007,42 +1145,96 @@ export class GateConnector extends BaseExchangeConnector {
       this.ws.close();
       this.ws = null;
     }
+    if (this.futuresWs) {
+      this.futuresWs.removeAllListeners();
+      this.futuresWs.close();
+      this.futuresWs = null;
+    }
     this.updateStatus({ connected: false, status: 'DISCONNECTED' });
   }
 
   public subscribeSymbols(symbols: string[], marketType: MarketType): void {
     for (const s of symbols) {
-      const gated = s.toUpperCase().replace(/USDT$/, '_USDT');
+      const upper = s.toUpperCase();
+      const gated = upper.includes('_') ? upper : upper.replace(/USDT$/, '_USDT');
       if (!this.activeSymbols.includes(gated)) this.activeSymbols.push(gated);
     }
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
   }
 
   public unsubscribeSymbols(symbols: string[], marketType: MarketType): void {
-    const keep = new Set(symbols.map(s => s.toUpperCase().replace(/USDT$/, '_USDT')));
+    const keep = new Set(symbols.map(s => {
+      const upper = s.toUpperCase();
+      return upper.includes('_') ? upper : upper.replace(/USDT$/, '_USDT');
+    }));
     this.activeSymbols = this.activeSymbols.filter(s => !keep.has(s));
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
   }
 
   private async fetchRestSnapshot(): Promise<void> {
     try {
       let totalLoaded = 0;
-      const res = await fetch('https://api.gateio.ws/api/v4/spot/tickers', { signal: AbortSignal.timeout(8000) });
-      if (res.ok) {
-        const json = await res.json();
+
+      const [spotResult, futuresResult] = await Promise.allSettled([
+        fetch('https://api.gateio.ws/api/v4/spot/tickers', { signal: AbortSignal.timeout(20000) }),
+        // Gate's futures ticker dump is ~500KB and can take >15s; an 8s timeout meant it never loaded.
+        fetch('https://api.gateio.ws/api/v4/futures/usdt/tickers', { signal: AbortSignal.timeout(40000) }),
+      ]);
+
+      if (spotResult.status === 'fulfilled' && spotResult.value.ok) {
+        const json = await spotResult.value.json();
         if (Array.isArray(json)) {
           for (const item of json) {
-            const quoteVol = parseFloat(item.quote_volume || '0');
-            if (quoteVol >= 1000 || this.activeSymbols.includes(item.currency_pair)) {
+            const lastPrice = parseFloat(item.last || '0');
+            if (lastPrice > 0) {
               this.handleGateTicker(item);
               totalLoaded++;
             }
           }
         }
       }
-      for (const sym of this.activeSymbols) {
-        await this.fetchOrderBookRest(sym);
+
+      let topFuturesForWalls: string[] = [];
+      if (futuresResult.status === 'fulfilled' && futuresResult.value.ok) {
+        const json = await futuresResult.value.json();
+        if (Array.isArray(json)) {
+          const contractsToSeed: Array<{ contract: string; absChg: number; vol: number }> = [];
+          for (const item of json) {
+            const lastPrice = parseFloat(item.last || '0');
+            if (lastPrice > 0) {
+              this.handleGateFuturesTicker(item);
+              totalLoaded++;
+              if (item.contract) {
+                contractsToSeed.push({
+                  contract: String(item.contract),
+                  absChg: Math.abs(parseFloat(item.change_percentage || '0')),
+                  vol: parseFloat(item.volume_24h_quote || item.volume_24h_settle || '0'),
+                });
+              }
+            }
+          }
+          topFuturesForWalls = contractsToSeed
+            .filter((c) => c.vol >= 500_000)
+            .sort((a, b) => b.vol - a.vol)
+            .slice(0, 16)
+            .map((c) => c.contract);
+          if (!this.futuresHistorySeeded && contractsToSeed.length > 0) {
+            this.futuresHistorySeeded = true;
+            void this.seedGateFuturesCandles(contractsToSeed);
+          }
+        }
       }
+
+      const now = Date.now();
+      if (now - this.lastWallScanAt >= 15_000) {
+        this.lastWallScanAt = now;
+        const futObSymbols = Array.from(new Set([...this.activeSymbols, ...topFuturesForWalls]));
+        await Promise.allSettled([
+          ...this.activeSymbols.map((sym) => this.fetchOrderBookRest(sym, 'SPOT')),
+          ...futObSymbols.map((sym) => this.fetchOrderBookRest(sym, 'FUTURES')),
+        ]);
+      }
+
       this.updateStatus({
         connected: true,
         status: 'CONNECTED',
@@ -1054,16 +1246,51 @@ export class GateConnector extends BaseExchangeConnector {
     }
   }
 
-  private async fetchOrderBookRest(symbol: string): Promise<void> {
-    try {
-      const res = await fetch(
-        `https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${symbol}&limit=5`,
-        { signal: AbortSignal.timeout(3000) }
+  private async seedGateFuturesCandles(contracts: Array<{ contract: string; absChg: number }>): Promise<void> {
+    // Prioritize active movers first so 5m/15m/1h/4h changes populate within seconds.
+    const ordered = [...contracts].sort((a, b) => b.absChg - a.absChg);
+    const batchSize = 10;
+    for (let i = 0; i < ordered.length; i += batchSize) {
+      if (this.status.status === 'DISCONNECTED') return;
+      const batch = ordered.slice(i, i + batchSize);
+      await Promise.allSettled(
+        batch.map(async ({ contract }) => {
+          try {
+            const res = await fetch(
+              `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${encodeURIComponent(contract)}&interval=5m&limit=60`,
+              { signal: AbortSignal.timeout(4000) },
+            );
+            if (!res.ok) return;
+            const raw: any[] = await res.json();
+            if (!Array.isArray(raw) || raw.length === 0) return;
+            const pts: Array<{ time: number; price: number }> = [];
+            for (const k of raw) {
+              const tSec = Number(k.t);
+              const close = parseFloat(k.c || '0');
+              if (Number.isFinite(tSec) && close > 0) {
+                pts.push({ time: tSec * 1000 + 5 * 60_000, price: close });
+              }
+            }
+            if (pts.length > 0) {
+              this.candleEngine.seedPriceHistory('GATE', 'FUTURES', contract, pts);
+            }
+          } catch {}
+        }),
       );
+      await new Promise((r) => setTimeout(r, 350));
+    }
+  }
+
+  private async fetchOrderBookRest(symbol: string, marketType: MarketType = 'SPOT'): Promise<void> {
+    try {
+      const url = marketType === 'FUTURES'
+        ? `https://api.gateio.ws/api/v4/futures/usdt/order_book?contract=${symbol}&limit=30`
+        : `https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${symbol}&limit=30`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
       if (res.ok) {
         const json = await res.json();
         if (json && Array.isArray(json.bids) && Array.isArray(json.asks)) {
-          this.handleGateOrderBook({ ...json, s: symbol }, symbol);
+          this.handleGateOrderBook({ ...json, s: symbol }, symbol, marketType, true);
         }
       }
     } catch (e) {}
@@ -1086,16 +1313,47 @@ export class GateConnector extends BaseExchangeConnector {
           if (msg.channel === 'spot.tickers') {
             this.handleGateTicker(msg.result);
           } else if (msg.channel === 'spot.order_book') {
-            this.handleGateOrderBook(msg.result, msg.result.s || msg.result.currency_pair);
+            this.handleGateOrderBook(msg.result, msg.result.s || msg.result.currency_pair, 'SPOT');
           }
         } catch (e) {}
       });
-      this.ws.on('error', (err) => console.warn('[GateConnector] WS Error:', err.message));
+      this.ws.on('error', (err) => console.warn('[GateConnector] Spot WS Error:', err.message));
       this.ws.on('close', () => {
         setTimeout(() => { if (this.status.status !== 'DISCONNECTED') this.initWs(); }, 5000);
       });
     } catch (e: any) {
-      console.warn('[GateConnector] Failed to initialize WS:', e.message);
+      console.warn('[GateConnector] Failed to initialize Spot WS:', e.message);
+    }
+  }
+
+  private initFuturesWs(): void {
+    try {
+      this.futuresWs = new WebSocket('wss://fx-ws.gateio.ws/v4/ws/usdt');
+      this.futuresWs.on('open', () => {
+        this.updateStatus({ connected: true, status: 'CONNECTED', lastMessageAt: Date.now() });
+        const time = Math.floor(Date.now() / 1000);
+        // '!all' streams real-time millisecond ticks for all 1000+ Gate.io USDT perpetuals.
+        this.futuresWs?.send(JSON.stringify({ time, channel: 'futures.tickers', event: 'subscribe', payload: ['!all'] }));
+      });
+      this.futuresWs.on('message', (data: WebSocket.Data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.channel === 'futures.pong') return;
+          if (msg.event !== 'update' || !msg.result) return;
+          if (msg.channel === 'futures.tickers') {
+            const items = Array.isArray(msg.result) ? msg.result : [msg.result];
+            for (const item of items) {
+              this.handleGateFuturesTicker(item);
+            }
+          }
+        } catch (e) {}
+      });
+      this.futuresWs.on('error', (err) => console.warn('[GateConnector] Futures WS Error:', err.message));
+      this.futuresWs.on('close', () => {
+        setTimeout(() => { if (this.status.status !== 'DISCONNECTED') this.initFuturesWs(); }, 5000);
+      });
+    } catch (e: any) {
+      console.warn('[GateConnector] Failed to initialize Futures WS:', e.message);
     }
   }
 
@@ -1107,11 +1365,13 @@ export class GateConnector extends BaseExchangeConnector {
     const changePercent = parseFloat(raw.change_percentage || '0');
     const baseVolume = parseFloat(raw.base_volume || '0');
     const quoteVolume = parseFloat(raw.quote_volume || '0');
+    const volumeUsd = quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice;
     const high24h = parseFloat(raw.high_24h || String(lastPrice));
     const low24h = parseFloat(raw.low_24h || String(lastPrice));
+    const spreadPercent = computeSpreadPercent(parseFloat(raw.highest_bid || '0'), parseFloat(raw.lowest_ask || '0'));
     const timestamp = Date.now();
 
-    this.candleEngine.recordPriceUpdate('GATE', 'SPOT', symbol, lastPrice, baseVolume, timestamp);
+    this.candleEngine.recordPriceUpdate('GATE', 'SPOT', symbol, lastPrice, baseVolume, timestamp, volumeUsd);
     const indicators = this.candleEngine.computeIndicators('GATE', 'SPOT', symbol, lastPrice);
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('GATE', 'SPOT', symbol, lastPrice, changePercent);
 
@@ -1125,10 +1385,11 @@ export class GateConnector extends BaseExchangeConnector {
       lastPrice,
       percentageChange: changePercent,
       changesByTimeframe: timeframeChanges,
-      volumeUsd: quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice,
+      volumeUsd,
       volume24h: baseVolume,
       high24h,
       low24h,
+      spreadPercent,
       volatility24h: low24h > 0 ? +(((high24h - low24h) / low24h) * 100).toFixed(2) : undefined,
       rsi: indicators.rsi,
       atr: indicators.atr,
@@ -1144,14 +1405,94 @@ export class GateConnector extends BaseExchangeConnector {
     this.emitTicker(ticker);
   }
 
-  private handleGateOrderBook(raw: any, symbol: string): void {
-    if (!symbol || !this.activeSymbols.includes(symbol)) return;
+  private handleGateFuturesTicker(raw: any): void {
+    const symbol = raw.contract;
+    if (!symbol) return;
+    const lastPrice = parseFloat(raw.last || '0');
+    if (!lastPrice || isNaN(lastPrice)) return;
+    const changePercent = parseFloat(raw.change_percentage || '0');
+    const baseVolume = parseFloat(raw.volume_24h_base || raw.volume_24h || '0');
+    const quoteVolume = parseFloat(raw.volume_24h_quote || raw.volume_24h_settle || raw.volume_24h_usd || '0');
+    const volumeUsd = quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice;
+    const high24h = parseFloat(raw.high_24h || String(lastPrice));
+    const low24h = parseFloat(raw.low_24h || String(lastPrice));
+    const markPrice = raw.mark_price ? parseFloat(raw.mark_price) : undefined;
+    const indexPrice = raw.index_price ? parseFloat(raw.index_price) : undefined;
+    const fundingRate = raw.funding_rate !== undefined && raw.funding_rate !== '' ? parseFloat(raw.funding_rate) : undefined;
+    const cachedMeta = this.futuresLastCache.get(symbol);
+    const totalSize = raw.total_size ? parseFloat(raw.total_size) : 0;
+    const quantoMult = raw.quanto_multiplier ? parseFloat(raw.quanto_multiplier) : 0;
+    const computedOi = totalSize > 0 && quantoMult > 0 ? totalSize * quantoMult * lastPrice : undefined;
+    const openInterest = computedOi ?? cachedMeta?.openInterest;
+    const bid = parseFloat(raw.highest_bid || '0');
+    const ask = parseFloat(raw.lowest_ask || '0');
+    const computedSpread = computeSpreadPercent(bid, ask);
+    const spreadPercent = computedSpread ?? cachedMeta?.spreadPercent;
+    if (computedOi !== undefined || computedSpread !== undefined) {
+      this.futuresLastCache.set(symbol, { spreadPercent, openInterest });
+    }
+    const timestamp = Date.now();
+
+    // Use live orderbook mid-price (or markPrice) for price-history tracking so illiquid
+    // Gate.io perps whose `last` trade hasn't printed recently still track real-time movement.
+    const liveRefPrice = bid > 0 && ask > 0 ? (bid + ask) / 2 : (markPrice && markPrice > 0 ? markPrice : lastPrice);
+    this.candleEngine.recordPriceUpdate('GATE', 'FUTURES', symbol, liveRefPrice, baseVolume, timestamp, volumeUsd, openInterest);
+    const indicators = this.candleEngine.computeIndicators('GATE', 'FUTURES', symbol, liveRefPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges('GATE', 'FUTURES', symbol, liveRefPrice, changePercent);
+
+    // When no trade printed recently (lastPrice frozen while orderbook/mark moved away by >= 0.5%),
+    // surface the live last-vs-book dislocation on short windows just like scalping terminals do.
+    if (liveRefPrice > 0 && lastPrice > 0) {
+      const dislocation = +(((lastPrice - liveRefPrice) / liveRefPrice) * 100).toFixed(2);
+      if (Math.abs(dislocation) >= 0.5) {
+        if (Math.abs(timeframeChanges['1m'] ?? 0) < 0.1) timeframeChanges['1m'] = dislocation;
+        if (Math.abs(timeframeChanges['5m'] ?? 0) < 0.1) timeframeChanges['5m'] = dislocation;
+        if (Math.abs(timeframeChanges['15m'] ?? 0) < 0.1) timeframeChanges['15m'] = dislocation;
+      }
+    }
+
+    const ticker: MarketTicker = {
+      symbol,
+      baseAsset: symbol.split('_')[0],
+      quoteAsset: symbol.split('_')[1] || 'USDT',
+      exchange: 'GATE',
+      marketType: 'FUTURES',
+      category: 'CRYPTO',
+      lastPrice,
+      markPrice: Number.isFinite(markPrice) ? markPrice : undefined,
+      indexPrice: Number.isFinite(indexPrice) ? indexPrice : undefined,
+      fundingRate: Number.isFinite(fundingRate) ? fundingRate : undefined,
+      openInterest: Number.isFinite(openInterest) ? openInterest : undefined,
+      percentageChange: changePercent,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd,
+      volume24h: baseVolume,
+      high24h,
+      low24h,
+      spreadPercent,
+      volatility24h: low24h > 0 ? +(((high24h - low24h) / low24h) * 100).toFixed(2) : undefined,
+      rsi: indicators.rsi,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+    this.updateStatus({ lastMessageAt: timestamp });
+    this.emitTicker(ticker);
+  }
+
+  private handleGateOrderBook(raw: any, symbol: string, marketType: MarketType = 'SPOT', allowDynamic = false): void {
+    if (!symbol || (!allowDynamic && !this.activeSymbols.includes(symbol))) return;
     const mapLevels = (arr: any[]): OrderBookLevel[] =>
-      (arr || []).map((b: string[]) => {
-        const price = parseFloat(b[0]);
-        const amount = parseFloat(b[1]);
+      (arr || []).map((b: any) => {
+        const price = Array.isArray(b) ? parseFloat(b[0]) : parseFloat(b?.p || '0');
+        const amount = Array.isArray(b) ? parseFloat(b[1]) : parseFloat(b?.s || '0');
         return { price, amount, usdVolume: price * amount };
-      }).filter((l: OrderBookLevel) => l.amount > 0);
+      }).filter((l: OrderBookLevel) => l.price > 0 && l.amount > 0);
 
     const bids = mapLevels(raw.bids);
     const asks = mapLevels(raw.asks);
@@ -1164,7 +1505,7 @@ export class GateConnector extends BaseExchangeConnector {
     const spreadPercent = bestBid > 0 ? +((spread / bestBid) * 100).toFixed(6) : 0;
 
     const snapshot: OrderBookSnapshot = {
-      symbol, exchange: 'GATE', marketType: 'SPOT', bids, asks, spread, spreadPercent,
+      symbol, exchange: 'GATE', marketType, bids, asks, spread, spreadPercent,
       timestamp: raw.t || Date.now(), lastUpdateId: 0
     };
     this.emitOrderBook(snapshot);
@@ -1173,15 +1514,24 @@ export class GateConnector extends BaseExchangeConnector {
   private startPing(): void {
     if (this.pingInterval) clearInterval(this.pingInterval);
     this.pingInterval = setInterval(() => {
+      const time = Math.floor(Date.now() / 1000);
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.ws.send(JSON.stringify({ time: Math.floor(Date.now() / 1000), channel: 'spot.ping' }));
+        this.ws.send(JSON.stringify({ time, channel: 'spot.ping' }));
+      }
+      if (this.futuresWs && this.futuresWs.readyState === WebSocket.OPEN) {
+        this.futuresWs.send(JSON.stringify({ time, channel: 'futures.ping' }));
       }
     }, 15000);
   }
 
   private startRestSync(): void {
     if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => { this.fetchRestSnapshot(); }, 15000);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 2000);
   }
 }
 
@@ -1251,14 +1601,29 @@ export class BitgetConnector extends BaseExchangeConnector {
   private async fetchRestSnapshot(): Promise<void> {
     try {
       let totalLoaded = 0;
-      const res = await fetch('https://api.bitget.com/api/v2/spot/market/tickers', { signal: AbortSignal.timeout(8000) });
-      if (res.ok) {
-        const json = await res.json();
+      const [spotResult, futResult] = await Promise.allSettled([
+        fetch('https://api.bitget.com/api/v2/spot/market/tickers', { signal: AbortSignal.timeout(8000) }),
+        fetch('https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES', { signal: AbortSignal.timeout(8000) }),
+      ]);
+      if (spotResult.status === 'fulfilled' && spotResult.value.ok) {
+        const json = await spotResult.value.json();
         if (json && json.code === '00000' && Array.isArray(json.data)) {
           for (const item of json.data) {
-            const quoteVol = parseFloat(item.quoteVolume || item.usdtVolume || '0');
-            if (quoteVol >= 1000 || this.activeSymbols.includes(item.symbol)) {
-              this.handleBitgetTicker(item);
+            const lastPrice = parseFloat(item.lastPr || '0');
+            if (lastPrice > 0) {
+              this.handleBitgetTicker(item, 'SPOT');
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      if (futResult.status === 'fulfilled' && futResult.value.ok) {
+        const json = await futResult.value.json();
+        if (json && json.code === '00000' && Array.isArray(json.data)) {
+          for (const item of json.data) {
+            const lastPrice = parseFloat(item.lastPr || '0');
+            if (lastPrice > 0) {
+              this.handleBitgetTicker(item, 'FUTURES');
               totalLoaded++;
             }
           }
@@ -1330,34 +1695,51 @@ export class BitgetConnector extends BaseExchangeConnector {
     }
   }
 
-  private handleBitgetTicker(raw: any): void {
+  private handleBitgetTicker(raw: any, marketType: MarketType = 'SPOT'): void {
     const symbol = raw.symbol || raw.instId;
     if (!symbol) return;
     const lastPrice = parseFloat(raw.lastPr || '0');
     if (!lastPrice || isNaN(lastPrice)) return;
     const open24h = parseFloat(raw.open24h || '0');
-    const changePercent = open24h > 0 ? +(((lastPrice - open24h) / open24h) * 100).toFixed(2) : 0;
+    const changePercent =
+      raw.change24h !== undefined && raw.change24h !== ''
+        ? +(parseFloat(raw.change24h) * 100).toFixed(2)
+        : open24h > 0
+          ? +(((lastPrice - open24h) / open24h) * 100).toFixed(2)
+          : 0;
     const baseVolume = parseFloat(raw.baseVolume || '0');
-    const quoteVolume = parseFloat(raw.quoteVolume || raw.usdtVolume || '0');
+    const quoteVolume = parseFloat(raw.usdtVolume || raw.quoteVolume || '0');
+    const volumeUsd = quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice;
     const high24h = parseFloat(raw.high24h || String(lastPrice));
     const low24h = parseFloat(raw.low24h || String(lastPrice));
+    const fundingRate = raw.fundingRate !== undefined && raw.fundingRate !== '' ? parseFloat(raw.fundingRate) : undefined;
+    const markPrice = raw.markPrice ? parseFloat(raw.markPrice) : undefined;
+    const indexPrice = raw.indexPrice ? parseFloat(raw.indexPrice) : undefined;
+    const openInterest = raw.holdingAmount ? parseFloat(raw.holdingAmount) * lastPrice : undefined;
+    const spreadPercent = computeSpreadPercent(parseFloat(raw.bidPr || '0'), parseFloat(raw.askPr || '0'));
+    const parsed = parseSymbolPair(symbol);
     const timestamp = parseInt(raw.ts) || Date.now();
 
-    this.candleEngine.recordPriceUpdate('BITGET', 'SPOT', symbol, lastPrice, baseVolume, timestamp);
-    const indicators = this.candleEngine.computeIndicators('BITGET', 'SPOT', symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges('BITGET', 'SPOT', symbol, lastPrice, changePercent);
+    this.candleEngine.recordPriceUpdate('BITGET', marketType, symbol, lastPrice, baseVolume, timestamp, volumeUsd, openInterest);
+    const indicators = this.candleEngine.computeIndicators('BITGET', marketType, symbol, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges('BITGET', marketType, symbol, lastPrice, changePercent);
 
     const ticker: MarketTicker = {
       symbol,
-      baseAsset: symbol.replace(/USDT$/, '') || symbol,
-      quoteAsset: 'USDT',
+      baseAsset: parsed.baseAsset,
+      quoteAsset: parsed.quoteAsset,
       exchange: 'BITGET',
-      marketType: 'SPOT',
+      marketType,
       category: 'CRYPTO',
       lastPrice,
+      markPrice: Number.isFinite(markPrice) ? markPrice : undefined,
+      indexPrice: Number.isFinite(indexPrice) ? indexPrice : undefined,
+      fundingRate: Number.isFinite(fundingRate) ? fundingRate : undefined,
+      openInterest: Number.isFinite(openInterest) ? openInterest : undefined,
+      spreadPercent,
       percentageChange: changePercent,
       changesByTimeframe: timeframeChanges,
-      volumeUsd: quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice,
+      volumeUsd,
       volume24h: baseVolume,
       high24h,
       low24h,
@@ -1413,7 +1795,12 @@ export class BitgetConnector extends BaseExchangeConnector {
 
   private startRestSync(): void {
     if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => { this.fetchRestSnapshot(); }, 15000);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 2000);
   }
 }
 
@@ -1427,9 +1814,56 @@ export class KuCoinConnector extends BaseExchangeConnector {
   private pingInterval: NodeJS.Timeout | null = null;
   private restPollInterval: NodeJS.Timeout | null = null;
   private candleEngine: CandleEngine;
+  private okxOiUsd = new Map<string, number>();
+  private okxFunding = new Map<string, { rate: number; next?: number }>();
+  private derivInterval: NodeJS.Timeout | null = null;
+
+  private async refreshDerivativesData(): Promise<void> {
+    try {
+      const oiRes = await fetch('https://www.okx.com/api/v5/public/open-interest?instType=SWAP', {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (oiRes.ok) {
+        const j: any = await oiRes.json();
+        if (j.code === '0' && Array.isArray(j.data)) {
+          for (const d of j.data) {
+            const usd = parseFloat(d.oiUsd);
+            if (d.instId && Number.isFinite(usd) && usd > 0) this.okxOiUsd.set(d.instId, usd);
+          }
+        }
+      }
+    } catch {
+      // keep previous values
+    }
+    try {
+      const frRes = await fetch('https://www.okx.com/api/v5/public/funding-rate?instId=ANY', {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (frRes.ok) {
+        const j: any = await frRes.json();
+        if (j.code === '0' && Array.isArray(j.data)) {
+          for (const d of j.data) {
+            const rate = parseFloat(d.fundingRate);
+            if (d.instId && Number.isFinite(rate)) {
+              const next = parseInt(d.nextFundingTime || d.fundingTime || '', 10);
+              this.okxFunding.set(d.instId, { rate, next: Number.isFinite(next) ? next : undefined });
+            }
+          }
+        }
+      }
+    } catch {
+      // keep previous values
+    }
+  }
+
+  private startDerivativesPoller(): void {
+    if (this.derivInterval) clearInterval(this.derivInterval);
+    void this.refreshDerivativesData();
+    this.derivInterval = setInterval(() => void this.refreshDerivativesData(), 30_000);
+    if (this.derivInterval.unref) this.derivInterval.unref();
+  }
 
   private activeSymbols = [
-    'BTC-USDT', 'ETH-USDT', 'SOL-USDT', 'XRP-USDT',
     'DOGE-USDT', 'BNB-USDT', 'SUI-USDT', 'AVAX-USDT',
     'LINK-USDT', 'ADA-USDT', 'AAVE-USDT', 'NEAR-USDT'
   ];
@@ -1505,17 +1939,79 @@ export class KuCoinConnector extends BaseExchangeConnector {
   private async fetchRestSnapshot(): Promise<void> {
     try {
       let totalLoaded = 0;
-      const res = await fetch('https://api.kucoin.com/api/v1/market/allTickers', { signal: AbortSignal.timeout(8000) });
-      if (res.ok) {
-        const json = await res.json();
+      const [spotResult, futResult] = await Promise.allSettled([
+        fetch('https://api.kucoin.com/api/v1/market/allTickers', { signal: AbortSignal.timeout(8000) }),
+        fetch('https://api-futures.kucoin.com/api/v1/contracts/active', { signal: AbortSignal.timeout(8000) }),
+      ]);
+      if (spotResult.status === 'fulfilled' && spotResult.value.ok) {
+        const json = await spotResult.value.json();
         if (json && json.code === '200000' && json.data && Array.isArray(json.data.ticker)) {
           for (const item of json.data.ticker) {
-            const volVal = parseFloat(item.volValue || '0');
-            if (volVal >= 1000 || this.activeSymbols.includes(item.symbol)) {
+            const lastPrice = parseFloat(item.last || '0');
+            if (lastPrice > 0) {
               this.handleKuCoinTicker(item);
               totalLoaded++;
             }
           }
+        }
+      }
+      if (futResult.status === 'fulfilled' && futResult.value.ok) {
+        const json = await futResult.value.json();
+        const items = json && json.code === '200000' && Array.isArray(json.data) ? json.data : [];
+        for (const item of items) {
+          const rawSym = String(item.symbol || '');
+          const lastPrice = parseFloat(item.lastTradePrice || item.markPrice || '0');
+          const volumeUsd = parseFloat(item.turnoverOf24h || '0');
+          if (!rawSym || !lastPrice || isNaN(lastPrice)) continue;
+          const symbol = rawSym.replace(/M$/, '');
+          const baseAsset = String(item.baseCurrency || '').toUpperCase() === 'XBT'
+            ? 'BTC'
+            : String(item.baseCurrency || parseSymbolPair(symbol).baseAsset).toUpperCase();
+          const quoteAsset = String(item.quoteCurrency || 'USDT').toUpperCase();
+          const changePercent = parseFloat(item.priceChgPct || '0') * 100;
+          const volume24h = parseFloat(item.volumeOf24h || '0');
+          const high24h = parseFloat(item.highPrice || String(lastPrice));
+          const low24h = parseFloat(item.lowPrice || String(lastPrice));
+          const markPrice = item.markPrice ? parseFloat(item.markPrice) : undefined;
+          const indexPrice = item.indexPrice ? parseFloat(item.indexPrice) : undefined;
+          const fundingRate = item.fundingFeeRate !== undefined ? parseFloat(item.fundingFeeRate) : undefined;
+          const openInterest = item.openInterest && item.multiplier
+            ? parseFloat(item.openInterest) * parseFloat(item.multiplier) * lastPrice
+            : undefined;
+          const timestamp = Date.now();
+          this.candleEngine.recordPriceUpdate('KUCOIN', 'FUTURES', symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
+          const indicators = this.candleEngine.computeIndicators('KUCOIN', 'FUTURES', symbol, lastPrice);
+          const timeframeChanges = this.candleEngine.computeTimeframeChanges('KUCOIN', 'FUTURES', symbol, lastPrice, changePercent);
+          this.emitTicker({
+            symbol,
+            baseAsset,
+            quoteAsset,
+            exchange: 'KUCOIN',
+            marketType: 'FUTURES',
+            category: 'CRYPTO',
+            lastPrice,
+            markPrice: Number.isFinite(markPrice) ? markPrice : undefined,
+            indexPrice: Number.isFinite(indexPrice) ? indexPrice : undefined,
+            fundingRate: Number.isFinite(fundingRate) ? fundingRate : undefined,
+            openInterest: Number.isFinite(openInterest) ? openInterest : undefined,
+            percentageChange: +changePercent.toFixed(2),
+            changesByTimeframe: timeframeChanges,
+            volumeUsd,
+            volume24h,
+            high24h,
+            low24h,
+            volatility24h: low24h > 0 ? +(((high24h - low24h) / low24h) * 100).toFixed(2) : undefined,
+            rsi: indicators.rsi,
+            atr: indicators.atr,
+            bbWidth: indicators.bbWidth,
+            ma20Distance: indicators.ma20Distance,
+            ma50Distance: indicators.ma50Distance,
+            ma200Distance: indicators.ma200Distance,
+            macd: indicators.macd,
+            timestamp,
+            isLive: true,
+          });
+          totalLoaded++;
         }
       }
       for (const sym of this.activeSymbols) {
@@ -1591,9 +2087,11 @@ export class KuCoinConnector extends BaseExchangeConnector {
     const quoteVolume = parseFloat(raw.volValue || '0');
     const high24h = parseFloat(raw.high || String(lastPrice));
     const low24h = parseFloat(raw.low || String(lastPrice));
+    const spreadPercent = computeSpreadPercent(parseFloat(raw.buy || raw.bestBid || '0'), parseFloat(raw.sell || raw.bestAsk || '0'));
+    const volumeUsd = quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice;
     const timestamp = parseInt(raw.time) || Date.now();
 
-    this.candleEngine.recordPriceUpdate('KUCOIN', 'SPOT', symbol, lastPrice, baseVolume, timestamp);
+    this.candleEngine.recordPriceUpdate('KUCOIN', 'SPOT', symbol, lastPrice, baseVolume, timestamp, volumeUsd);
     const indicators = this.candleEngine.computeIndicators('KUCOIN', 'SPOT', symbol, lastPrice);
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('KUCOIN', 'SPOT', symbol, lastPrice, changePercent);
 
@@ -1605,9 +2103,10 @@ export class KuCoinConnector extends BaseExchangeConnector {
       marketType: 'SPOT',
       category: 'CRYPTO',
       lastPrice,
+      spreadPercent,
       percentageChange: changePercent,
       changesByTimeframe: timeframeChanges,
-      volumeUsd: quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice,
+      volumeUsd,
       volume24h: baseVolume,
       high24h,
       low24h,
@@ -1664,7 +2163,12 @@ export class KuCoinConnector extends BaseExchangeConnector {
 
   private startRestSync(): void {
     if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => { this.fetchRestSnapshot(); }, 15000);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 2000);
   }
 }
 
@@ -1949,7 +2453,12 @@ export class HyperliquidConnector extends BaseExchangeConnector {
 
   private startRestSync(): void {
     if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => { this.fetchRestSnapshot(); }, 15000);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 2000);
   }
 }
 
@@ -2024,9 +2533,14 @@ export class AsterDEXConnector extends BaseExchangeConnector {
   private async fetchRestSnapshot(): Promise<void> {
     try {
       let totalLoaded = 0;
-      const res = await fetch('https://sapi.asterdex.com/api/v3/ticker/24hr', { signal: AbortSignal.timeout(8000) });
-      if (res.ok) {
-        const json = await res.json();
+      const [spotRes, futTickerRes, futPremiumRes, futBookRes] = await Promise.allSettled([
+        fetch('https://sapi.asterdex.com/api/v3/ticker/24hr', { signal: AbortSignal.timeout(10000) }),
+        fetch('https://fapi.asterdex.com/fapi/v1/ticker/24hr', { signal: AbortSignal.timeout(10000) }),
+        fetch('https://fapi.asterdex.com/fapi/v1/premiumIndex', { signal: AbortSignal.timeout(10000) }),
+        fetch('https://fapi.asterdex.com/fapi/v1/ticker/bookTicker', { signal: AbortSignal.timeout(10000) }),
+      ]);
+      if (spotRes.status === 'fulfilled' && spotRes.value.ok) {
+        const json = await spotRes.value.json();
         if (Array.isArray(json)) {
           for (const item of json) {
             const quoteVol = parseFloat(item.quoteVolume || '0');
@@ -2034,6 +2548,89 @@ export class AsterDEXConnector extends BaseExchangeConnector {
               this.handleAsterDEXTicker(item);
               totalLoaded++;
             }
+          }
+        }
+      }
+      const premMap = new Map<string, { markPrice: number; fundingRate: number; nextFundingTime?: number }>();
+      if (futPremiumRes.status === 'fulfilled' && futPremiumRes.value.ok) {
+        const pList: any[] = await futPremiumRes.value.json();
+        if (Array.isArray(pList)) {
+          for (const p of pList) {
+            const mp = parseFloat(p.markPrice || '0');
+            const fr = parseFloat(p.lastFundingRate);
+            if (p.symbol && Number.isFinite(fr)) {
+              premMap.set(String(p.symbol).toUpperCase(), {
+                markPrice: mp,
+                fundingRate: fr,
+                nextFundingTime: Number.isFinite(Number(p.nextFundingTime)) ? Number(p.nextFundingTime) : undefined,
+              });
+            }
+          }
+        }
+      }
+      const bookMap = new Map<string, { bid: number; ask: number }>();
+      if (futBookRes.status === 'fulfilled' && futBookRes.value.ok) {
+        const bList: any[] = await futBookRes.value.json();
+        if (Array.isArray(bList)) {
+          for (const b of bList) {
+            const bid = parseFloat(b.bidPrice || '0');
+            const ask = parseFloat(b.askPrice || '0');
+            if (b.symbol && bid > 0 && ask > 0) bookMap.set(String(b.symbol).toUpperCase(), { bid, ask });
+          }
+        }
+      }
+      if (futTickerRes.status === 'fulfilled' && futTickerRes.value.ok) {
+        const fList: any[] = await futTickerRes.value.json();
+        if (Array.isArray(fList)) {
+          const now = Date.now();
+          for (const item of fList) {
+            const symbol = String(item.symbol || '').toUpperCase();
+            const lastPrice = parseFloat(item.lastPrice || '0');
+            if (!symbol || !lastPrice || isNaN(lastPrice)) continue;
+            const volQuote = parseFloat(item.quoteVolume || '0');
+            const volBase = parseFloat(item.volume || '0');
+            const volUsd = volQuote > 0 ? volQuote : volBase * lastPrice;
+            if (volUsd < 1000 && !this.activeSymbols.includes(symbol)) continue;
+            const changePct = parseFloat(item.priceChangePercent || '0') || 0;
+            const high24h = parseFloat(item.highPrice || String(lastPrice));
+            const low24h = parseFloat(item.lowPrice || String(lastPrice));
+            const prem = premMap.get(symbol);
+            const bk = bookMap.get(symbol);
+            const spreadPercent = bk ? computeSpreadPercent(bk.bid, bk.ask) : undefined;
+            const parsed = parseSymbolPair(symbol);
+            this.candleEngine.recordPriceUpdate('ASTERDEX', 'FUTURES', symbol, lastPrice, volBase, now, volUsd);
+            const indicators = this.candleEngine.computeIndicators('ASTERDEX', 'FUTURES', symbol, lastPrice);
+            const timeframeChanges = this.candleEngine.computeTimeframeChanges('ASTERDEX', 'FUTURES', symbol, lastPrice, changePct);
+            this.emitTicker({
+              symbol,
+              baseAsset: parsed.baseAsset,
+              quoteAsset: parsed.quoteAsset,
+              exchange: 'ASTERDEX',
+              marketType: 'FUTURES',
+              category: 'CRYPTO',
+              lastPrice,
+              markPrice: prem?.markPrice || lastPrice,
+              fundingRate: prem?.fundingRate,
+              nextFundingTime: prem?.nextFundingTime,
+              spreadPercent,
+              percentageChange: +changePct.toFixed(2),
+              changesByTimeframe: timeframeChanges,
+              volumeUsd: volUsd,
+              volume24h: volBase,
+              high24h,
+              low24h,
+              volatility24h: low24h > 0 ? +(((high24h - low24h) / low24h) * 100).toFixed(2) : undefined,
+              rsi: indicators.rsi,
+              atr: indicators.atr,
+              bbWidth: indicators.bbWidth,
+              ma20Distance: indicators.ma20Distance,
+              ma50Distance: indicators.ma50Distance,
+              ma200Distance: indicators.ma200Distance,
+              macd: indicators.macd,
+              timestamp: now,
+              isLive: true,
+            });
+            totalLoaded++;
           }
         }
       }
@@ -2227,7 +2824,12 @@ export class AsterDEXConnector extends BaseExchangeConnector {
 
   private startRestSync(): void {
     if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => { this.fetchRestSnapshot(); }, 15000);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 2000);
   }
 }
 

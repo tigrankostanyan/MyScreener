@@ -49,11 +49,19 @@ export const PricingCard: React.FC<PricingCardProps> = ({
   const isPayable = !isCurrent && !freeForever;
   const isPopular = Boolean(badgeLabel);
 
-  const displayPrice = freeForever
+  const rawDisplayPrice = freeForever
     ? 0
     : interval === 'yearly'
-      ? Math.round(priceYearly / 12)
+      ? Math.round((priceYearly / 12) * 100) / 100
       : priceMonthly;
+  const displayPrice = rawDisplayPrice.toLocaleString('en-US', {
+    minimumFractionDigits: Math.abs(rawDisplayPrice - Math.round(rawDisplayPrice)) > 0.001 ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+  const formattedYearly = priceYearly.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 
   const monthlySavingsPct =
     !freeForever && priceMonthly > 0 && priceYearly > 0
@@ -139,7 +147,7 @@ export const PricingCard: React.FC<PricingCardProps> = ({
             {!freeForever && interval === 'yearly' ? (
               <>
                 <span className="text-[11px] text-bid font-mono tabular-nums font-medium">
-                  {t('billing.card.billedYearly', { price: priceYearly })}
+                  {t('billing.card.billedYearly', { price: formattedYearly })}
                 </span>
                 {monthlySavingsPct > 0 && (
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-bid/15 text-bid font-mono font-bold">

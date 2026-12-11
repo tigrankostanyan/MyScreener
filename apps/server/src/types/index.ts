@@ -294,7 +294,9 @@ export interface ScreenerFilters {
   category: AssetCategory | 'ALL';
   marketType: MarketType | 'ALL';
   exchanges: ExchangeId[];
-  excludedExchanges?: ExchangeId[]; // X on exchange = hide coin if listed on that exchange
+  excludedExchanges?: ExchangeId[]; // X on exchange = hide coin if listed on that exchange (both Spot & Futures)
+  excludedVenues?: VenueFilter[];   // Exclude specific (exchange, marketType) venues
+  excludeBaseAcrossVenues?: boolean; // If true, also hide coins whose base asset is listed on an excluded venue anywhere ("not listed on X" mode). Default: only hide rows from the excluded venue.
   requiredVenues?: VenueFilter[];   // Selected (exchange, marketType) venues
   venueMatchMode?: 'ALL' | 'ANY';   // 'ALL' = intersection (must exist on ALL selected venues, default), 'ANY' = union
   quoteAssets?: string[];           // e.g. ['USDT', 'USDC', 'USD1']
@@ -338,6 +340,7 @@ export interface ScreenerFilters {
   ignoreTickerEnabled?: boolean;
   ignoreTickerSec?: number;
   freezeOnHover?: boolean;
+  compactMode?: boolean;
   maxCoins?: number;
   visibleColumns?: Partial<Record<'price' | 'change' | 'chart' | 'volume' | 'spread' | 'funding' | 'oi' | 'walls' | 'blacklist', boolean>>;
   sortBy: keyof MarketTicker;

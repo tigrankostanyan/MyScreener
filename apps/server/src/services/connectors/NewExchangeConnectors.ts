@@ -262,9 +262,12 @@ export class KrakenConnector extends BaseExchangeConnector {
 
   private startRestSync(): void {
     if (this.pollInterval) clearInterval(this.pollInterval);
+    let inFlight = false;
     this.pollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15000);
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 3000);
   }
 }
 
@@ -377,11 +380,33 @@ export class BingXConnector extends BaseExchangeConnector {
         }
       }
 
-      const swapRes = await fetch('https://open-api.bingx.com/openApi/swap/v2/quote/ticker', {
-        signal: AbortSignal.timeout(9000),
-      });
-      if (swapRes.ok) {
-        const json = await swapRes.json();
+      const [swapRes, premRes] = await Promise.allSettled([
+        fetch('https://open-api.bingx.com/openApi/swap/v2/quote/ticker', {
+          signal: AbortSignal.timeout(12000),
+        }),
+        fetch('https://open-api.bingx.com/openApi/swap/v2/quote/premiumIndex', {
+          signal: AbortSignal.timeout(12000),
+        }),
+      ]);
+      const bingxPrem = new Map<string, { markPrice: number; fundingRate: number; nextFundingTime?: number }>();
+      if (premRes.status === 'fulfilled' && premRes.value.ok) {
+        const pJson = await premRes.value.json();
+        const pList: any[] = Array.isArray(pJson?.data) ? pJson.data : [];
+        for (const p of pList) {
+          const fr = parseFloat(p.lastFundingRate);
+          if (p.symbol && Number.isFinite(fr)) {
+            const mp = parseFloat(p.markPrice || '0');
+            const nft = Number(p.nextFundingTime);
+            bingxPrem.set(String(p.symbol).toUpperCase(), {
+              markPrice: mp,
+              fundingRate: fr,
+              nextFundingTime: Number.isFinite(nft) ? nft : undefined,
+            });
+          }
+        }
+      }
+      if (swapRes.status === 'fulfilled' && swapRes.value.ok) {
+        const json = await swapRes.value.json();
         const list: any[] = Array.isArray(json?.data) ? json.data : [];
         const now = Date.now();
         for (const item of list) {
@@ -392,12 +417,14 @@ export class BingXConnector extends BaseExchangeConnector {
           const volUsd = quoteVol > 0 ? quoteVol : volBase * lastPrice;
           if (volUsd < 1000) continue;
 
-          const parsed = parseSymbolPair(String(item.symbol || ''));
+          const rawSym = String(item.symbol || '').toUpperCase();
+          const parsed = parseSymbolPair(rawSym);
           const symbol = parsed.symbol;
           const changePct = parseFloat(String(item.priceChangePercent || '0').replace('%', '')) || 0;
           const high24h = parseFloat(item.highPrice || String(lastPrice));
           const low24h = parseFloat(item.lowPrice || String(lastPrice));
           const spreadPercent = computeSpreadPercent(parseFloat(item.bidPrice || '0'), parseFloat(item.askPrice || '0'));
+          const prem = bingxPrem.get(rawSym);
 
           this.candleEngine.recordPriceUpdate('BINGX', 'FUTURES', symbol, lastPrice, volBase, now, volUsd);
           const timeframeChanges = this.candleEngine.computeTimeframeChanges('BINGX', 'FUTURES', symbol, lastPrice, changePct);
@@ -410,7 +437,9 @@ export class BingXConnector extends BaseExchangeConnector {
             marketType: 'FUTURES',
             category: 'CRYPTO',
             lastPrice,
-            markPrice: lastPrice,
+            markPrice: prem?.markPrice || lastPrice,
+            fundingRate: prem?.fundingRate,
+            nextFundingTime: prem?.nextFundingTime,
             percentageChange: +changePct.toFixed(2),
             changesByTimeframe: timeframeChanges,
             volumeUsd: volUsd,
@@ -493,9 +522,12 @@ export class BingXConnector extends BaseExchangeConnector {
 
   private startRestSync(): void {
     if (this.pollInterval) clearInterval(this.pollInterval);
+    let inFlight = false;
     this.pollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15000);
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 2000);
   }
 }
 
@@ -549,11 +581,26 @@ export class LighterConnector extends BaseExchangeConnector {
     let totalLoaded = 0;
 
     try {
-      const res = await fetch('https://mainnet.zklighter.elliot.ai/api/v1/orderBookDetails', {
-        signal: AbortSignal.timeout(9000),
-      });
-      if (!res.ok) return;
-      const json = await res.json();
+      const [detailsRes, fundingRes] = await Promise.allSettled([
+        fetch('https://mainnet.zklighter.elliot.ai/api/v1/orderBookDetails', {
+          signal: AbortSignal.timeout(12000),
+        }),
+        fetch('https://mainnet.zklighter.elliot.ai/api/v1/funding-rates', {
+          signal: AbortSignal.timeout(12000),
+        }),
+      ]);
+      if (detailsRes.status !== 'fulfilled' || !detailsRes.value.ok) return;
+      const fundingByMarketId = new Map<number, number>();
+      if (fundingRes.status === 'fulfilled' && fundingRes.value.ok) {
+        const fJson = await fundingRes.value.json();
+        const rates: any[] = Array.isArray(fJson?.funding_rates) ? fJson.funding_rates : [];
+        for (const r of rates) {
+          if (r.exchange === 'lighter' && r.market_id !== undefined && Number.isFinite(Number(r.rate))) {
+            fundingByMarketId.set(Number(r.market_id), Number(r.rate));
+          }
+        }
+      }
+      const json = await detailsRes.value.json();
       const details: any[] = Array.isArray(json?.order_book_details)
         ? json.order_book_details
         : Array.isArray(json)
@@ -578,6 +625,7 @@ export class LighterConnector extends BaseExchangeConnector {
         const high24h = parseFloat(m.daily_price_high || String(lastPrice));
         const low24h = parseFloat(m.daily_price_low || String(lastPrice));
         const openInterest = m.open_interest ? parseFloat(m.open_interest) * lastPrice : undefined;
+        const fundingRate = m.market_id !== undefined ? fundingByMarketId.get(Number(m.market_id)) : undefined;
 
         this.candleEngine.recordPriceUpdate('LIGHTER', 'FUTURES', symbol, lastPrice, volBase, now, volUsd, openInterest);
         const timeframeChanges = this.candleEngine.computeTimeframeChanges('LIGHTER', 'FUTURES', symbol, lastPrice, changePct);
@@ -591,6 +639,7 @@ export class LighterConnector extends BaseExchangeConnector {
           category: 'CRYPTO',
           lastPrice,
           markPrice: lastPrice,
+          fundingRate,
           percentageChange: +changePct.toFixed(2),
           changesByTimeframe: timeframeChanges,
           volumeUsd: volUsd,
@@ -621,8 +670,11 @@ export class LighterConnector extends BaseExchangeConnector {
 
   private startRestSync(): void {
     if (this.pollInterval) clearInterval(this.pollInterval);
+    let inFlight = false;
     this.pollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15000);
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => { inFlight = false; });
+    }, 2000);
   }
 }

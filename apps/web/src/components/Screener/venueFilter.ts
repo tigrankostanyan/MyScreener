@@ -1,7 +1,13 @@
 import type { MarketTicker, VenueFilter } from '@/types/index';
 
+const normalizedBaseCache = new Map<string, string>();
+
 export function normalizeBaseAsset(t: Pick<MarketTicker, 'baseAsset' | 'symbol'>): string {
-  let raw = (t.baseAsset || t.symbol || '').toUpperCase().trim();
+  const input = t.baseAsset || t.symbol || '';
+  const cached = normalizedBaseCache.get(input);
+  if (cached !== undefined) return cached;
+
+  let raw = input.toUpperCase().trim();
   raw =
     raw.replace(
       /(-USDT-SWAP|-USD-SWAP|-SWAP|-PERP|_PERP|PERP|_USDT|-USDT|_USDC|-USDC|-USD|_USD|USDT|USDC|FDUSD|USD1)$/i,
@@ -9,6 +15,9 @@ export function normalizeBaseAsset(t: Pick<MarketTicker, 'baseAsset' | 'symbol'>
     ) || raw;
   raw = raw.replace(/^(1000000|100000|10000|1000|100|1M)(?=[A-Z]{2,})/, '');
   if (raw === 'XBT') raw = 'BTC';
+
+  if (normalizedBaseCache.size > 15_000) normalizedBaseCache.clear();
+  normalizedBaseCache.set(input, raw);
   return raw;
 }
 

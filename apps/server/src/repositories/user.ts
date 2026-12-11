@@ -334,13 +334,30 @@ export const userRepo = {
       where: { userId },
       order: [['createdAt', 'ASC']],
     });
-    return presets.map((p) => ({
-      id: p.id,
-      name: p.name || '',
-      isDefault: Boolean(p.isDefault),
-      filters: JSON.parse(p.filtersJson || '{}'),
-      createdAt: Number(p.createdAt),
-    }));
+    return presets.map((p) => {
+      let parsedFilters: Record<string, any> = {};
+      if (p.filtersJson) {
+        if (typeof p.filtersJson === 'string') {
+          try {
+            const parsed = JSON.parse(p.filtersJson);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              parsedFilters = parsed;
+            }
+          } catch {
+            parsedFilters = {};
+          }
+        } else if (typeof p.filtersJson === 'object' && !Array.isArray(p.filtersJson)) {
+          parsedFilters = p.filtersJson as Record<string, any>;
+        }
+      }
+      return {
+        id: p.id,
+        name: p.name || '',
+        isDefault: Boolean(p.isDefault),
+        filters: parsedFilters as any,
+        createdAt: Number(p.createdAt) || Date.now(),
+      };
+    });
   },
 
   async saveFilterPreset(
@@ -349,9 +366,32 @@ export const userRepo = {
   ): Promise<SavedFilterPreset> {
     const id = preset.id || genId('pst');
     const createdAt = Date.now();
+    const safeFilters =
+      preset.filters && typeof preset.filters === 'object' && !Array.isArray(preset.filters)
+        ? preset.filters
+        : ({} as any);
 
     if (preset.isDefault) {
       await SavedFilterPresetModel.update({ isDefault: 0 }, { where: { userId, isDefault: 1 } });
+    }
+
+    const existing = preset.id
+      ? await SavedFilterPresetModel.findOne({ where: { id: preset.id, userId } })
+      : null;
+
+    if (existing) {
+      await existing.update({
+        name: preset.name,
+        isDefault: preset.isDefault ? 1 : 0,
+        filtersJson: JSON.stringify(safeFilters),
+      });
+      return {
+        id: existing.id,
+        name: preset.name,
+        isDefault: Boolean(preset.isDefault),
+        filters: safeFilters,
+        createdAt: Number(existing.createdAt) || createdAt,
+      };
     }
 
     await SavedFilterPresetModel.create({
@@ -359,11 +399,17 @@ export const userRepo = {
       userId,
       name: preset.name,
       isDefault: preset.isDefault ? 1 : 0,
-      filtersJson: JSON.stringify(preset.filters),
+      filtersJson: JSON.stringify(safeFilters),
       createdAt,
     } as any);
 
-    return { id, ...preset, createdAt };
+    return {
+      id,
+      name: preset.name,
+      isDefault: Boolean(preset.isDefault),
+      filters: safeFilters,
+      createdAt,
+    };
   },
 
   async deleteFilterPreset(presetId: string, userId: string): Promise<boolean> {

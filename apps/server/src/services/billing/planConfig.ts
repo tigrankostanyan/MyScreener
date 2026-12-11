@@ -19,51 +19,53 @@ export const ALL_SUPPORTED_EXCHANGES: ExchangeId[] = [
 export const SUBSCRIPTION_PLANS: Record<SubscriptionPlanId, PlanDefinition> = {
   FREE: {
     id: 'FREE',
-    name: 'Free Tier',
-    priceMonthlyUsd: 0,
-    priceYearlyUsd: 0,
-    description: 'Essential real-time screener for retail traders getting started.',
+    name: 'Starter',
+    priceMonthlyUsd: 19,
+    priceYearlyUsd: 205.2, // $17.10/mo (-10% annual discount)
+    description: 'Getting started — core real-time screening across all markets.',
     badge: 'STARTER',
     limits: {
-      maxWatchlistItems: 10,
-      maxActiveAlerts: 3,
-      maxActiveWallRules: 2,
-      allowedExchanges: ['BINANCE'],
-      alertHistoryRetentionDays: 3,
-      wallHistoryAccessDays: 3,
+      maxWatchlistItems: 30,
+      maxActiveAlerts: 10,
+      maxActiveWallRules: 10,
+      allowedExchanges: ALL_SUPPORTED_EXCHANGES,
+      alertHistoryRetentionDays: 1,
+      wallHistoryAccessDays: 1,
       realtimeFeatureAccess: true,
-      allowedNotificationChannels: ['IN_APP'],
-      advancedFilters: false,
+      allowedNotificationChannels: ['IN_APP', 'EMAIL', 'TELEGRAM'],
+      advancedFilters: true,
       crossExchangeAggregation: false,
       maxConnectionsPerUser: 2,
-      tradingEnabled: true,
+      tradingEnabled: false,
       liveTrading: false,
-      maxExchangeAccounts: 1,
-      maxOrdersPerDay: 20,
-      maxOrderNotionalUsd: 1000,
-      maxDailyNotionalUsd: 5000
+      maxExchangeAccounts: 0,
+      maxOrdersPerDay: 0,
+      maxOrderNotionalUsd: 0,
+      maxDailyNotionalUsd: 0
     },
     features: [
-      'Binance Spot & Futures Real-time Screener',
-      'Up to 3 Active Trigger Alert Rules',
-      'Up to 10 Watchlist Items',
-      'Standard Order Book Depth & Wall Detection',
-      'In-App Audio & Visual Alerts',
-      '3-Day Historical Wall Activity Access'
+      'All 12 crypto exchanges + US stocks',
+      'Up to 30 watchlist items',
+      'Up to 10 alert rules',
+      'Screener, Focus View & Blacklist',
+      'Wall & Spoof Radar (Standard)',
+      'Whales, Spikes, Funding & OI',
+      'In-app, Telegram & Email alerts',
+      '24-hour history'
     ]
   },
   PRO: {
     id: 'PRO',
     name: 'Pro Trader',
-    priceMonthlyUsd: 29,
-    priceYearlyUsd: 290, // $24.16/mo (approx 17% savings)
-    description: 'Designed for active crypto traders who require multi-exchange monitoring and Telegram alerts.',
-    badge: 'POPULAR',
+    priceMonthlyUsd: 35,
+    priceYearlyUsd: 378, // $31.50/mo (-10% annual discount)
+    description: 'Active traders — full market access, fast 250ms radar, arbitrage and 30-day history.',
+    badge: 'MOST POPULAR',
     popular: true,
     limits: {
-      maxWatchlistItems: 50,
-      maxActiveAlerts: 20,
-      maxActiveWallRules: 10,
+      maxWatchlistItems: 100,
+      maxActiveAlerts: 40,
+      maxActiveWallRules: 40,
       allowedExchanges: ALL_SUPPORTED_EXCHANGES,
       alertHistoryRetentionDays: 30,
       wallHistoryAccessDays: 30,
@@ -80,22 +82,24 @@ export const SUBSCRIPTION_PLANS: Record<SubscriptionPlanId, PlanDefinition> = {
       maxDailyNotionalUsd: 500000
     },
     features: [
-      'All 10 Global Exchanges & Stock Feeds',
-      'Up to 20 Active Trigger Alert Rules',
-      'Up to 50 Watchlist Items',
-      'Telegram & Email Push Notifications',
-      'RSI, ATR, MACD & Funding Rate Anomaly Filters',
-      '30-Day Historical Wall Analytics & Export',
-      'Sub-50ms Low-latency WebSocket Ingestion'
+      'All 12 crypto exchanges + US stocks',
+      'Up to 100 watchlist items',
+      'Up to 40 alert rules',
+      'Screener, Focus View & Blacklist',
+      'Wall & Spoof Radar (Fast 250ms)',
+      'Whales, Spikes, Funding & OI',
+      'In-app, Telegram & Email alerts',
+      'Arbitrage & Trading',
+      '30-day history'
     ]
   },
   ADVANCED: {
     id: 'ADVANCED',
-    name: 'Advanced Institutional',
-    priceMonthlyUsd: 79,
-    priceYearlyUsd: 790, // $65.83/mo (approx 17% savings)
-    description: 'For prop funds, algorithmic desks, and power traders demanding cross-exchange wall aggregation and custom webhooks.',
-    badge: 'ENTERPRISE',
+    name: 'Institutional',
+    priceMonthlyUsd: 49,
+    priceYearlyUsd: 529.2, // $44.10/mo (-10% annual discount)
+    description: 'Desks and teams — automation, combined wall view, 90-day history and multi-device access.',
+    badge: 'INSTITUTIONAL',
     limits: {
       maxWatchlistItems: 250,
       maxActiveAlerts: 100,
@@ -116,13 +120,16 @@ export const SUBSCRIPTION_PLANS: Record<SubscriptionPlanId, PlanDefinition> = {
       maxDailyNotionalUsd: 5000000
     },
     features: [
-      'Cross-Exchange Order Book Wall Aggregation (Multi-Venue Clustering)',
-      'Custom Webhook Endpoints with HMAC Signature Verification',
-      'Up to 100 Active Trigger Alert Rules',
-      'Up to 250 Watchlist Items & Multiple Tabs',
-      '90-Day Full Historical Depth & Wall Lifecycle Timeline',
-      '15 Concurrent Realtime SSE / Multi-Device Feeds',
-      'Dedicated High-Priority Alert Notification Worker Queue'
+      'All 12 crypto exchanges + US stocks',
+      'Up to 250 watchlist items',
+      'Up to 100 alert rules',
+      'Screener, Focus View & Blacklist',
+      'Wall & Spoof Radar (Fast 250ms)',
+      'Whales, Spikes, Funding & OI',
+      'In-app, Telegram, Email & Webhook alerts',
+      'Arbitrage & Trading',
+      'Combined wall view',
+      '90-day history'
     ]
   }
 };

@@ -83,16 +83,18 @@ export class ConnectorManager {
   }
 
   public async startAll(enabledExchanges: ExchangeId[]): Promise<void> {
-    console.log(`[ConnectorManager] Starting connectors for: ${enabledExchanges.join(', ')}`);
+    console.log(`[ConnectorManager] Starting connectors in parallel for: ${enabledExchanges.join(', ')}`);
+    const tasks: Promise<void>[] = [];
     for (const [id, connector] of this.connectors.entries()) {
       if (enabledExchanges.includes(id)) {
-        try {
-          await connector.connect();
-        } catch (e: any) {
-          console.error(`[ConnectorManager] Failed starting ${id}:`, e.message);
-        }
+        tasks.push(
+          connector.connect().catch((e: any) => {
+            console.error(`[ConnectorManager] Failed starting ${id}:`, e?.message || e);
+          }),
+        );
       }
     }
+    await Promise.allSettled(tasks);
   }
 
   public async stopAll(): Promise<void> {

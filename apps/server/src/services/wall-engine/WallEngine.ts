@@ -10,6 +10,7 @@ import {
   WallState 
 } from '../../types/index.js';
 import { wallRepo } from '../../repositories/index.js';
+import { isDbReady } from '../../utils/db.js';
 import { MarketStateService } from '../market-data/MarketStateService.js';
 import { SpoofingDetector } from './SpoofingDetector.js';
 
@@ -44,8 +45,8 @@ export class WallEngine {
     this.spoofingDetector = SpoofingDetector.getInstance();
 
     this.config = {
-      minVolumeUsd: 500000,
-      minDurationSeconds: 15,
+      minVolumeUsd: 250000,
+      minDurationSeconds: 5,
       maxDistancePercent: 2.5,
       crossExchangeAggregation: false,
       orderBookDepthLimit: 50,
@@ -66,8 +67,8 @@ export class WallEngine {
 
   private async initialize(): Promise<void> {
     this.config = {
-      minVolumeUsd: 500000,
-      minDurationSeconds: 15,
+      minVolumeUsd: 250000,
+      minDurationSeconds: 5,
       maxDistancePercent: 2.5,
       crossExchangeAggregation: false, // Mandatory default false
       orderBookDepthLimit: 50,
@@ -91,7 +92,7 @@ export class WallEngine {
     if (!this.config.dynamicThreshold || !ticker.volumeUsd || ticker.volumeUsd <= 0) {
       return this.config.minVolumeUsd;
     }
-    return Math.round(Math.max(150_000, Math.min(2_000_000, ticker.volumeUsd * 0.0012)));
+    return Math.round(Math.max(50_000, Math.min(2_000_000, ticker.volumeUsd * 0.001)));
   }
 
   private toCanonicalSymbol(symbol: string): string {
@@ -231,7 +232,7 @@ export class WallEngine {
         if (existing.state === 'FORMING' && existing.durationSeconds >= this.config.minDurationSeconds) {
           existing.state = 'CONFIRMED';
           this.emitWallEvent(existing, 'CONFIRMED');
-          await wallRepo.saveWall(existing);
+          if (isDbReady()) await wallRepo.saveWall(existing).catch(() => {});
         }
       } else {
         const newWall: DetectedWall = {
@@ -259,8 +260,8 @@ export class WallEngine {
 
         this.activeWalls.set(key, newWall);
         this.emitWallEvent(newWall, 'FORMING');
-        if (newWall.state === 'CONFIRMED') {
-          await wallRepo.saveWall(newWall);
+        if (newWall.state === 'CONFIRMED' && isDbReady()) {
+          await wallRepo.saveWall(newWall).catch(() => {});
         }
       }
     }
@@ -400,8 +401,8 @@ export class WallEngine {
           wall.updatedAt = now;
 
           this.emitWallEvent(wall, finalState);
-          if (wasConfirmed || this.config.minDurationSeconds === 0) {
-            await wallRepo.recordHistoricalOutcome(wall, finalState, fillPercent);
+          if ((wasConfirmed || this.config.minDurationSeconds === 0) && isDbReady()) {
+            await wallRepo.recordHistoricalOutcome(wall, finalState, fillPercent).catch(() => {});
           }
           this.activeWalls.delete(key);
         }

@@ -14,6 +14,7 @@ interface ScreenerTableHeadProps {
   changeTf: Timeframe;
   volumeTf: Timeframe;
   oiTf: Timeframe;
+  compactMode?: boolean;
   onSort: (field: keyof MarketTicker) => void;
 }
 
@@ -24,6 +25,7 @@ export const ScreenerTableHead: React.FC<ScreenerTableHeadProps> = ({
   changeTf,
   volumeTf,
   oiTf,
+  compactMode = false,
   onSort,
 }) => {
   const { t, locale } = useI18n();
@@ -46,12 +48,13 @@ export const ScreenerTableHead: React.FC<ScreenerTableHeadProps> = ({
     <thead className="sticky top-0 z-20 bg-[#0E131D]/95 backdrop-blur-sm border-b border-white/[0.06] text-xs font-medium text-slate-400">
       <tr>
         <th className="py-3 px-3 w-10 text-center text-slate-500">★</th>
-        <th className={`py-3 px-4 cursor-pointer transition-colors ${sortThCls('symbol')}`} onClick={() => onSort('symbol')}>
+        <th className={`${compactMode ? 'py-2' : 'py-3'} px-4 cursor-pointer transition-colors ${sortThCls('symbol')}`} onClick={() => onSort('symbol')}>
           <div className="flex items-center gap-1.5">
             <span>{t('screener.col.symbol')}</span>
             {renderSortIcon('symbol')}
           </div>
         </th>
+        <th className={`${compactMode ? 'py-2' : 'py-3'} px-2.5 text-left hidden lg:table-cell`}>Venues</th>
         {(visibleColumns.price ?? true) && (
           <th className={`py-3 px-3.5 text-right cursor-pointer transition-colors ${sortThCls('lastPrice')}`} onClick={() => onSort('lastPrice')}>
             <div className="flex items-center justify-end gap-1.5">

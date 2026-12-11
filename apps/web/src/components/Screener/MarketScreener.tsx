@@ -23,10 +23,12 @@ import { filterAndSortTickers } from './filterAndSortTickers';
 import { useScreenerSoundAlert } from './useScreenerSoundAlert';
 import { useScreenerLookups } from './useScreenerLookups';
 import { DEFAULT_SCREENER_FILTERS } from '@/lib/constants';
+import { fetchCandles, getCachedCandles } from '@/lib/api-market';
 import { useI18n } from '@/i18n';
 
 interface MarketScreenerProps {
   tickers: MarketTicker[];
+  isLoading?: boolean;
   filters: ScreenerFilters;
   setFilters: React.Dispatch<React.SetStateAction<ScreenerFilters>>;
   presets: SavedFilterPreset[];
@@ -42,6 +44,7 @@ interface MarketScreenerProps {
 
 const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
   tickers,
+  isLoading = false,
   filters,
   setFilters,
   presets,
@@ -57,7 +60,107 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
   const { t } = useI18n();
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<ScreenerViewMode>('table');
+  const [viewMode, setViewMode] = useState<ScreenerViewMode>(() => {
+    if (typeof window === 'undefined') return 'table';
+    const v = new URLSearchParams(window.location.search).get('view');
+    return v === 'charts' ? 'charts' : 'table';
+  });
+  const urlHydratedRef = useRef(false);
+
+  // Hydrate screener filters from URL search params on first mount.
+  useEffect(() => {
+    if (urlHydratedRef.current || typeof window === 'undefined') return;
+    urlHydratedRef.current = true;
+    const sp = new URLSearchParams(window.location.search);
+    const patch: Partial<ScreenerFilters> = {};
+    const market = sp.get('market');
+    if (market === 'ALL' || market === 'SPOT' || market === 'FUTURES') patch.marketType = market;
+    const cat = sp.get('cat');
+    if (cat === 'ALL' || cat === 'CRYPTO' || cat === 'STOCKS') patch.category = cat;
+    const tf = sp.get('tf');
+    if (tf && ['5s', '15s', '30s', '1m', '5m', '15m', '30m', '1h', '4h', '1d'].includes(tf)) {
+      patch.changeTimeframe = tf as any;
+      patch.timeframe = tf as any;
+    }
+    const chg = sp.get('chg');
+    if (chg === 'none') {
+      patch.changeMin = undefined;
+    } else if (chg !== null && chg !== '') {
+      const parsed = parseFloat(chg);
+      if (Number.isFinite(parsed) && parsed >= 0) patch.changeMin = parsed;
+    }
+    const q = sp.get('q');
+    if (q !== null) patch.searchQuery = q;
+    const venuesParam = sp.get('venues');
+    if (venuesParam !== null) {
+      if (venuesParam === 'all' || venuesParam === '') {
+        patch.requiredVenues = [];
+      } else {
+        const parsedVenues = venuesParam
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((entry) => {
+            const [ex, mt] = entry.split(':');
+            if (!ex || (mt !== 'SPOT' && mt !== 'FUTURES')) return null;
+            return { exchange: ex.toUpperCase() as ExchangeId, marketType: mt as MarketType };
+          })
+          .filter((v): v is { exchange: ExchangeId; marketType: MarketType } => v !== null);
+        patch.requiredVenues = parsedVenues;
+      }
+    }
+
+    if (Object.keys(patch).length > 0) {
+      setFilters((prev) => {
+        let nextVenues = patch.requiredVenues !== undefined ? patch.requiredVenues : prev.requiredVenues;
+        if (patch.marketType && patch.marketType !== 'ALL') {
+          nextVenues = (nextVenues ?? []).filter((v) => v.marketType === patch.marketType);
+        }
+        if (patch.category && patch.category !== 'ALL') {
+          nextVenues = (nextVenues ?? []).filter((v) =>
+            patch.category === 'STOCKS' ? v.exchange === 'STOCK_EXCHANGE' : v.exchange !== 'STOCK_EXCHANGE',
+          );
+        }
+        return { ...prev, ...patch, requiredVenues: nextVenues };
+      });
+    }
+  }, [setFilters]);
+
+  // Keep viewMode and key filters synced in the URL so page refresh preserves state.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    if (viewMode === 'charts') sp.set('view', 'charts');
+    else sp.delete('view');
+
+    if (filters.marketType && filters.marketType !== 'ALL') sp.set('market', filters.marketType);
+    else sp.delete('market');
+
+    if (filters.category && filters.category !== 'ALL') sp.set('cat', filters.category);
+    else sp.delete('cat');
+
+    const activeTf = filters.changeTimeframe || filters.timeframe || '5m';
+    if (activeTf !== '5m') sp.set('tf', activeTf);
+    else sp.delete('tf');
+
+    if (filters.changeMin !== undefined) sp.set('chg', String(filters.changeMin));
+    else sp.delete('chg');
+
+    if (filters.searchQuery?.trim()) sp.set('q', filters.searchQuery.trim());
+    else sp.delete('q');
+
+    if (filters.requiredVenues && filters.requiredVenues.length > 0) {
+      sp.set('venues', filters.requiredVenues.map((v) => `${v.exchange}:${v.marketType}`).join(','));
+    } else {
+      sp.delete('venues');
+    }
+
+    const qs = sp.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(window.history.state, '', nextUrl);
+    }
+  }, [viewMode, filters.marketType, filters.category, filters.changeTimeframe, filters.timeframe, filters.changeMin, filters.searchQuery, filters.requiredVenues]);
   const [hoveredCoin, setHoveredCoin] = useState<HoveredCoinPin | null>(null);
   const [hiddenToastSymbol, setHiddenToastSymbol] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -91,10 +194,46 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
 
   const handleApplyPreset = useCallback(
     (p: SavedFilterPreset) => {
+      let rawFilters: Partial<ScreenerFilters> = {};
+      if (typeof p.filters === 'string') {
+        try {
+          rawFilters = JSON.parse(p.filters) || {};
+        } catch {
+          rawFilters = {};
+        }
+      } else if (p.filters && typeof p.filters === 'object') {
+        rawFilters = p.filters;
+      }
       setActivePresetId(p.id);
-      setFilters({ ...DEFAULT_SCREENER_FILTERS, ...(p.filters || {}) });
+      setFilters({
+        ...DEFAULT_SCREENER_FILTERS,
+        ...rawFilters,
+        visibleColumns: {
+          ...DEFAULT_SCREENER_FILTERS.visibleColumns,
+          ...(rawFilters.visibleColumns || {}),
+        },
+      });
     },
     [setFilters],
+  );
+
+  const handleSavePresetWithSelection = useCallback(
+    async (name: string, filtersOverride?: ScreenerFilters) => {
+      const created = (await onSavePreset(name, filtersOverride)) as SavedFilterPreset | undefined;
+      if (created?.id) {
+        setActivePresetId(created.id);
+      }
+      return created;
+    },
+    [onSavePreset],
+  );
+
+  const handleDeletePresetWithSelection = useCallback(
+    async (id: string) => {
+      if (activePresetId === id) setActivePresetId(null);
+      if (onDeletePreset) await onDeletePreset(id);
+    },
+    [activePresetId, onDeletePreset],
   );
 
   const handleBlacklistSymbol = useCallback(
@@ -140,7 +279,7 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
     [setFilters],
   );
 
-  const { symbolOptions, wallsBySymbol, watchlistedKeys, latestTriggerBySymbol } = useScreenerLookups(
+  const { symbolOptions, wallsBySymbol, watchlistedKeys, latestTriggerBySymbol, venuesByBase } = useScreenerLookups(
     tickers,
     activeWalls,
     watchlists,
@@ -148,10 +287,35 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
     isFilterDrawerOpen,
   );
 
-  const deferredTickers = useDeferredValue(tickers);
+  // Tickers are already throttled to 100ms in useRealtime; don't double-defer them.
+  const deferredTickers = tickers;
+  // Filter inputs stay instant; the heavy filter pass runs at lower priority.
+  const deferredFilters = useDeferredValue(filters);
+
+  // If the initial default venue (Binance Futures) has zero tickers (e.g. geo-blocked or still connecting)
+  // while other exchanges already have live data, seamlessly fall back to all available venues.
+  const effectiveFilters = useMemo(() => {
+    const req = deferredFilters.requiredVenues;
+    if (
+      deferredTickers.length > 0 &&
+      req &&
+      req.length === 1 &&
+      req[0].exchange === 'BINANCE' &&
+      req[0].marketType === 'FUTURES'
+    ) {
+      const hasBinanceFutures = deferredTickers.some(
+        (tk) => tk.exchange === 'BINANCE' && tk.marketType === 'FUTURES',
+      );
+      if (!hasBinanceFutures) {
+        return { ...deferredFilters, requiredVenues: [] };
+      }
+    }
+    return deferredFilters;
+  }, [deferredTickers, deferredFilters]);
+
   const baseFilteredSorted = useMemo(
-    () => filterAndSortTickers(deferredTickers, filters, watchlistedKeys, blacklist),
-    [deferredTickers, filters, watchlistedKeys, blacklist],
+    () => filterAndSortTickers(deferredTickers, effectiveFilters, watchlistedKeys, blacklist),
+    [deferredTickers, effectiveFilters, watchlistedKeys, blacklist],
   );
 
   const filteredAndSortedTickers = useMemo(() => {
@@ -167,6 +331,37 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
     }
     return pinHoveredTicker(arr, deferredTickers, hoveredCoin, filters.excludedSymbols);
   }, [baseFilteredSorted, filters.onlyWithWalls, filters.maxCoins, filters.excludedSymbols, wallsBySymbol, deferredTickers, hoveredCoin]);
+
+  // Prefetch candles for top 8 matched coins (debounced, table mode only) in the active filter timeframe
+  // so switching to Charts is instant without saturating the browser's connection pool.
+  const rawFilterTf = filters.changeTimeframe || filters.timeframe || '5m';
+  const prefetchTf =
+    rawFilterTf === '5s' || rawFilterTf === '15s' || rawFilterTf === '30s'
+      ? '1m'
+      : rawFilterTf === '30m'
+        ? '15m'
+        : rawFilterTf;
+
+  const topPrefetchKey =
+    viewMode === 'table'
+      ? filteredAndSortedTickers
+          .slice(0, 8)
+          .map((tk) => `${tk.exchange}:${tk.marketType}:${tk.symbol}`)
+          .join('|')
+      : '';
+
+  useEffect(() => {
+    if (!topPrefetchKey) return;
+    const top = filteredAndSortedTickers.slice(0, 8);
+    const timer = window.setTimeout(() => {
+      for (const tk of top) {
+        if (!getCachedCandles(tk.symbol, tk.exchange, tk.marketType, prefetchTf, 80)) {
+          fetchCandles(tk.symbol, tk.exchange, tk.marketType, prefetchTf, 80).catch(() => {});
+        }
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [topPrefetchKey, prefetchTf]);
 
   useScreenerSoundAlert(
     filteredAndSortedTickers,
@@ -194,10 +389,12 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
           {viewMode === 'table' ? (
             <ScreenerTable
               tickers={filteredAndSortedTickers}
+              isLoading={isLoading && tickers.length === 0}
               filters={filters}
               watchlistedKeys={watchlistedKeys}
               wallsBySymbol={wallsBySymbol}
               latestTriggerBySymbol={latestTriggerBySymbol}
+              venuesByBase={venuesByBase}
               onSort={handleSort}
               onSelectSymbol={onSelectSymbol}
               onToggleWatchlist={onToggleWatchlist}
@@ -256,8 +453,8 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
         presets={presets}
         activePresetId={activePresetId}
         onApplyPreset={handleApplyPreset}
-        onSaveCurrentPreset={onSavePreset}
-        onDeletePreset={onDeletePreset}
+        onSaveCurrentPreset={handleSavePresetWithSelection}
+        onDeletePreset={handleDeletePresetWithSelection}
         symbolOptions={symbolOptions}
         matchedCount={filteredAndSortedTickers.length}
       />

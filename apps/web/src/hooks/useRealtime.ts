@@ -8,6 +8,7 @@ import { connectRealtime, buildTickerMap, applyTickersDelta, type TickersDelta }
 
 export interface RealtimeHandlers {
   onTickers: (tickers: MarketTicker[]) => void;
+  onTickersDelta?: (delta: TickersDelta) => void;
   onWallsSnapshot?: (walls: DetectedWall[]) => void;
   onWallEvent: (wall: DetectedWall, eventType: string) => void;
   onAlertTrigger: (trigger: AlertTrigger) => void;
@@ -22,18 +23,23 @@ export function useRealtime(enabled: boolean, handlers: RealtimeHandlers): void 
 
   const tickersRef = useRef<Map<string, MarketTicker>>(new Map());
   const hasSnapshotRef = useRef(false);
+  const pendingUpdatedRef = useRef<Map<string, MarketTicker>>(new Map());
+  const pendingRemovedRef = useRef<Map<string, TickersDelta['removed'][number]>>(new Map());
 
   useEffect(() => {
     if (!enabled) return;
 
     tickersRef.current = new Map();
     hasSnapshotRef.current = false;
+    pendingUpdatedRef.current = new Map();
+    pendingRemovedRef.current = new Map();
 
     let rafId: number | null = null;
     let throttleTimer: ReturnType<typeof setTimeout> | null = null;
     let lastEmitAt = 0;
     let dirtyWhileHidden = false;
-    const MIN_TICKER_EMIT_MS = 250;
+    let snapshotDirty = false;
+    const MIN_TICKER_EMIT_MS = 350;
 
     const flushTickers = () => {
       rafId = null;
@@ -43,10 +49,40 @@ export function useRealtime(enabled: boolean, handlers: RealtimeHandlers): void 
       }
       dirtyWhileHidden = false;
       lastEmitAt = Date.now();
-      const snapshot = Array.from(tickersRef.current.values());
-      startTransition(() => {
-        handlersRef.current.onTickers(snapshot);
-      });
+
+      if (snapshotDirty) {
+        snapshotDirty = false;
+        const snapshot = Array.from(tickersRef.current.values());
+        startTransition(() => {
+          handlersRef.current.onTickers(snapshot);
+        });
+        return;
+      }
+
+      if (
+        handlersRef.current.onTickersDelta &&
+        (pendingUpdatedRef.current.size > 0 || pendingRemovedRef.current.size > 0)
+      ) {
+        const delta: TickersDelta = {
+          updated: Array.from(pendingUpdatedRef.current.values()),
+          removed: Array.from(pendingRemovedRef.current.values()),
+        };
+        pendingUpdatedRef.current.clear();
+        pendingRemovedRef.current.clear();
+        // Apply O(delta) updates inside startTransition so user interactions (clicks, filters,
+        // scrolling, navigation) always stay instant and never lag behind live ticker streams.
+        startTransition(() => {
+          handlersRef.current.onTickersDelta?.(delta);
+        });
+        return;
+      }
+
+      if (hasSnapshotRef.current) {
+        const snapshot = Array.from(tickersRef.current.values());
+        startTransition(() => {
+          handlersRef.current.onTickers(snapshot);
+        });
+      }
     };
 
     const scheduleEmitTickers = (immediate = false) => {
@@ -73,7 +109,12 @@ export function useRealtime(enabled: boolean, handlers: RealtimeHandlers): void 
     };
 
     const handleVisibilityChange = () => {
-      if (typeof document !== 'undefined' && !document.hidden && dirtyWhileHidden && hasSnapshotRef.current) {
+      if (
+        typeof document !== 'undefined' &&
+        !document.hidden &&
+        dirtyWhileHidden &&
+        (hasSnapshotRef.current || pendingUpdatedRef.current.size > 0 || pendingRemovedRef.current.size > 0)
+      ) {
         scheduleEmitTickers(true);
       }
     };
@@ -86,14 +127,33 @@ export function useRealtime(enabled: boolean, handlers: RealtimeHandlers): void 
       onEvent: (event) => {
         switch (event.type) {
           case 'tickers_batch': {
-            tickersRef.current = buildTickerMap(event.data as MarketTicker[]);
+            const batch = event.data as MarketTicker[];
+            if (batch.length === 0 && tickersRef.current.size > 0) break;
+            tickersRef.current = buildTickerMap(batch);
             hasSnapshotRef.current = true;
+            snapshotDirty = true;
+            pendingUpdatedRef.current.clear();
+            pendingRemovedRef.current.clear();
             scheduleEmitTickers(true);
             break;
           }
           case 'tickers_delta': {
-            if (!hasSnapshotRef.current) break;
-            applyTickersDelta(tickersRef.current, event.data as TickersDelta);
+            const delta = event.data as TickersDelta;
+            if (hasSnapshotRef.current) {
+              applyTickersDelta(tickersRef.current, delta);
+            }
+            if (handlersRef.current.onTickersDelta) {
+              for (const t of delta.updated) {
+                const k = `${t.exchange}|${t.marketType}|${t.symbol.toUpperCase()}`;
+                pendingRemovedRef.current.delete(k);
+                pendingUpdatedRef.current.set(k, t);
+              }
+              for (const r of delta.removed) {
+                const k = `${r.exchange}|${r.marketType}|${r.symbol.toUpperCase()}`;
+                pendingUpdatedRef.current.delete(k);
+                pendingRemovedRef.current.set(k, r);
+              }
+            }
             scheduleEmitTickers();
             break;
           }

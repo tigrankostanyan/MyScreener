@@ -1,8 +1,9 @@
 import type { SavedFilterPreset } from '@/types/index';
-import { authFetch, safeFetch } from './api-core';
+import { authFetch } from './api-core';
 
 export async function fetchPresets(): Promise<SavedFilterPreset[]> {
-  return safeFetch<SavedFilterPreset[]>('/api/presets', { cache: 'no-store' }, []);
+  const data = await authFetch<SavedFilterPreset[]>('/api/presets', { cache: 'no-store' });
+  return Array.isArray(data) ? data : [];
 }
 
 export async function savePreset(preset: Partial<SavedFilterPreset>): Promise<SavedFilterPreset> {

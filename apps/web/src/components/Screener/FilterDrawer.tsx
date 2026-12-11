@@ -123,7 +123,24 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
           presets={presets}
           activePresetId={activePresetId}
           onApplyPreset={(preset) => {
-            const next = { ...DEFAULT_SCREENER_FILTERS, ...(preset.filters || {}) };
+            let rawFilters: Partial<ScreenerFilters> = {};
+            if (typeof preset.filters === 'string') {
+              try {
+                rawFilters = JSON.parse(preset.filters) || {};
+              } catch {
+                rawFilters = {};
+              }
+            } else if (preset.filters && typeof preset.filters === 'object') {
+              rawFilters = preset.filters;
+            }
+            const next: ScreenerFilters = {
+              ...DEFAULT_SCREENER_FILTERS,
+              ...rawFilters,
+              visibleColumns: {
+                ...DEFAULT_SCREENER_FILTERS.visibleColumns,
+                ...(rawFilters.visibleColumns || {}),
+              },
+            };
             draftRef.current = next;
             setDraft(next);
             onApplyPreset(preset);

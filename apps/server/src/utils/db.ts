@@ -93,6 +93,10 @@ export async function initDb(): Promise<void> {
   logger.info('Sequelize connected to MySQL database');
 }
 
+export function isDbReady(): boolean {
+  return initialized;
+}
+
 export async function closeDb(): Promise<void> {
   if (!initialized) return;
   await con.close();

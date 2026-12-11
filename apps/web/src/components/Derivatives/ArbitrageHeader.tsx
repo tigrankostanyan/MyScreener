@@ -43,6 +43,9 @@ interface ArbitrageHeaderProps {
   onMinSpreadChange: (v: string) => void;
   minVolumeStr: string;
   onMinVolumeChange: (v: string) => void;
+  onlyVerifiedRatio: boolean;
+  isVerifyingRatios?: boolean;
+  onToggleVerifiedRatio: () => void;
   onReset: () => void;
 }
 
@@ -70,6 +73,9 @@ export const ArbitrageHeader: React.FC<ArbitrageHeaderProps> = React.memo(({
   onMinSpreadChange,
   minVolumeStr,
   onMinVolumeChange,
+  onlyVerifiedRatio,
+  isVerifyingRatios = false,
+  onToggleVerifiedRatio,
   onReset,
 }) => {
   const { t: i18n } = useI18n();
@@ -204,6 +210,22 @@ export const ArbitrageHeader: React.FC<ArbitrageHeaderProps> = React.memo(({
             className={NUMERIC_INPUT_CLS}
           />
         </div>
+
+        <button
+          type="button"
+          onClick={onToggleVerifiedRatio}
+          className={`h-8 px-2.5 rounded-lg border text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+            onlyVerifiedRatio
+              ? 'bg-purple-500/20 border-purple-500/50 text-purple-200'
+              : 'bg-surface hover:bg-panel border-divider text-muted hover:text-white'
+          }`}
+          title={i18n('arb.zeroBaselineTitle')}
+        >
+          {isVerifyingRatios && (
+            <span className="h-2 w-2 rounded-full bg-purple-400 animate-pulse" />
+          )}
+          <span>{i18n('arb.zeroBaseline')}</span>
+        </button>
 
         <button
           type="button"

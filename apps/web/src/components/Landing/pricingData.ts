@@ -46,13 +46,29 @@ export const TIER_THEMES: Record<LandingTierId, TierTheme> = {
 };
 
 export interface TierPrice {
-  display: number;
-  billed: number | null;
+  display: string;
+  billed: string | null;
 }
 
-export function getTierPrice(monthly: number, billingInterval: 'monthly' | 'yearly'): TierPrice {
-  const yearly = Math.round(monthly * 12 * 0.8);
+export function formatUsd(amount: number, alwaysDecimals = false): string {
+  const rounded = Math.round(amount * 100) / 100;
+  const hasDecimals = Math.abs(rounded - Math.round(rounded)) > 0.001;
+  return rounded.toLocaleString('en-US', {
+    minimumFractionDigits: alwaysDecimals || hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function getTierPrice(
+  monthly: number,
+  billingInterval: 'monthly' | 'yearly',
+  yearlyOverride?: number,
+): TierPrice {
+  const yearly =
+    typeof yearlyOverride === 'number' && yearlyOverride > 0
+      ? Math.round(yearlyOverride * 100) / 100
+      : Math.round(monthly * 12 * 0.9 * 100) / 100;
   return billingInterval === 'yearly'
-    ? { display: Math.round(yearly / 12), billed: yearly }
-    : { display: monthly, billed: null };
+    ? { display: formatUsd(yearly / 12), billed: formatUsd(yearly, true) }
+    : { display: formatUsd(monthly), billed: null };
 }

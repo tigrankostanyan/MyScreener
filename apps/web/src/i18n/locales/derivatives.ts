@@ -36,6 +36,11 @@ export const derivativesEn = {
   'arb.footer.found': 'Found',
   'arb.footer.opportunities': 'arbitrage opportunities',
   'arb.footer.hint': 'Est. Net subtracts 0.10% taker fees · Click either leg to open L2 Focus',
+  'arb.zeroBaseline': '0% → Spread',
+  'arb.zeroBaselineTitle': 'Show only pairs whose historical price ratio was ≈ 1.00 (0% spread) before diverging',
+  'arb.verifyingBaseline': 'Verifying 0% baseline pairs…',
+  'arb.spikeFromZero': 'Spike',
+  'arb.spikeFromZeroTitle': 'Prices ran together at 0% and then one exchange spiked away',
 
   'funding.title': 'Funding Rate & Open Interest',
   'funding.subtitle': 'Live perpetual funding rates & OI deltas across {count} futures contracts',
@@ -187,6 +192,11 @@ export const derivativesRu: Record<keyof typeof derivativesEn, string> = {
   'arb.footer.found': 'Найдено',
   'arb.footer.opportunities': 'арбитражных связок',
   'arb.footer.hint': 'Чистый спред учитывает 0.10% комиссии тейкера · Нажмите на любую сторону для открытия стакана L2',
+  'arb.zeroBaseline': '0% → Спред',
+  'arb.zeroBaselineTitle': 'Показывать только пары, у которых историческое соотношение цен было ≈ 1.00 (спред 0%) перед расхождением',
+  'arb.verifyingBaseline': 'Проверка пар с базой 0%…',
+  'arb.spikeFromZero': 'Прострел',
+  'arb.spikeFromZeroTitle': 'Цены шли вместе на 0%, затем на одной бирже произошёл прострел',
 
   'funding.title': 'Ставка финансирования и открытый интерес (OI)',
   'funding.subtitle': 'Актуальные ставки фандинга и изменение OI по {count} фьючерсным контрактам',

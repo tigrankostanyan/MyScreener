@@ -94,7 +94,7 @@ function PricingPage() {
     loadData();
     const params = new URLSearchParams(window.location.search);
     const plan = params.get('plan');
-    if (plan === 'PRO' || plan === 'ADVANCED') setSelectedPlan(plan);
+    if (plan === 'FREE' || plan === 'PRO' || plan === 'ADVANCED') setSelectedPlan(plan);
     const billingInterval = params.get('interval');
     if (billingInterval === 'monthly' || billingInterval === 'yearly') setInterval(billingInterval);
     const reason = params.get('reason');
@@ -274,7 +274,7 @@ function PricingPage() {
                     icon={card.icon}
                     priceMonthly={priceFor.monthly(id)}
                     priceYearly={priceFor.yearly(id)}
-                    freeForever={id === 'FREE'}
+                    freeForever={priceFor.monthly(id) <= 0}
                     features={card.features}
                     isCurrent={currentPlan === id}
                     isHighlighted={selectedPlan === id}

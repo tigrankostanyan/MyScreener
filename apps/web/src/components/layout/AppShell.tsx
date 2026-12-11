@@ -5,6 +5,7 @@ import { TopBar } from './TopBar';
 import { SubscriptionPaywall } from '@/components/Billing/SubscriptionPaywall';
 import { useApp } from '@/providers/AppProviders';
 import { useI18n } from '@/i18n';
+import { isPublicScreenerRoute } from '@/lib/publicPreview';
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [collapsed, setCollapsed] = useState(false);
@@ -31,14 +32,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setMobileMenuOpen(false);
   }, [pathname]);
 
+  const isPublicPreview = isPublicScreenerRoute(pathname);
+  const allowGuestAccess = !isAuthenticated && isPublicPreview;
+
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
+    if (!isLoading && !isAuthenticated && !allowGuestAccess) {
       const target = pathname.startsWith('/admin') ? '/admin/login' : '/login';
       navigate({ to: target, replace: true });
     }
-  }, [isAuthenticated, isLoading, navigate, pathname]);
+  }, [allowGuestAccess, isAuthenticated, isLoading, navigate, pathname]);
 
-  if (!mounted || isLoading) {
+  if (!isPublicPreview && (!mounted || isLoading)) {
     return (
       <div className="flex h-screen items-center justify-center bg-primary text-main">
         <div className="flex flex-col items-center gap-3">
@@ -49,7 +53,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     );
   }
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated && !allowGuestAccess) {
     return (
       <div className="flex h-screen items-center justify-center bg-primary text-main">
         <div className="flex flex-col items-center gap-3">
@@ -63,7 +67,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const isProfilePage = pathname === '/profile';
   const isPricingPage = pathname === '/pricing';
   const isAdmin = (user?.role ?? '').toUpperCase() === 'ADMIN';
-  const showPaywall = !isAdmin && requiresUpgrade && !isProfilePage && !isPricingPage;
+  const showPaywall = !allowGuestAccess && !isAdmin && requiresUpgrade && !isProfilePage && !isPricingPage;
 
   const isExpired =
     subscriptionStatus === 'expired' ||

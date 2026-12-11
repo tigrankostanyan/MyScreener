@@ -1,9 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, Ban, ChevronLeft, ChevronRight,
-  LayoutGrid, Search, Star, Table2, X,
+  ArrowDown, ArrowUp, ArrowUpDown, Ban, Check, ChevronLeft, ChevronRight,
+  Copy, LayoutGrid, Search, Star, Table2, X,
 } from 'lucide-react';
 import type { Timeframe } from '@/types/index';
 import { useI18n } from '@/i18n';
@@ -231,6 +231,35 @@ export const WatchlistStarButton: React.FC<{
       title={isWatchlisted ? i18n('funding.removeFromWatchlist') : i18n('funding.addToWatchlist')}
     >
       <Star size={size} className={isWatchlisted ? 'fill-[#F0B90B] text-[#F0B90B]' : ''} />
+    </button>
+  );
+};
+
+export const CopySymbolButton: React.FC<{
+  symbol: string;
+  size?: number;
+}> = ({ symbol, size = 11 }) => {
+  const { t: i18n } = useI18n();
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    navigator.clipboard?.writeText(symbol).catch(() => {});
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1200);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      className={`p-0.5 rounded cursor-pointer shrink-0 transition ${
+        copied ? 'text-bid' : 'text-muted hover:text-white hover:bg-white/[0.06]'
+      }`}
+      title={copied ? i18n('screener.charts.copied', { symbol }) : i18n('screener.charts.copy', { symbol })}
+      aria-label={i18n('screener.charts.copy', { symbol })}
+    >
+      {copied ? <Check size={size} /> : <Copy size={size} />}
     </button>
   );
 };

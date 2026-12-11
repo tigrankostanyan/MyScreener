@@ -2,17 +2,21 @@ import { CandleData, ExchangeId, MarketTicker, MarketType, OrderBookSnapshot, Sc
 import { blacklistRepo } from '../../repositories/index.js';
 import { CandleEngine } from './CandleEngine.js';
 import { config } from '../../config/index.js';
+import { isDbReady } from '../../utils/db.js';
 import { parseSymbolPair } from '../../utils/symbolParser.js';
 
 export class MarketStateService {
   private static instance: MarketStateService;
 
   private tickerKeys = new Set<string>();
+  private dirtyTickerKeys = new Set<string>();
   private orderBookKeys = new Set<string>();
   private tradeKeys = new Set<string>();
   private tickersCache = new Map<string, MarketTicker>();
   private orderBooksCache = new Map<string, OrderBookSnapshot>();
   private tradesCache = new Map<string, Trade[]>();
+  private symbolPairCache = new Map<string, { baseAsset: string; quoteAsset: string }>();
+  private derivedAtMap = new Map<string, { slowAt: number; mediumAt: number }>();
 
   private blacklistCache: Array<{ symbol?: string | null; exchange?: string | null; category?: string | null }> = [];
   private blacklistLoadedAt = 0;
@@ -45,7 +49,12 @@ export class MarketStateService {
     const key = this.getKey(ticker.exchange, ticker.marketType, ticker.symbol);
 
     if (ticker.category === 'CRYPTO') {
-      const parsed = parseSymbolPair(ticker.symbol);
+      let parsed = this.symbolPairCache.get(ticker.symbol);
+      if (!parsed) {
+        parsed = parseSymbolPair(ticker.symbol);
+        if (this.symbolPairCache.size > 50_000) this.symbolPairCache.clear();
+        this.symbolPairCache.set(ticker.symbol, parsed);
+      }
       ticker.baseAsset = parsed.baseAsset;
       ticker.quoteAsset = parsed.quoteAsset;
     }
@@ -67,32 +76,104 @@ export class MarketStateService {
         ticker.spreadPercent = ob.spreadPercent;
       }
     }
-    if (!ticker.volumesByTimeframe) {
-      ticker.volumesByTimeframe = this.candleEngine.computeVolumesByTimeframe(
+    const prevTicker = this.tickersCache.get(key);
+    const derivedAt = this.derivedAtMap.get(key);
+    const now = ticker.timestamp || Date.now();
+    const reuseSlowDerived = Boolean(prevTicker && derivedAt && now - derivedAt.slowAt < 15_000);
+    const reuseMediumDerived = Boolean(prevTicker && derivedAt && now - derivedAt.mediumAt < 5_000);
+
+    if (ticker.ma20Distance === undefined) {
+      if (reuseSlowDerived) {
+        if (prevTicker?.ma20Distance !== undefined) ticker.ma20Distance = prevTicker.ma20Distance;
+        if (ticker.ma50Distance === undefined) ticker.ma50Distance = prevTicker?.ma50Distance;
+        if (ticker.ma200Distance === undefined) ticker.ma200Distance = prevTicker?.ma200Distance;
+        if (ticker.rsi === undefined) ticker.rsi = prevTicker?.rsi;
+        if (ticker.atr === undefined) ticker.atr = prevTicker?.atr;
+        if (ticker.bbWidth === undefined) ticker.bbWidth = prevTicker?.bbWidth;
+        if (ticker.macd === undefined) ticker.macd = prevTicker?.macd;
+      } else {
+        const ind = this.candleEngine.computeIndicators(
+          ticker.exchange,
+          ticker.marketType,
+          ticker.symbol,
+          ticker.lastPrice,
+        );
+        if (ind.ma20Distance !== undefined) ticker.ma20Distance = ind.ma20Distance;
+        if (ticker.ma50Distance === undefined && ind.ma50Distance !== undefined) ticker.ma50Distance = ind.ma50Distance;
+        if (ticker.ma200Distance === undefined && ind.ma200Distance !== undefined) ticker.ma200Distance = ind.ma200Distance;
+        if (ticker.rsi === undefined && ind.rsi !== undefined) ticker.rsi = ind.rsi;
+        if (ticker.atr === undefined && ind.atr !== undefined) ticker.atr = ind.atr;
+        if (ticker.bbWidth === undefined && ind.bbWidth !== undefined) ticker.bbWidth = ind.bbWidth;
+        if (ticker.macd === undefined && ind.macd !== undefined) ticker.macd = ind.macd;
+      }
+    }
+    if (ticker.athDistance === undefined || ticker.atlDistance === undefined) {
+      const ext = this.candleEngine.computeExtremes(
         ticker.exchange,
         ticker.marketType,
         ticker.symbol,
-        ticker.volumeUsd
+        ticker.lastPrice,
+        ticker.high24h,
+        ticker.low24h,
       );
+      if (ticker.athDistance === undefined) ticker.athDistance = ext.athDistance;
+      if (ticker.atlDistance === undefined) ticker.atlDistance = ext.atlDistance;
+    }
+    if (!ticker.volumesByTimeframe) {
+      ticker.volumesByTimeframe =
+        reuseMediumDerived && prevTicker?.volumesByTimeframe
+          ? prevTicker.volumesByTimeframe
+          : this.candleEngine.computeVolumesByTimeframe(
+              ticker.exchange,
+              ticker.marketType,
+              ticker.symbol,
+              ticker.volumeUsd,
+            );
     }
     if (ticker.openInterest !== undefined && !ticker.oiChangesByTimeframe) {
-      ticker.oiChangesByTimeframe = this.candleEngine.computeOiChangesByTimeframe(
-        ticker.exchange,
-        ticker.marketType,
-        ticker.symbol,
-        ticker.openInterest
-      );
+      ticker.oiChangesByTimeframe =
+        reuseMediumDerived && prevTicker?.oiChangesByTimeframe
+          ? prevTicker.oiChangesByTimeframe
+          : this.candleEngine.computeOiChangesByTimeframe(
+              ticker.exchange,
+              ticker.marketType,
+              ticker.symbol,
+              ticker.openInterest,
+            );
     }
     if (!ticker.sparkline) {
-      ticker.sparkline = this.candleEngine.getSparkline(
-        ticker.exchange,
-        ticker.marketType,
-        ticker.symbol
-      );
+      ticker.sparkline =
+        reuseSlowDerived && prevTicker?.sparkline
+          ? prevTicker.sparkline
+          : this.candleEngine.getSparkline(
+              ticker.exchange,
+              ticker.marketType,
+              ticker.symbol,
+            );
+    }
+    if (!reuseSlowDerived || !reuseMediumDerived) {
+      this.derivedAtMap.set(key, {
+        slowAt: reuseSlowDerived && derivedAt ? derivedAt.slowAt : now,
+        mediumAt: reuseMediumDerived && derivedAt ? derivedAt.mediumAt : now,
+      });
     }
 
+    ticker.dataFreshness = 'LIVE';
+    ticker.isLive = true;
     this.tickerKeys.add(key);
     this.tickersCache.set(key, ticker);
+    this.dirtyTickerKeys.add(key);
+  }
+
+  public drainDirtyTickers(): MarketTicker[] {
+    if (this.dirtyTickerKeys.size === 0) return [];
+    const dirty: MarketTicker[] = [];
+    for (const key of this.dirtyTickerKeys) {
+      const t = this.tickersCache.get(key);
+      if (t) dirty.push(t);
+    }
+    this.dirtyTickerKeys.clear();
+    return dirty;
   }
 
   public async updateOrderBook(orderBook: OrderBookSnapshot): Promise<void> {
@@ -125,18 +206,26 @@ export class MarketStateService {
   }
 
   private async getCachedBlacklist(): Promise<Array<{ symbol?: string | null; exchange?: string | null; category?: string | null }>> {
+    if (!isDbReady()) return this.blacklistCache;
     const now = Date.now();
     if (now - this.blacklistLoadedAt < this.BLACKLIST_TTL_MS) {
       return this.blacklistCache;
     }
     if (!this.blacklistRefreshInFlight) {
-      this.blacklistRefreshInFlight = blacklistRepo.findAll().then((rows) => {
-        this.blacklistCache = rows;
-        this.blacklistLoadedAt = Date.now();
-        return rows;
-      }).finally(() => {
-        this.blacklistRefreshInFlight = null;
-      });
+      this.blacklistRefreshInFlight = blacklistRepo
+        .findAll()
+        .then((rows) => {
+          this.blacklistCache = rows;
+          this.blacklistLoadedAt = Date.now();
+          return rows;
+        })
+        .catch(() => {
+          this.blacklistLoadedAt = Date.now();
+          return this.blacklistCache;
+        })
+        .finally(() => {
+          this.blacklistRefreshInFlight = null;
+        });
     }
     return this.blacklistRefreshInFlight;
   }
@@ -173,8 +262,8 @@ export class MarketStateService {
   }
 
   private freshnessThresholds(category?: string): { staleMs: number; deadMs: number } {
-    if (category === 'STOCKS') return { staleMs: 35000, deadMs: 90000 };
-    return { staleMs: 6000, deadMs: 30000 };
+    if (category === 'STOCKS') return { staleMs: 60_000, deadMs: 180_000 };
+    return { staleMs: 45_000, deadMs: 120_000 };
   }
 
   private enrichFreshness(t: MarketTicker): MarketTicker {
@@ -249,11 +338,32 @@ export class MarketStateService {
   }
 
   public async filterTickers(filters: ScreenerFilters): Promise<MarketTicker[]> {
-    const allTickers = await this.getAllTickers();
+    // Fast path: when filtering by specific exchange(s) or single venue, pre-filter from the
+    // map before cloning/enriching freshness so Stage 1 requests (~500 tickers) skip cloning 28k+ items.
+    const hasNarrowExchanges = Boolean(filters.exchanges && filters.exchanges.length > 0);
+    const hasSingleVenue = Boolean(filters.requiredVenues && filters.requiredVenues.length === 1);
+    let allTickers: MarketTicker[];
+    if ((hasNarrowExchanges || hasSingleVenue) && !filters.excludeBaseAcrossVenues) {
+      const exSet = hasNarrowExchanges ? new Set(filters.exchanges) : null;
+      const singleVenue = hasSingleVenue ? filters.requiredVenues![0] : null;
+      const mtFilter = filters.marketType && filters.marketType !== 'ALL' ? filters.marketType : null;
+      const now = Date.now();
+      const ttlMs = config.cache.tickerTtlSeconds * 1000;
+      allTickers = [];
+      for (const t of this.tickersCache.values()) {
+        if (now - t.timestamp > ttlMs) continue;
+        if (singleVenue && (t.exchange !== singleVenue.exchange || t.marketType !== singleVenue.marketType)) continue;
+        if (exSet && !exSet.has(t.exchange)) continue;
+        if (mtFilter && t.marketType !== mtFilter) continue;
+        allTickers.push(this.enrichFreshness(t));
+      }
+    } else {
+      allTickers = await this.getAllTickers();
+    }
     let list = allTickers;
 
     if (filters.hideBlacklisted) {
-      const blacklist = await blacklistRepo.findAll();
+      const blacklist = await this.getCachedBlacklist();
       if (blacklist.length > 0) {
         list = list.filter((t) => !this.matchesBlacklist(blacklist, t.symbol, t.exchange, t.category));
       }
@@ -318,12 +428,31 @@ export class MarketStateService {
     if (filters.excludedExchanges && filters.excludedExchanges.length > 0) {
       const excludedExSet = new Set(filters.excludedExchanges);
       const excludedBaseAssets = new Set<string>();
-      for (const t of allTickers) {
-        if (excludedExSet.has(t.exchange)) {
-          excludedBaseAssets.add(normalizeBase(t));
+      if (filters.excludeBaseAcrossVenues) {
+        for (const t of allTickers) {
+          if (excludedExSet.has(t.exchange)) {
+            excludedBaseAssets.add(normalizeBase(t));
+          }
         }
       }
       list = list.filter(t => !excludedExSet.has(t.exchange) && !excludedBaseAssets.has(normalizeBase(t)));
+    }
+
+    if (filters.excludedVenues && filters.excludedVenues.length > 0) {
+      const excludedVenueKeys = new Set<string>(
+        filters.excludedVenues.map((v) => `${v.exchange}:${v.marketType}`),
+      );
+      const excludedVenueBases = new Set<string>();
+      if (filters.excludeBaseAcrossVenues) {
+        for (const t of allTickers) {
+          if (excludedVenueKeys.has(`${t.exchange}:${t.marketType}`)) {
+            excludedVenueBases.add(normalizeBase(t));
+          }
+        }
+      }
+      list = list.filter(
+        (t) => !excludedVenueKeys.has(`${t.exchange}:${t.marketType}`) && !excludedVenueBases.has(normalizeBase(t)),
+      );
     }
 
     if (filters.quoteAssets && filters.quoteAssets.length > 0) {
@@ -355,7 +484,8 @@ export class MarketStateService {
         (filters.changeMin !== undefined && filters.changeMin < 0) ||
         (filters.changeMax !== undefined && filters.changeMax < 0);
       list = list.filter(t => {
-        const ch = (t.changesByTimeframe && t.changesByTimeframe[changeTf] !== undefined) ? t.changesByTimeframe[changeTf]! : t.percentageChange;
+        const ch =
+          t.changesByTimeframe?.[changeTf] ?? (changeTf === '1d' ? t.percentageChange : 0);
         if (dir === 'UP') {
           if (ch <= 0) return false;
           if (filters.changeMin !== undefined && ch < filters.changeMin) return false;

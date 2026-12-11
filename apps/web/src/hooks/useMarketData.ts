@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchActiveWalls,
   fetchConnectorHealth,
@@ -10,10 +10,11 @@ import {
   updateWallConfig,
 } from '@/lib/api';
 import { WALL_ENGINE_DEFAULTS } from '@/lib/constants';
-import type { ActionResult, ConnectorStatus, DetectedWall, MarketTicker, UserSettings } from '@/types/index';
+import type { ActionResult, ConnectorStatus, DetectedWall, ExchangeId, MarketTicker, MarketType, UserSettings } from '@/types/index';
 
 export interface UseMarketDataResult {
   tickers: MarketTicker[];
+  tickersLoading: boolean;
   setTickers: React.Dispatch<React.SetStateAction<MarketTicker[]>>;
   activeWalls: DetectedWall[];
   setActiveWalls: React.Dispatch<React.SetStateAction<DetectedWall[]>>;
@@ -29,8 +30,9 @@ export interface UseMarketDataResult {
   handleToggleAggregation: () => Promise<void>;
 }
 
-export function useMarketData(enabled: boolean): UseMarketDataResult {
-  const [tickers, setTickers] = useState<MarketTicker[]>([]);
+export function useMarketData(enabled: boolean, fetchSettings = enabled): UseMarketDataResult {
+  const [tickers, setTickersState] = useState<MarketTicker[]>([]);
+  const [tickersLoading, setTickersLoading] = useState<boolean>(true);
   const [activeWalls, setActiveWalls] = useState<DetectedWall[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [connectors, setConnectors] = useState<ConnectorStatus[]>([]);
@@ -40,22 +42,125 @@ export function useMarketData(enabled: boolean): UseMarketDataResult {
     WALL_ENGINE_DEFAULTS.crossExchangeAggregation,
   );
 
+  const tickerCountRef = useRef<number>(0);
+  const lastTickerSyncAtRef = useRef<number>(0);
+
+  const setTickers: React.Dispatch<React.SetStateAction<MarketTicker[]>> = useCallback((action) => {
+    setTickersState((prev) => {
+      const next = typeof action === 'function' ? action(prev) : action;
+      if (next.length > 0) {
+        tickerCountRef.current = next.length;
+        lastTickerSyncAtRef.current = Date.now();
+        setTickersLoading(false);
+        return next;
+      }
+      return prev.length > 0 ? prev : next;
+    });
+  }, []);
+
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
 
-    Promise.allSettled([
-      fetchTickers().then((d) => !cancelled && setTickers(d)),
-      fetchActiveWalls().then((d) => !cancelled && setActiveWalls(d)),
-      fetchUserSettings().then((d) => {
-        if (cancelled) return;
-        setSettings(d);
-        setMinVolumeUsd(d.wallMinVolumeDefaultUsd);
-        setMaxDistancePercent(d.wallDistanceDefaultPercent);
-        setCrossExchangeAggregation(d.defaultCrossExchangeAggregation);
-      }),
+    let fullTickersLoaded = false;
+
+    const loadFullTickers = () =>
+      fetchTickers()
+        .then((all) => {
+          if (cancelled) return;
+          if (all.length > 0) {
+            fullTickersLoaded = true;
+            startTransition(() => {
+              setTickers(all);
+              setTickersLoading(false);
+            });
+          } else if (tickerCountRef.current === 0) {
+            setTickersLoading(false);
+          }
+        })
+        .catch(() => {
+          if (!cancelled && tickerCountRef.current === 0) setTickersLoading(false);
+        });
+
+    // Stage 1: Fetch the active URL venue slice (e.g. ?venues=GATE:FUTURES) or default Binance Futures
+    // (~500 tickers, <30ms) for instant first paint before upgrading to the full 28k+ catalog.
+    let fastFilter: { exchanges?: ExchangeId[]; marketType?: MarketType; requiredVenues?: Array<{ exchange: ExchangeId; marketType: MarketType }> } = {
+      exchanges: ['BINANCE'],
+      marketType: 'FUTURES',
+    };
+    if (typeof window !== 'undefined') {
+      const venuesParam = new URLSearchParams(window.location.search).get('venues');
+      if (venuesParam && venuesParam !== 'all') {
+        const parsedVenues = venuesParam
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((entry) => {
+            const [ex, mt] = entry.split(':');
+            if (!ex || (mt !== 'SPOT' && mt !== 'FUTURES')) return null;
+            return { exchange: ex.toUpperCase() as ExchangeId, marketType: mt as MarketType };
+          })
+          .filter((v): v is { exchange: ExchangeId; marketType: MarketType } => v !== null);
+        if (parsedVenues.length > 0) {
+          fastFilter = { requiredVenues: parsedVenues };
+        }
+      }
+    }
+
+    const fastTickersTask = fetchTickers(fastFilter)
+      .then((fast) => {
+        if (cancelled || fullTickersLoaded) return;
+        if (fast.length > 0) {
+          setTickers((prev) => (prev.length === 0 ? fast : prev));
+          setTickersLoading(false);
+        }
+      })
+      .catch(() => {});
+
+    // Stage 2: Fetch full multi-exchange catalog shortly after Stage 1 starts so Stage 1 paints immediately.
+    const fullTickersTask = new Promise<void>((resolve) => {
+      window.setTimeout(() => {
+        if (cancelled) {
+          resolve();
+          return;
+        }
+        void loadFullTickers().finally(resolve);
+      }, 120);
+    });
+
+    const tasks: Promise<unknown>[] = [
+      fastTickersTask,
+      fullTickersTask,
+      fetchActiveWalls().then((d) => !cancelled && d.length > 0 && setActiveWalls(d)),
       fetchConnectorHealth().then((d) => !cancelled && setConnectors(d)),
-    ]);
+    ];
+    if (fetchSettings) {
+      tasks.push(
+        fetchUserSettings().then((d) => {
+          if (cancelled) return;
+          setSettings(d);
+          setMinVolumeUsd(d.wallMinVolumeDefaultUsd);
+          setMaxDistancePercent(d.wallDistanceDefaultPercent);
+          setCrossExchangeAggregation(d.defaultCrossExchangeAggregation);
+        }),
+      );
+    }
+    Promise.allSettled(tasks);
+
+    // Resilient fallback sync: retry quickly while catalog is empty, or refresh if SSE is silent >12s.
+    const fallbackSyncTimer = setInterval(() => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const staleMs = Date.now() - lastTickerSyncAtRef.current;
+      if (tickerCountRef.current === 0 || staleMs > 45_000) {
+        void loadFullTickers();
+        fetchActiveWalls()
+          .then((d) => {
+            if (!cancelled) setActiveWalls(d);
+          })
+          .catch(() => {});
+      }
+    }, 4_000);
 
     const healthTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -64,9 +169,10 @@ export function useMarketData(enabled: boolean): UseMarketDataResult {
 
     return () => {
       cancelled = true;
+      clearInterval(fallbackSyncTimer);
       clearInterval(healthTimer);
     };
-  }, [enabled]);
+  }, [enabled, fetchSettings, setTickers]);
 
   const handleSaveSettings = useCallback(async (patch: Partial<UserSettings>): Promise<ActionResult> => {
     try {
@@ -93,32 +199,37 @@ export function useMarketData(enabled: boolean): UseMarketDataResult {
 
   const handleUpdateMinVolume = useCallback(async (value: number): Promise<void> => {
     setMinVolumeUsd(value);
+    if (!fetchSettings) return;
     try {
       await updateWallConfig({ minVolumeUsd: value });
     } catch (err) {
       console.error('Wall config update failed:', err);
     }
-  }, []);
+  }, [fetchSettings]);
 
   const handleUpdateMaxDistance = useCallback(async (value: number): Promise<void> => {
     setMaxDistancePercent(value);
+    if (!fetchSettings) return;
     try {
       await updateWallConfig({ maxDistancePercent: value });
     } catch (err) {
       console.error('Wall config update failed:', err);
     }
-  }, []);
+  }, [fetchSettings]);
 
   const handleToggleAggregation = useCallback(async (): Promise<void> => {
     setCrossExchangeAggregation((prev) => {
       const next = !prev;
-      updateWallConfig({ crossExchangeAggregation: next }).catch(() => {});
+      if (fetchSettings) {
+        updateWallConfig({ crossExchangeAggregation: next }).catch(() => {});
+      }
       return next;
     });
-  }, []);
+  }, [fetchSettings]);
 
   return {
     tickers,
+    tickersLoading,
     setTickers,
     activeWalls,
     setActiveWalls,

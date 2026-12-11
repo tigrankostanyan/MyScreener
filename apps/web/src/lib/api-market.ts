@@ -12,6 +12,9 @@ import type {
 } from '@/types/index';
 import { authFetch, safeFetch } from './api-core';
 
+const inFlightTickerFetches = new Map<string, Promise<MarketTicker[]>>();
+const recentTickerCache = new Map<string, { data: MarketTicker[]; ts: number }>();
+
 export async function fetchTickers(filters?: Partial<ScreenerFilters>, limit?: number): Promise<MarketTicker[]> {
   const params = new URLSearchParams();
   if (filters) {
@@ -20,6 +23,13 @@ export async function fetchTickers(filters?: Partial<ScreenerFilters>, limit?: n
     if (filters.marketType && filters.marketType !== 'ALL') params.set('marketType', filters.marketType);
     if (filters.exchanges && filters.exchanges.length > 0) params.set('exchanges', filters.exchanges.join(','));
     if (filters.excludedExchanges && filters.excludedExchanges.length > 0) params.set('excludedExchanges', filters.excludedExchanges.join(','));
+    if (filters.excludedVenues && filters.excludedVenues.length > 0) {
+      params.set(
+        'excludedVenues',
+        filters.excludedVenues.map((v) => `${v.exchange}:${v.marketType}`).join(','),
+      );
+    }
+    if (filters.excludeBaseAcrossVenues) params.set('excludeBaseAcrossVenues', '1');
     if (filters.requiredVenues && filters.requiredVenues.length > 0) {
       params.set(
         'requiredVenues',
@@ -60,8 +70,25 @@ export async function fetchTickers(filters?: Partial<ScreenerFilters>, limit?: n
     if (filters.sortOrder) params.set('sortOrder', filters.sortOrder);
   }
   if (limit !== undefined && limit > 0) params.set('limit', String(limit));
-  const json = await safeFetch<{ count: number; data: MarketTicker[] }>(`/api/market/tickers?${params.toString()}`, undefined, { count: 0, data: [] });
-  return json?.data || [];
+  const url = `/api/market/tickers?${params.toString()}`;
+  const cached = recentTickerCache.get(url);
+  if (cached && Date.now() - cached.ts < 2500) {
+    return cached.data;
+  }
+  const existing = inFlightTickerFetches.get(url);
+  if (existing) return existing;
+
+  const req = safeFetch<{ count: number; data: MarketTicker[] }>(url, undefined, { count: 0, data: [] })
+    .then((json) => {
+      const data = json?.data || [];
+      if (data.length > 0) recentTickerCache.set(url, { data, ts: Date.now() });
+      return data;
+    })
+    .finally(() => {
+      inFlightTickerFetches.delete(url);
+    });
+  inFlightTickerFetches.set(url, req);
+  return req;
 }
 
 export interface SymbolDetail {
@@ -83,12 +110,22 @@ export async function fetchSymbolDetail(
   );
 }
 
+const inFlightWallFetches = new Map<string, Promise<DetectedWall[]>>();
+
 export async function fetchActiveWalls(symbol?: string, marketType?: MarketType): Promise<DetectedWall[]> {
   const params = new URLSearchParams();
   if (symbol) params.set('symbol', symbol);
   if (marketType) params.set('marketType', marketType);
-  const json = await safeFetch<{ count: number; data: DetectedWall[] }>(`/api/walls/active?${params.toString()}`, undefined, { count: 0, data: [] });
-  return json?.data || [];
+  const url = `/api/walls/active?${params.toString()}`;
+  const existing = inFlightWallFetches.get(url);
+  if (existing) return existing;
+  const req = safeFetch<{ count: number; data: DetectedWall[] }>(url, undefined, { count: 0, data: [] })
+    .then((json) => json?.data || [])
+    .finally(() => {
+      inFlightWallFetches.delete(url);
+    });
+  inFlightWallFetches.set(url, req);
+  return req;
 }
 
 export async function fetchWallHistory(
@@ -124,7 +161,28 @@ export async function updateWallConfig(config: Partial<WallConfig>): Promise<Wal
 }
 
 const CANDLE_CACHE_MAX = 400;
+const CANDLE_MAX_CONCURRENT = 6;
 const candleClientCache = new Map<string, { data: Candle[]; ts: number }>();
+const inFlightCandleFetches = new Map<string, Promise<Candle[]>>();
+let activeCandleRequests = 0;
+const candleQueue: Array<() => void> = [];
+
+function runQueuedCandleFetch<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeCandleRequests++;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeCandleRequests--;
+          const next = candleQueue.shift();
+          if (next) next();
+        });
+    };
+    if (activeCandleRequests < CANDLE_MAX_CONCURRENT) start();
+    else candleQueue.push(start);
+  });
+}
 
 function candleCacheKey(
   symbol: string,
@@ -166,28 +224,46 @@ export async function fetchCandles(
   marketType: MarketType = 'SPOT',
   timeframe: string = '1h',
   limit = 60,
-  signal?: AbortSignal,
+  _signal?: AbortSignal,
 ): Promise<Candle[]> {
   const cached = getCachedCandles(symbol, exchange, marketType, timeframe, limit);
   if (cached && cached.length >= 2) {
     return cached;
   }
 
-  const json = await safeFetch<{ candles: Candle[] }>(
-    `/api/market/candles/${encodeURIComponent(symbol)}?exchange=${encodeURIComponent(exchange)}&marketType=${encodeURIComponent(marketType)}&timeframe=${encodeURIComponent(timeframe)}&limit=${limit}`,
-    signal ? { signal } : undefined,
-    { candles: [] },
-  );
-  const candles = json?.candles || [];
-  if (candles.length >= 2 && !signal?.aborted) {
-    const key = candleCacheKey(symbol, exchange, marketType, timeframe, limit);
-    if (candleClientCache.size >= CANDLE_CACHE_MAX) {
-      const oldest = candleClientCache.keys().next().value;
-      if (oldest) candleClientCache.delete(oldest);
-    }
-    candleClientCache.set(key, { data: candles, ts: Date.now() });
+  const key = candleCacheKey(symbol, exchange, marketType, timeframe, limit);
+  const existing = inFlightCandleFetches.get(key);
+  if (existing) {
+    return existing;
   }
-  return candles;
+
+  // Never bind a single caller's AbortSignal to the shared in-flight request: otherwise React
+  // StrictMode double-mounts or rank shifts abort the shared promise and leave mounted tiles
+  // stuck with [] ("Loading live candlesticks...") forever.
+  const req = runQueuedCandleFetch(() =>
+    safeFetch<{ candles: Candle[] }>(
+      `/api/market/candles/${encodeURIComponent(symbol)}?exchange=${encodeURIComponent(exchange)}&marketType=${encodeURIComponent(marketType)}&timeframe=${encodeURIComponent(timeframe)}&limit=${limit}`,
+      undefined,
+      { candles: [] },
+    ),
+  )
+    .then((json) => {
+      const candles = json?.candles || [];
+      if (candles.length >= 2) {
+        if (candleClientCache.size >= CANDLE_CACHE_MAX) {
+          const oldest = candleClientCache.keys().next().value;
+          if (oldest) candleClientCache.delete(oldest);
+        }
+        candleClientCache.set(key, { data: candles, ts: Date.now() });
+      }
+      return candles;
+    })
+    .finally(() => {
+      inFlightCandleFetches.delete(key);
+    });
+
+  inFlightCandleFetches.set(key, req);
+  return req;
 }
 
 export interface WhaleTradeItem {
@@ -319,4 +395,64 @@ export async function fetchWhaleFlows(params?: {
     summary: { totalInflowUsd: 0, totalOutflowUsd: 0, netFlowUsd: 0, stablecoinInflowUsd: 0, dexVolumeUsd: 0, count: 0 },
     flows: [],
   });
+}
+
+export interface ArbRatioVerification {
+  days: number;
+  overlapDays: number;
+  medianRatio: number | null;
+  minRatio: number | null;
+  maxRatio: number | null;
+  minAbsSpreadPct?: number | null;
+  isPeggedToOne: boolean;
+  sourceTimeframe?: '1d' | '1h';
+  checkedAt: number;
+}
+
+export interface ArbRatioPairInput {
+  id: string;
+  buySymbol: string;
+  buyExchange: ExchangeId;
+  buyMarketType: MarketType;
+  sellSymbol: string;
+  sellExchange: ExchangeId;
+  sellMarketType: MarketType;
+}
+
+export async function fetchArbRatio(params: {
+  buySymbol: string;
+  buyExchange: ExchangeId;
+  buyMarketType: MarketType;
+  sellSymbol: string;
+  sellExchange: ExchangeId;
+  sellMarketType: MarketType;
+  days?: number;
+}): Promise<ArbRatioVerification | null> {
+  const qs = new URLSearchParams({
+    buySymbol: params.buySymbol,
+    buyExchange: params.buyExchange,
+    buyMarketType: params.buyMarketType,
+    sellSymbol: params.sellSymbol,
+    sellExchange: params.sellExchange,
+    sellMarketType: params.sellMarketType,
+    days: String(params.days ?? 15),
+  });
+  return safeFetch<ArbRatioVerification | null>(`/api/market/arb-ratio?${qs.toString()}`, undefined, null);
+}
+
+export async function fetchArbRatiosBatch(
+  pairs: ArbRatioPairInput[],
+  days = 15,
+): Promise<Record<string, ArbRatioVerification>> {
+  if (pairs.length === 0) return {};
+  const res = await safeFetch<{ results?: Record<string, ArbRatioVerification> }>(
+    '/api/market/arb-ratios',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pairs, days }),
+    },
+    { results: {} },
+  );
+  return res?.results || {};
 }

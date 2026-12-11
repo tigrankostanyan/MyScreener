@@ -99,6 +99,22 @@ export const ScreenerBottomBar: React.FC<ScreenerBottomBarProps> = ({
         onRemove: () => setFilters((p) => ({ ...p, excludedExchanges: [] })),
       });
     }
+    if (filters.excludedVenues && filters.excludedVenues.length > 0) {
+      chips.push({
+        key: 'excludedVenues',
+        label: t('screener.bottom.exclude', {
+          exchanges: filters.excludedVenues
+            .map(
+              (v) =>
+                `${EXCHANGE_LABELS[v.exchange]} ${
+                  v.marketType === 'FUTURES' ? t('screener.market.futures') : t('screener.market.spot')
+                }`,
+            )
+            .join(', '),
+        }),
+        onRemove: () => setFilters((p) => ({ ...p, excludedVenues: [] })),
+      });
+    }
     if (filters.excludedSymbols && filters.excludedSymbols.length > 0) {
       chips.push({
         key: 'excludedSymbols',

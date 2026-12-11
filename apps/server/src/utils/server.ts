@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import type { Server as HttpServer } from 'http';
 import DB from '../models/index.js';
-import { initDb, closeDb } from './db.js';
+import { initDb, closeDb, isDbReady } from './db.js';
 import { sessionRepo, wallRepo } from '../repositories/index.js';
 import { seedAdmin } from '../services/auth/AdminSeeder.js';
 import { AuthService } from '../services/auth/AuthService.js';
@@ -50,12 +50,12 @@ function wireDomainEvents(): NodeJS.Timeout[] {
   const metrics = MetricsService.getInstance();
   const tradingService = TradingService.getInstance();
 
-  notificationWorker.start(1000);
-
   connectorManager.onTicker((ticker: MarketTicker) => {
     metrics.inc('market_tickers_total', { exchange: ticker.exchange });
     marketState.updateTicker(ticker).catch((err) => console.error('[Ticker] Error:', err));
-    alertEngine.evaluateTicker(ticker).catch((err) => console.error('[Alert] Ticker eval error:', err));
+    if (isDbReady()) {
+      alertEngine.evaluateTicker(ticker).catch((err) => console.error('[Alert] Ticker eval error:', err));
+    }
   });
 
   connectorManager.onOrderBook((orderBook) => {
@@ -70,7 +70,9 @@ function wireDomainEvents(): NodeJS.Timeout[] {
   wallEngine.onWallEvent((wall: DetectedWall, eventType: string) => {
     metrics.inc('wall_events_total', { eventType });
     if (eventType === 'CONFIRMED') {
-      alertEngine.evaluateWall(wall).catch((err) => console.error('[Alert] Wall eval error:', err));
+      if (isDbReady()) {
+        alertEngine.evaluateWall(wall).catch((err) => console.error('[Alert] Wall eval error:', err));
+      }
       sseManager.broadcastAll('wall_event', { wall, eventType });
     } else if (eventType === 'FILLED' || (eventType === 'REMOVED' && wall.durationSeconds >= 10)) {
       sseManager.broadcastAll('wall_event', { wall, eventType });
@@ -117,27 +119,47 @@ function wireDomainEvents(): NodeJS.Timeout[] {
       if (broadcastingTickers || sseManager.getActiveClientCount() === 0) return;
       broadcastingTickers = true;
       try {
-        const tickers = await marketState.getAllTickers();
-        const grouped = new Map<string, typeof tickers>();
-        for (const t of tickers) {
-          const bucket = grouped.get(t.exchange);
-          if (bucket) {
-            bucket.push(t);
-          } else {
-            grouped.set(t.exchange, [t]);
+        const dirty = marketState.drainDirtyTickers();
+        if (sseManager.hasClientsNeedingFullSnapshot()) {
+          const tickers = await marketState.getAllTickers();
+          if (tickers.length > 0) {
+            const grouped = new Map<string, typeof tickers>();
+            for (const t of tickers) {
+              const bucket = grouped.get(t.exchange);
+              if (bucket) {
+                bucket.push(t);
+              } else {
+                grouped.set(t.exchange, [t]);
+              }
+            }
+            sseManager.broadcastTickers(tickers, grouped);
           }
+        } else if (dirty.length > 0) {
+          sseManager.broadcastDirtyTickers(dirty);
         }
-        sseManager.broadcastTickers(tickers, grouped);
       } catch (err) {
         console.error('[SSE] Broadcast tickers error:', err);
       } finally {
         broadcastingTickers = false;
       }
-    }, 200),
+    }, 300),
+  );
+
+  timers.push(
+    setInterval(() => {
+      if (sseManager.getActiveClientCount() === 0) return;
+      try {
+        const activeWalls = wallEngine.getActiveWalls();
+        sseManager.broadcastAll('walls_snapshot', activeWalls);
+      } catch (err) {
+        console.error('[SSE] Broadcast walls error:', err);
+      }
+    }, 5000),
   );
 
   timers.push(
     setInterval(async () => {
+      if (!isDbReady()) return;
       try {
         await sessionRepo.cleanupExpired();
       } catch (e: any) {
@@ -148,6 +170,7 @@ function wireDomainEvents(): NodeJS.Timeout[] {
 
   timers.push(
     setInterval(async () => {
+      if (!isDbReady()) return;
       try {
         await wallRepo.cleanOldHistory(90);
       } catch (e: any) {
@@ -158,6 +181,7 @@ function wireDomainEvents(): NodeJS.Timeout[] {
 
   timers.push(
     setInterval(async () => {
+      if (!isDbReady()) return;
       try {
         await tradingService.refreshOpenOrders();
       } catch (e: any) {
@@ -239,18 +263,20 @@ export function startServer(app: Express): typeof DB {
     });
   };
 
+  timers = wireDomainEvents();
+  listenWithRetry();
+
   const connectWithRetry = (attempt = 1) => {
     initDb()
       .then(async () => {
         console.log('DB connection ready');
         await seedAdmin(AuthService.getInstance());
-        timers = wireDomainEvents();
-        listenWithRetry();
+        NotificationWorker.getInstance().start(1000);
       })
       .catch((e: any) => {
         const delay = Math.min(DB_RETRY_MAX_DELAY_MS, attempt * 3000);
         console.error(
-          `DB init failed (attempt ${attempt}): ${e?.message || e}. Retrying in ${delay}ms`,
+          `DB init failed (attempt ${attempt}): ${e?.message || e}. Retrying in ${delay}ms (market feeds remain active)`,
         );
         setTimeout(() => connectWithRetry(attempt + 1), delay);
       });

@@ -13,13 +13,14 @@ interface FilterMarketSectionProps {
   updateFilters: React.Dispatch<React.SetStateAction<ScreenerFilters>>;
 }
 
-export const FilterMarketSection: React.FC<FilterMarketSectionProps> = ({
+export const FilterMarketSection = React.memo<FilterMarketSectionProps>(({
   draft,
   updateFilters,
 }) => {
   const { t } = useI18n();
   const selectedExchanges = draft.exchanges ?? [];
   const excludedExchanges = draft.excludedExchanges ?? [];
+  const excludedVenues = draft.excludedVenues ?? [];
   const requiredVenues = draft.requiredVenues ?? [];
   const selectedQuotes = draft.quoteAssets ?? [];
 
@@ -40,7 +41,7 @@ export const FilterMarketSection: React.FC<FilterMarketSectionProps> = ({
       activeCount={
         (draft.marketType !== 'ALL' ? 1 : 0) +
         (selectedExchanges.length > 0 ? 1 : 0) +
-        (excludedExchanges.length > 0 ? 1 : 0) +
+        (excludedExchanges.length > 0 || excludedVenues.length > 0 ? 1 : 0) +
         (requiredVenues.length > 0 ? 1 : 0) +
         (selectedQuotes.length > 0 ? 1 : 0)
       }
@@ -51,7 +52,16 @@ export const FilterMarketSection: React.FC<FilterMarketSectionProps> = ({
             <button
               key={mt}
               type="button"
-              onClick={() => updateFilters((prev) => ({ ...prev, marketType: mt }))}
+              onClick={() =>
+                updateFilters((prev) => ({
+                  ...prev,
+                  marketType: mt,
+                  requiredVenues:
+                    mt === 'ALL'
+                      ? prev.requiredVenues
+                      : (prev.requiredVenues ?? []).filter((v) => v.marketType === mt),
+                }))
+              }
               className={`h-9 rounded-lg text-xs font-semibold transition cursor-pointer border ${
                 draft.marketType === mt
                   ? 'bg-accent text-white border-accent shadow-sm'
@@ -100,4 +110,5 @@ export const FilterMarketSection: React.FC<FilterMarketSectionProps> = ({
       </FormField>
     </FilterSection>
   );
-};
+});
+FilterMarketSection.displayName = 'FilterMarketSection';

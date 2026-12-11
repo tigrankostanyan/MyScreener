@@ -2,6 +2,20 @@ import type { BlacklistEntry, MarketTicker, ScreenerFilters } from '@/types/inde
 import { isSymbolBlacklisted } from '@/lib/blacklist';
 import { computeCommonVenueBases, normalizeBaseAsset } from './venueFilter';
 
+const TF_MS: Record<string, number> = {
+  '5s': 5_000,
+  '15s': 15_000,
+  '30s': 30_000,
+  '1m': 60_000,
+  '5m': 300_000,
+  '15m': 900_000,
+  '30m': 1_800_000,
+  '1h': 3_600_000,
+  '4h': 14_400_000,
+  '1d': 86_400_000,
+};
+const DAY_MS = 86_400_000;
+
 export function filterAndSortTickers(
   tickers: MarketTicker[],
   filters: ScreenerFilters,
@@ -18,6 +32,10 @@ export function filterAndSortTickers(
   const excludedExchangeSet =
     filters.excludedExchanges && filters.excludedExchanges.length > 0
       ? new Set(filters.excludedExchanges)
+      : null;
+  const excludedVenueKeys =
+    filters.excludedVenues && filters.excludedVenues.length > 0
+      ? new Set(filters.excludedVenues.map((v) => `${v.exchange}:${v.marketType}`))
       : null;
   const requiredVenues = filters.requiredVenues && filters.requiredVenues.length > 0 ? filters.requiredVenues : null;
   const requiredVenueKeys = requiredVenues
@@ -38,11 +56,15 @@ export function filterAndSortTickers(
       ? computeCommonVenueBases(tickers, requiredVenues)
       : null;
 
-  const baseAssetsOnExcludedExchanges = excludedExchangeSet ? new Set<string>() : null;
-  if (excludedExchangeSet && baseAssetsOnExcludedExchanges) {
+  const baseAssetsOnExcludedExchanges =
+    filters.excludeBaseAcrossVenues && (excludedExchangeSet || excludedVenueKeys) ? new Set<string>() : null;
+  if (baseAssetsOnExcludedExchanges) {
     for (let i = 0; i < tickers.length; i++) {
       const t = tickers[i];
-      if (excludedExchangeSet.has(t.exchange)) {
+      if (
+        (excludedExchangeSet && excludedExchangeSet.has(t.exchange)) ||
+        (excludedVenueKeys && excludedVenueKeys.has(`${t.exchange}:${t.marketType}`))
+      ) {
         baseAssetsOnExcludedExchanges.add(normalizeBaseAsset(t));
       }
     }
@@ -62,6 +84,12 @@ export function filterAndSortTickers(
       : null;
   const checkBlacklist = Boolean(filters.hideBlacklisted && blacklist.length > 0);
 
+  // Volume spike: rolling volume in the chosen timeframe vs. the average volume of the same
+  // window implied by 24h volume. +100% means twice the usual pace.
+  const spikeMin = filters.volumeSpikeMinPercent;
+  const spikeTf = filters.volumeSpikeTimeframe || '5m';
+  const spikeWindowShare = (TF_MS[spikeTf] ?? 300_000) / DAY_MS;
+
   const filtered: MarketTicker[] = [];
   for (let i = 0; i < tickers.length; i++) {
     const t = tickers[i];
@@ -75,6 +103,7 @@ export function filterAndSortTickers(
     }
     if (targetCat && t.category !== targetCat) continue;
     if (excludedExchangeSet && excludedExchangeSet.has(t.exchange)) continue;
+    if (excludedVenueKeys && excludedVenueKeys.has(`${t.exchange}:${t.marketType}`)) continue;
     if (baseAssetsOnExcludedExchanges && baseAssetsOnExcludedExchanges.has(normalizeBaseAsset(t))) continue;
     if (quoteSet && !quoteSet.has((t.quoteAsset || '').toUpperCase())) continue;
     if (
@@ -97,7 +126,7 @@ export function filterAndSortTickers(
     if (filters.priceMin !== undefined && t.lastPrice < filters.priceMin) continue;
     if (filters.priceMax !== undefined && t.lastPrice > filters.priceMax) continue;
 
-    const ch = t.changesByTimeframe?.[changeTf] ?? 0;
+    const ch = t.changesByTimeframe?.[changeTf] ?? (changeTf === '1d' ? t.percentageChange : 0);
     if (filters.changeMin !== undefined || filters.changeMax !== undefined) {
       const dir = filters.changeDirection ?? 'ANY';
       const hasNegativeBound =
@@ -119,7 +148,14 @@ export function filterAndSortTickers(
       }
     }
 
-    const vol = t.volumesByTimeframe?.[volTf] ?? 0;
+    if (spikeMin !== undefined) {
+      const baseline = t.volumeUsd * spikeWindowShare;
+      const cur = t.volumesByTimeframe?.[spikeTf];
+      if (!(baseline > 0) || cur === undefined) continue;
+      if ((cur / baseline - 1) * 100 < spikeMin) continue;
+    }
+
+    const vol = t.volumesByTimeframe?.[volTf] ?? (volTf === '1d' ? t.volumeUsd : 0);
     if (filters.volumeMinUsd !== undefined && vol < filters.volumeMinUsd) continue;
     if (filters.volumeMaxUsd !== undefined && vol > filters.volumeMaxUsd) continue;
 
@@ -150,13 +186,7 @@ export function filterAndSortTickers(
     filtered.push(t);
   }
 
-  let finalArr = filtered;
-  if (filters.volumeSpikeMinPercent !== undefined && finalArr.length > 0) {
-    let totalVol = 0;
-    for (let i = 0; i < finalArr.length; i++) totalVol += finalArr[i].volumeUsd;
-    const threshold = (totalVol / finalArr.length) * (1 + filters.volumeSpikeMinPercent / 100);
-    finalArr = finalArr.filter((t) => threshold > 0 && t.volumeUsd >= threshold);
-  }
+  const finalArr = filtered;
 
   const field = (filters.sortBy || 'volumeUsd') as keyof MarketTicker;
   const isAsc = filters.sortOrder === 'asc';

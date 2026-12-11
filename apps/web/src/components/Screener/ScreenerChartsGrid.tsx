@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Minus, Plus } from 'lucide-react';
 import type { MarketTicker, ScreenerFilters, ExchangeId, MarketType, Timeframe } from '@/types/index';
 import type { WallSummary } from './ScreenerTable';
 import { WhaleTracerModal } from './WhaleTracerModal';
 import { ScreenerChartTile } from './ScreenerChartTile';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { fetchCandles, getCachedCandles } from '@/lib/api-market';
 import { useI18n } from '@/i18n';
 
 interface ScreenerChartsGridProps {
@@ -21,7 +22,7 @@ interface ScreenerChartsGridProps {
   onHoverCoinLeave?: (key: string) => void;
 }
 
-const CHART_COUNT_OPTIONS = [2, 4, 6, 8, 9, 12, 16, 20, 24] as const;
+const CHART_COUNT_OPTIONS = [2, 4, 6, 8, 9, 12, 16, 20, 24, 36, 48, 0] as const;
 type ChartCount = (typeof CHART_COUNT_OPTIONS)[number];
 
 function getGridConfig(count: ChartCount): { cols: string; chartHeight: number } {
@@ -30,11 +31,19 @@ function getGridConfig(count: ChartCount): { cols: string; chartHeight: number }
   if (count === 6) return { cols: 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3', chartHeight: 265 };
   if (count === 8) return { cols: 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4', chartHeight: 245 };
   if (count === 9) return { cols: 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3', chartHeight: 225 };
-  if (count <= 12) return { cols: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4', chartHeight: 220 };
+  if (count > 0 && count <= 12) return { cols: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4', chartHeight: 220 };
   return { cols: 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4', chartHeight: 205 };
 }
 
 const GRID_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
+
+function resolveGridTimeframe(tf?: Timeframe): Timeframe {
+  if (!tf) return '5m';
+  if (GRID_TIMEFRAMES.includes(tf)) return tf;
+  if (tf === '5s' || tf === '15s' || tf === '30s') return '1m';
+  if (tf === '30m') return '15m';
+  return '5m';
+}
 
 export const ScreenerChartsGrid: React.FC<ScreenerChartsGridProps> = React.memo(
   ({
@@ -49,32 +58,50 @@ export const ScreenerChartsGrid: React.FC<ScreenerChartsGridProps> = React.memo(
     onHoverCoinLeave,
   }) => {
     const { t } = useI18n();
+    const filterGridTf = resolveGridTimeframe(filters.changeTimeframe || filters.timeframe);
     const [chartCount, setChartCount] = useState<ChartCount>(8);
-    const [gridTimeframe, setGridTimeframe] = useState<Timeframe>('1h');
-    const [page, setPage] = useState(0);
+    const [gridTimeframe, setGridTimeframe] = useState<Timeframe>(filterGridTf);
     const [whaleSymbol, setWhaleSymbol] = useState<string | null>(null);
 
+    useEffect(() => {
+      setGridTimeframe(filterGridTf);
+    }, [filterGridTf]);
+
     const cfg = getGridConfig(chartCount);
-    const totalPages = Math.max(1, Math.ceil(tickers.length / chartCount));
-    const safePage = Math.min(page, totalPages - 1);
-    const visible = tickers.slice(safePage * chartCount, (safePage + 1) * chartCount);
+    // Single-page live grid: always shows the top N matched coins in sort priority order,
+    // automatically swapping in new leaders as coins move.
+    const isShowAll = chartCount === 0;
+    const limit = isShowAll ? 100 : chartCount;
+    const visible = tickers.slice(0, limit);
+
+    // Pre-warm the next 4 standby coins right outside the visible top-N so swaps are instant.
+    const standbyKey = isShowAll
+      ? ''
+      : tickers
+          .slice(limit, limit + 4)
+          .map((tk) => `${tk.exchange}:${tk.marketType}:${tk.symbol}`)
+          .join('|');
+
+    useEffect(() => {
+      if (!standbyKey) return;
+      const standby = tickers.slice(limit, limit + 4);
+      const timer = window.setTimeout(() => {
+        for (const tk of standby) {
+          if (!getCachedCandles(tk.symbol, tk.exchange, tk.marketType, gridTimeframe, 80)) {
+            fetchCandles(tk.symbol, tk.exchange, tk.marketType, gridTimeframe, 80).catch(() => {});
+          }
+        }
+      }, 1500);
+      return () => window.clearTimeout(timer);
+    }, [standbyKey, gridTimeframe, limit]);
 
     const updateChartCount = (next: ChartCount) => {
       setChartCount(next);
-      setPage(0);
     };
 
     const countIndex = CHART_COUNT_OPTIONS.indexOf(chartCount);
     const changeTf = filters.changeTimeframe || filters.timeframe || '5m';
     const volTf = filters.volumeTimeframe || changeTf;
-
-    if (tickers.length === 0) {
-      return (
-        <div className="flex-1 flex items-center justify-center">
-          <EmptyState message={t('screener.empty')} />
-        </div>
-      );
-    }
 
     return (
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[#05080D]">
@@ -98,7 +125,7 @@ export const ScreenerChartsGrid: React.FC<ScreenerChartsGridProps> = React.memo(
               >
                 {CHART_COUNT_OPTIONS.map((count) => (
                   <option key={count} value={count} className="bg-[#0B0F17] text-white">
-                    {t('screener.charts.countOption', { count })}
+                    {count === 0 ? `All (${Math.min(tickers.length, 100)})` : t('screener.charts.countOption', { count })}
                   </option>
                 ))}
               </select>
@@ -138,56 +165,46 @@ export const ScreenerChartsGrid: React.FC<ScreenerChartsGridProps> = React.memo(
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 font-mono text-[11px]">
-            <button
-              type="button"
-              disabled={safePage === 0}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="p-1 rounded bg-primary border border-divider text-main hover:bg-surface disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronLeft size={13} />
-            </button>
-            <span className="text-muted">
-              {t('screener.charts.page')} <strong className="text-white">{safePage + 1}</strong> / {totalPages}
+          <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted">
+            <span>
+              Top <strong className="text-white">{visible.length}</strong> / {tickers.length}
             </span>
-            <button
-              type="button"
-              disabled={safePage >= totalPages - 1}
-              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              className="p-1 rounded bg-primary border border-divider text-main hover:bg-surface disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronRight size={13} />
-            </button>
           </div>
         </div>
 
         <div className="flex-1 overflow-auto p-1.5">
-          <div className={`grid ${cfg.cols} gap-1.5`}>
-            {visible.map((ticker, localIdx) => {
-              const key = `${ticker.exchange}:${ticker.marketType}:${ticker.symbol}`;
-              const tileIndex = safePage * chartCount + localIdx;
-              return (
-                <ScreenerChartTile
-                  key={key}
-                  tileKey={key}
-                  tileIndex={tileIndex}
-                  ticker={ticker}
-                  timeframe={gridTimeframe}
-                  changeTf={changeTf}
-                  volTf={volTf}
-                  chartHeight={cfg.chartHeight}
-                  isWatchlisted={watchlistedKeys.has(key)}
-                  wallData={wallsBySymbol.get(key)}
-                  onSelectSymbol={onSelectSymbol}
-                  onToggleWatchlist={onToggleWatchlist}
-                  onBlacklistSymbol={onBlacklistSymbol}
-                  onOpenWhales={setWhaleSymbol}
-                  onHoverCoinEnter={onHoverCoinEnter}
-                  onHoverCoinLeave={onHoverCoinLeave}
-                />
-              );
-            })}
-          </div>
+          {visible.length === 0 ? (
+            <div className="h-full flex items-center justify-center">
+              <EmptyState message={t('screener.empty')} />
+            </div>
+          ) : (
+            <div className={`grid ${cfg.cols} gap-1.5`}>
+              {visible.map((ticker, localIdx) => {
+                const key = `${ticker.exchange}:${ticker.marketType}:${ticker.symbol}`;
+                const tileIndex = localIdx;
+                return (
+                  <ScreenerChartTile
+                    key={key}
+                    tileKey={key}
+                    tileIndex={tileIndex}
+                    ticker={ticker}
+                    timeframe={gridTimeframe}
+                    changeTf={changeTf}
+                    volTf={volTf}
+                    chartHeight={cfg.chartHeight}
+                    isWatchlisted={watchlistedKeys.has(key)}
+                    wallData={wallsBySymbol.get(key)}
+                    onSelectSymbol={onSelectSymbol}
+                    onToggleWatchlist={onToggleWatchlist}
+                    onBlacklistSymbol={onBlacklistSymbol}
+                    onOpenWhales={setWhaleSymbol}
+                    onHoverCoinEnter={onHoverCoinEnter}
+                    onHoverCoinLeave={onHoverCoinLeave}
+                  />
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <WhaleTracerModal symbol={whaleSymbol} onClose={() => setWhaleSymbol(null)} />

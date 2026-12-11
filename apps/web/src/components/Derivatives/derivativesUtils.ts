@@ -40,13 +40,28 @@ export function useTileCandles(
 
   useEffect(() => {
     let cancelled = false;
-    fetchCandles(symbol, exchange, marketType, timeframe, limit)
-      .then((data) => {
-        if (!cancelled) setCandles(data);
-      })
-      .catch(() => {});
+
+    const load = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchCandles(symbol, exchange, marketType, timeframe, limit)
+        .then((data) => {
+          if (!cancelled && data.length > 0) setCandles(data);
+        })
+        .catch(() => {});
+    };
+
+    load();
+    const refreshMs =
+      timeframe === '30s' || timeframe === '1m'
+        ? 5_000
+        : timeframe === '5m' || timeframe === '15m'
+          ? 10_000
+          : 30_000;
+    const timer = window.setInterval(load, refreshMs);
+
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
   }, [symbol, exchange, marketType, timeframe, limit]);
 

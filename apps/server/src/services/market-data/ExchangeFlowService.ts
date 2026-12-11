@@ -123,8 +123,10 @@ const TOKEN_BY_ADDR = new Map<string, TrackedToken>(
 const ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 const PUBLIC_ETH_RPCS = [
   'https://ethereum-rpc.publicnode.com',
+  'https://eth.drpc.org',
   'https://eth.llamarpc.com',
   'https://1rpc.io/eth',
+  'https://rpc.ankr.com/eth',
 ];
 
 export function classifyExchangeFlow(
@@ -229,7 +231,11 @@ export class ExchangeFlowService {
 
   private async rpcCall<T>(method: string, params: unknown[]): Promise<{ result: T; rpc: string }> {
     let lastErr: Error | null = null;
-    for (const rpcUrl of PUBLIC_ETH_RPCS) {
+    const orderedRpcs = [
+      this.activeRpc,
+      ...PUBLIC_ETH_RPCS.filter((u) => u !== this.activeRpc),
+    ];
+    for (const rpcUrl of orderedRpcs) {
       try {
         const res = await fetch(rpcUrl, {
           method: 'POST',
@@ -257,78 +263,102 @@ export class ExchangeFlowService {
     throw lastErr || new Error('All public Ethereum RPC endpoints failed');
   }
 
+  private async fetchTokenLogs(fromBlock: number, toBlock: number, addresses: string[]): Promise<any[]> {
+    const query = (start: number, end: number) =>
+      this.rpcCall<any[]>('eth_getLogs', [
+        {
+          fromBlock: `0x${start.toString(16)}`,
+          toBlock: `0x${end.toString(16)}`,
+          address: addresses,
+          topics: [ERC20_TRANSFER_TOPIC],
+        },
+      ]);
+
+    try {
+      const res = await query(fromBlock, toBlock);
+      return Array.isArray(res.result) ? res.result : [];
+    } catch {
+      const smallerFrom = Math.max(fromBlock, toBlock - 3);
+      try {
+        const res = await query(smallerFrom, toBlock);
+        return Array.isArray(res.result) ? res.result : [];
+      } catch {
+        return [];
+      }
+    }
+  }
+
   private async refreshFromChain(): Promise<void> {
     try {
       const { result: blockHex } = await this.rpcCall<string>('eth_blockNumber', []);
       const latest = parseInt(blockHex, 16);
       if (!Number.isFinite(latest) || latest <= 0) return;
 
-      const scanSpan = 18; // ~3.5 minutes of Ethereum mainnet blocks
+      const scanSpan = 8; // ~1.6 minutes of Ethereum mainnet blocks (stays within public RPC log limits)
       const fromBlock = Math.max(1, latest - scanSpan);
-      const fromHex = `0x${fromBlock.toString(16)}`;
       const toHex = `0x${latest.toString(16)}`;
+      const stableAddresses = TRACKED_ERC20_TOKENS.filter((t) => t.isStablecoin).map((t) => t.address);
+      const otherAddresses = TRACKED_ERC20_TOKENS.filter((t) => !t.isStablecoin).map((t) => t.address);
 
       const now = Date.now();
-      const [logsRes, latestBlockRes, priceMap] = await Promise.all([
-        this.rpcCall<any[]>('eth_getLogs', [
-          {
-            fromBlock: fromHex,
-            toBlock: toHex,
-            address: TRACKED_ERC20_TOKENS.map((t) => t.address),
-            topics: [ERC20_TRANSFER_TOPIC],
-          },
-        ]).catch(() => null),
+      const [stableLogs, otherLogs, block0, block1, priceMap] = await Promise.all([
+        this.fetchTokenLogs(fromBlock, latest, stableAddresses),
+        this.fetchTokenLogs(fromBlock, latest, otherAddresses),
         this.rpcCall<any>('eth_getBlockByNumber', [toHex, true]).catch(() => null),
+        latest > 1
+          ? this.rpcCall<any>('eth_getBlockByNumber', [`0x${(latest - 1).toString(16)}`, true]).catch(() => null)
+          : Promise.resolve(null),
         this.buildPriceMap(),
       ]);
 
-      if (logsRes && Array.isArray(logsRes.result)) {
-        for (const log of logsRes.result) {
-          const token = TOKEN_BY_ADDR.get(String(log.address || '').toLowerCase());
-          if (!token || !Array.isArray(log.topics) || log.topics.length < 3) continue;
+      const allLogs = [...stableLogs, ...otherLogs];
+      for (const log of allLogs) {
+        const token = TOKEN_BY_ADDR.get(String(log.address || '').toLowerCase());
+        if (!token || !Array.isArray(log.topics) || log.topics.length < 3) continue;
 
-          const fromAddr = topicToAddress(log.topics[1]);
-          const toAddr = topicToAddress(log.topics[2]);
-          const classified = classifyExchangeFlow(fromAddr, toAddr);
-          if (!classified) continue;
+        const fromAddr = topicToAddress(log.topics[1]);
+        const toAddr = topicToAddress(log.topics[2]);
+        const classified = classifyExchangeFlow(fromAddr, toAddr);
+        if (!classified) continue;
 
-          const amount = decodeUint256ToNumber(log.data, token.decimals);
-          if (!Number.isFinite(amount) || amount <= 0) continue;
+        const amount = decodeUint256ToNumber(log.data, token.decimals);
+        if (!Number.isFinite(amount) || amount <= 0) continue;
 
-          const price = this.getUsdPrice(priceMap, token.symbol, token.fallbackUsd);
-          const amountUsd = amount * price;
-          if (amountUsd < 25_000) continue;
+        const price = this.getUsdPrice(priceMap, token.symbol, token.fallbackUsd);
+        const amountUsd = amount * price;
+        if (amountUsd < 25_000) continue;
 
-          const blockNumber = parseInt(log.blockNumber || toHex, 16) || latest;
-          const approxTs = now - Math.max(0, latest - blockNumber) * 12_000;
-          const id = `${log.transactionHash}:${log.logIndex || '0'}`;
+        const blockNumber = parseInt(log.blockNumber || toHex, 16) || latest;
+        const approxTs = now - Math.max(0, latest - blockNumber) * 12_000;
+        const id = `${log.transactionHash}:${log.logIndex || '0'}`;
 
-          this.cache.set(id, {
-            id,
-            txHash: log.transactionHash,
-            chain: 'ETHEREUM',
-            blockNumber,
-            timestamp: approxTs,
-            asset: token.symbol,
-            isStablecoin: token.isStablecoin,
-            amount: +amount.toFixed(4),
-            amountUsd: Math.round(amountUsd),
-            direction: classified.direction,
-            venueType: classified.venueType,
-            fromAddress: fromAddr,
-            toAddress: toAddr,
-            fromLabel: classified.fromLabel,
-            toLabel: classified.toLabel,
-            exchangeName: classified.exchangeName,
-            explorerUrl: `https://etherscan.io/tx/${log.transactionHash}`,
-          });
-        }
+        this.cache.set(id, {
+          id,
+          txHash: log.transactionHash,
+          chain: 'ETHEREUM',
+          blockNumber,
+          timestamp: approxTs,
+          asset: token.symbol,
+          isStablecoin: token.isStablecoin,
+          amount: +amount.toFixed(4),
+          amountUsd: Math.round(amountUsd),
+          direction: classified.direction,
+          venueType: classified.venueType,
+          fromAddress: fromAddr,
+          toAddress: toAddr,
+          fromLabel: classified.fromLabel,
+          toLabel: classified.toLabel,
+          exchangeName: classified.exchangeName,
+          explorerUrl: `https://etherscan.io/tx/${log.transactionHash}`,
+        });
       }
 
-      if (latestBlockRes && latestBlockRes.result?.transactions) {
-        const blk = latestBlockRes.result;
+      const ethPrice = this.getUsdPrice(priceMap, 'ETH', 2500);
+      for (const blockRes of [block0, block1]) {
+        if (!blockRes?.result?.transactions) continue;
+        const blk = blockRes.result;
+        const blkNum = parseInt(blk.number || toHex, 16) || latest;
         const blockTs = (parseInt(blk.timestamp || '0x0', 16) || Math.floor(now / 1000)) * 1000;
-        const ethPrice = this.getUsdPrice(priceMap, 'ETH', 2500);
 
         for (const tx of blk.transactions) {
           if (!tx?.from || !tx?.to || !tx?.value || tx.value === '0x0') continue;
@@ -344,7 +374,7 @@ export class ExchangeFlowService {
             id,
             txHash: tx.hash,
             chain: 'ETHEREUM',
-            blockNumber: latest,
+            blockNumber: blkNum,
             timestamp: blockTs,
             asset: 'ETH',
             isStablecoin: false,

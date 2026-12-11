@@ -68,6 +68,7 @@ export const DEFAULT_SCREENER_FILTERS: ScreenerFilters = {
   marketType: 'ALL',
   exchanges: [],
   excludedExchanges: [],
+  excludedVenues: [],
   requiredVenues: [],
   venueMatchMode: 'ALL',
   quoteAssets: [],
@@ -110,7 +111,8 @@ export const DEFAULT_SCREENER_FILTERS: ScreenerFilters = {
   highlightRows: true,
   ignoreTickerEnabled: true,
   ignoreTickerSec: 10,
-  freezeOnHover: false,
+  freezeOnHover: true,
+  compactMode: false,
   maxCoins: undefined,
   visibleColumns: {
     price: true,

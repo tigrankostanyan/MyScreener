@@ -14,6 +14,7 @@ function ScreenerPage() {
     presets,
     watchlists,
     blacklist,
+    tickersLoading,
     openSymbolFocus,
     handleToggleWatchlist,
     handleSavePreset,
@@ -24,6 +25,7 @@ function ScreenerPage() {
   return (
     <MarketScreener
       tickers={tickers}
+      isLoading={tickersLoading}
       filters={filters}
       setFilters={setFilters}
       presets={presets}

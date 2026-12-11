@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Star, ExternalLink, Radar, Ban, Copy, Check } from 'lucide-react';
 import type { Candle, DetectedWall, MarketTicker, ExchangeId, MarketType, Timeframe } from '@/types/index';
 import type { WallSummary } from './ScreenerTable';
@@ -49,33 +49,82 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
   onHoverCoinLeave,
 }) => {
   const { t } = useI18n();
+  const tileRef = useRef<HTMLDivElement>(null);
+  const [isNearViewport, setIsNearViewport] = useState(tileIndex < 16);
   const [candles, setCandles] = useState<Candle[]>(
-    () => getCachedCandles(ticker.symbol, ticker.exchange, ticker.marketType, timeframe, 120) ?? [],
+    () => getCachedCandles(ticker.symbol, ticker.exchange, ticker.marketType, timeframe, 80) ?? [],
   );
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const cached = getCachedCandles(ticker.symbol, ticker.exchange, ticker.marketType, timeframe, 120);
-    if (cached && cached.length >= 2) {
-      setCandles(cached);
+    if (isNearViewport) return;
+    const el = tileRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsNearViewport(true);
       return;
     }
-
-    const controller = new AbortController();
-    setCandles([]);
-
-    fetchCandles(ticker.symbol, ticker.exchange, ticker.marketType, timeframe, 120, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted && data.length > 0) {
-          setCandles(data);
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setIsNearViewport(true);
+          io.disconnect();
         }
-      })
-      .catch(() => {});
+      },
+      { rootMargin: '400px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [isNearViewport]);
+
+  useEffect(() => {
+    if (!isNearViewport) return;
+    let cancelled = false;
+    let retryTimer: number | null = null;
+
+    const cached = getCachedCandles(ticker.symbol, ticker.exchange, ticker.marketType, timeframe, 80);
+    if (cached && cached.length >= 2) {
+      setCandles(cached);
+    } else {
+      setCandles([]);
+    }
+
+    const load = (attempt: number) => {
+      fetchCandles(ticker.symbol, ticker.exchange, ticker.marketType, timeframe, 80)
+        .then((data) => {
+          if (cancelled) return;
+          if (data.length > 0) {
+            setCandles(data);
+          } else if (attempt < 5) {
+            const delay = Math.min(15_000, 2000 * Math.pow(2, attempt));
+            retryTimer = window.setTimeout(() => load(attempt + 1), delay);
+          }
+        })
+        .catch(() => {
+          if (!cancelled && attempt < 5) {
+            const delay = Math.min(15_000, 2000 * Math.pow(2, attempt));
+            retryTimer = window.setTimeout(() => load(attempt + 1), delay);
+          }
+        });
+    };
+
+    if (!cached || cached.length < 2) {
+      load(0);
+    }
+
+    // Periodically refresh candles so closed bars & volumes stay in sync with the exchange.
+    const refreshMs = timeframe === '1m' ? 25_000 : timeframe === '5m' ? 50_000 : 95_000;
+    const refreshTimer = window.setInterval(() => {
+      if (!cancelled && (typeof document === 'undefined' || !document.hidden)) {
+        load(2);
+      }
+    }, refreshMs);
 
     return () => {
-      controller.abort();
+      cancelled = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      window.clearInterval(refreshTimer);
     };
-  }, [ticker.symbol, ticker.exchange, ticker.marketType, timeframe]);
+  }, [isNearViewport, ticker.symbol, ticker.exchange, ticker.marketType, timeframe]);
 
   const natrPct = useMemo(() => computeNatrPercent(candles, 14), [candles]);
   const tfChange = ticker.changesByTimeframe?.[changeTf] ?? 0;
@@ -92,6 +141,7 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
 
   return (
     <div
+      ref={tileRef}
       onMouseEnter={() => onHoverCoinEnter?.(ticker, tileIndex)}
       onMouseLeave={() => onHoverCoinLeave?.(tileKey)}
       className="bg-[#070A0F] border border-divider/90 hover:border-accent/40 rounded-md overflow-hidden flex flex-col transition-colors duration-150"
@@ -109,7 +159,7 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
           <button
             type="button"
             onClick={() => onSelectSymbol(ticker.symbol, ticker.exchange, ticker.marketType)}
-            className="font-bold text-white hover:text-accent cursor-pointer truncate text-left"
+            className="font-bold text-white hover:text-accent cursor-pointer shrink-0 max-w-[78px] truncate text-left"
             title={`${ticker.symbol} · ${EXCHANGE_LABELS[ticker.exchange] || ticker.exchange} ${ticker.marketType}`}
           >
             {shortSymbol}
@@ -125,14 +175,14 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
           >
             {copied ? <Check size={11} /> : <Copy size={11} />}
           </button>
-          <Badge tone="neutral" bordered size="sm" className="shrink-0 !px-1.5 !py-0.5 !text-[10px] uppercase text-main">
+          <Badge tone="neutral" bordered size="sm" className="shrink-0 !px-1 !py-0.5 !text-[9px] uppercase text-main">
             {EXCHANGE_LABELS[ticker.exchange] || ticker.exchange}
           </Badge>
           <Badge
             tone={ticker.marketType === 'FUTURES' ? 'purple' : 'sky'}
             bordered
             size="sm"
-            className="shrink-0 !px-1.5 !py-0.5 !text-[10px]"
+            className="shrink-0 !px-1 !py-0.5 !text-[9px]"
           >
             {ticker.marketType === 'FUTURES' ? t('search.perp') : t('search.spot')}
           </Badge>
@@ -144,7 +194,7 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
           </Badge>
           {natrPct !== null && (
             <span
-              className="hidden sm:inline-flex items-center px-1 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-[9px] text-[#BCEFFF] whitespace-nowrap"
+              className="hidden 2xl:inline-flex items-center px-1 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-[9px] text-[#BCEFFF] whitespace-nowrap"
               title={t('screener.charts.natrTitle')}
             >
               NATR {natrPct.toFixed(1)}%

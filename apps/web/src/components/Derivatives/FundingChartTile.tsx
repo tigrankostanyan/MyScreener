@@ -8,7 +8,7 @@ import { formatPrice, formatSignedPercent, formatVolume } from '@/lib/format';
 import { CandlestickChart } from '@/components/Focus/CandlestickChart';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/i18n';
-import { BlacklistButton, useTileCandles, WatchlistStarButton } from './DerivativesShared';
+import { BlacklistButton, CopySymbolButton, useTileCandles, WatchlistStarButton } from './DerivativesShared';
 
 interface FundingChartTileProps {
   ticker: MarketTicker;
@@ -54,8 +54,12 @@ export const FundingChartTile: React.FC<FundingChartTileProps> = React.memo(({
           >
             {ticker.baseAsset || ticker.symbol}
           </button>
-          <Badge tone="purple" size="sm" className="shrink-0">
-            {EXCHANGE_LABELS[ticker.exchange]}
+          <CopySymbolButton symbol={ticker.baseAsset || ticker.symbol} />
+          <Badge tone="neutral" bordered size="sm" className="shrink-0 !px-1.5 !py-0.5 !text-[10px] uppercase text-main">
+            {EXCHANGE_LABELS[ticker.exchange] || ticker.exchange}
+          </Badge>
+          <Badge tone="purple" bordered size="sm" className="shrink-0 !px-1.5 !py-0.5 !text-[10px]">
+            {i18n('search.perp')}
           </Badge>
         </div>
         <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">

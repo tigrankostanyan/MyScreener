@@ -8,12 +8,13 @@ export const Route = createFileRoute('/_app/funding-oi')({
 });
 
 function FundingOiPage() {
-  const { watchlists, blacklist, openSymbolFocus, handleToggleWatchlist, handleAddBlacklist } = useApp();
+  const { watchlists, blacklist, tickersLoading, openSymbolFocus, handleToggleWatchlist, handleAddBlacklist } = useApp();
   const { tickers } = useRealtimeData();
 
   return (
     <FundingOiView
       tickers={tickers}
+      isLoading={tickersLoading}
       watchlists={watchlists}
       blacklist={blacklist}
       onSelectSymbol={openSymbolFocus}

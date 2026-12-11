@@ -1,7 +1,12 @@
 export function formatPrice(value: number): string {
-  return value >= 1
-    ? value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : String(value);
+  if (!Number.isFinite(value)) return '0';
+  if (value >= 1) {
+    return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  if (value === 0) return '0';
+  const abs = Math.abs(value);
+  const decimals = abs < 0.0001 ? 9 : abs < 0.01 ? 6 : 4;
+  return value.toFixed(decimals).replace(/\.?0+$/, '');
 }
 
 export function formatPriceMin(value: number): string {
@@ -28,9 +33,10 @@ export function formatUsdCompact(value: number, digits = 1): string {
 }
 
 export function formatVolume(value: number): string {
+  if (!Number.isFinite(value)) return '0';
   if (value >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
   if (value >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
-  return value.toLocaleString();
+  return Math.round(value).toLocaleString();
 }
 
 export function formatPercent(value: number, digits = 2, signed = false): string {

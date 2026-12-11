@@ -14,7 +14,7 @@ interface FilterPriceTechSectionsProps {
   updateFilters: React.Dispatch<React.SetStateAction<ScreenerFilters>>;
 }
 
-export const FilterPriceTechSections: React.FC<FilterPriceTechSectionsProps> = ({
+export const FilterPriceTechSections = React.memo<FilterPriceTechSectionsProps>(({
   draft,
   updateFilters,
 }) => {
@@ -175,6 +175,7 @@ export const FilterPriceTechSections: React.FC<FilterPriceTechSectionsProps> = (
               onChange={(e) =>
                 updateFilters((prev) => ({
                   ...prev,
+                  maDistanceType: prev.maDistanceType ?? 'MA20',
                   maDistanceMin: e.target.value !== '' ? parseFloat(e.target.value) : undefined,
                 }))
               }
@@ -189,6 +190,7 @@ export const FilterPriceTechSections: React.FC<FilterPriceTechSectionsProps> = (
               onChange={(e) =>
                 updateFilters((prev) => ({
                   ...prev,
+                  maDistanceType: prev.maDistanceType ?? 'MA20',
                   maDistanceMax: e.target.value !== '' ? parseFloat(e.target.value) : undefined,
                 }))
               }
@@ -232,4 +234,5 @@ export const FilterPriceTechSections: React.FC<FilterPriceTechSectionsProps> = (
       </FilterSection>
     </>
   );
-};
+});
+FilterPriceTechSections.displayName = 'FilterPriceTechSections';

@@ -4,6 +4,14 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __esm = (fn, res, err) => function __init() {
+  if (err) throw err[0];
+  try {
+    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+  } catch (e) {
+    throw err = [e], e;
+  }
+};
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -26,22 +34,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// app.ts
-var app_exports = {};
-__export(app_exports, {
-  createApp: () => createApp,
-  default: () => app_default
-});
-module.exports = __toCommonJS(app_exports);
-
 // src/utils/env.ts
-var import_dotenv = __toESM(require("dotenv"));
-var import_fs = __toESM(require("fs"));
-var import_path = __toESM(require("path"));
-var import_url = require("url");
-var import_meta = {};
-var currentDir = typeof __dirname !== "undefined" ? __dirname : import_path.default.dirname((0, import_url.fileURLToPath)(import_meta.url));
-var loaded = false;
 function loadEnv() {
   if (loaded) return;
   loaded = true;
@@ -77,21 +70,21 @@ function loadEnv() {
     console.warn("[ENV] No .env file found in:", candidates.join(" or "));
   }
 }
-loadEnv();
-
-// app.ts
-var import_express17 = __toESM(require("express"));
-var import_path5 = __toESM(require("path"));
-var import_cookie_parser = __toESM(require("cookie-parser"));
-var import_compression = __toESM(require("compression"));
+var import_dotenv, import_fs, import_path, import_url, import_meta, currentDir, loaded;
+var init_env = __esm({
+  "src/utils/env.ts"() {
+    import_dotenv = __toESM(require("dotenv"));
+    import_fs = __toESM(require("fs"));
+    import_path = __toESM(require("path"));
+    import_url = require("url");
+    import_meta = {};
+    currentDir = typeof __dirname !== "undefined" ? __dirname : import_path.default.dirname((0, import_url.fileURLToPath)(import_meta.url));
+    loaded = false;
+    loadEnv();
+  }
+});
 
 // src/services/storage/diskCleanup.ts
-var import_fs2 = __toESM(require("fs"));
-var import_path2 = __toESM(require("path"));
-var import_url2 = require("url");
-var import_meta2 = {};
-var currentDir2 = typeof __dirname !== "undefined" ? __dirname : import_path2.default.dirname((0, import_url2.fileURLToPath)(import_meta2.url));
-var PUBLIC_DIR = import_path2.default.basename(currentDir2) === "storage" ? import_path2.default.resolve(currentDir2, "..", "..", "..", "public") : import_path2.default.resolve(currentDir2, "public");
 async function unlinkContained(targetPath) {
   const full = import_path2.default.resolve(targetPath);
   if (!full.startsWith(`${PUBLIC_DIR}${import_path2.default.sep}`)) {
@@ -129,6 +122,4553 @@ async function deleteStoredFile(fileData) {
   await unlinkContained(import_path2.default.join(fileDir, fileName));
   return true;
 }
+var import_fs2, import_path2, import_url2, import_meta2, currentDir2, PUBLIC_DIR;
+var init_diskCleanup = __esm({
+  "src/services/storage/diskCleanup.ts"() {
+    import_fs2 = __toESM(require("fs"));
+    import_path2 = __toESM(require("path"));
+    import_url2 = require("url");
+    import_meta2 = {};
+    currentDir2 = typeof __dirname !== "undefined" ? __dirname : import_path2.default.dirname((0, import_url2.fileURLToPath)(import_meta2.url));
+    PUBLIC_DIR = import_path2.default.basename(currentDir2) === "storage" ? import_path2.default.resolve(currentDir2, "..", "..", "..", "public") : import_path2.default.resolve(currentDir2, "public");
+  }
+});
+
+// src/utils/logger.ts
+function shouldLog(level) {
+  return levels[level] <= currentLevel;
+}
+function formatArgs(args) {
+  return args.map((arg) => {
+    if (typeof arg === "object") {
+      try {
+        return JSON.stringify(arg);
+      } catch {
+        return String(arg);
+      }
+    }
+    return String(arg);
+  }).join(" ");
+}
+var LOG_LEVEL, levels, currentLevel, logger;
+var init_logger = __esm({
+  "src/utils/logger.ts"() {
+    LOG_LEVEL = process.env.LOG_LEVEL || "info";
+    levels = {
+      error: 0,
+      warn: 1,
+      info: 2,
+      debug: 3
+    };
+    currentLevel = levels[LOG_LEVEL] ?? levels.info;
+    logger = {
+      error: (...args) => shouldLog("error") && console.error("[ERROR]", formatArgs(args)),
+      warn: (...args) => shouldLog("warn") && console.warn("[WARN]", formatArgs(args)),
+      info: (...args) => shouldLog("info") && console.log("[INFO]", formatArgs(args)),
+      debug: (...args) => shouldLog("debug") && console.log("[DEBUG]", formatArgs(args))
+    };
+  }
+});
+
+// src/utils/db.ts
+function requireEnv(name) {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`Missing required environment variable ${name} (MySQL connection).`);
+  }
+  return value;
+}
+async function syncSchema() {
+  const canAlterSchema = process.env.DB_SYNC_ALTER === "true";
+  await con.sync(canAlterSchema ? { alter: true } : {});
+  const queryInterface = con.getQueryInterface();
+  for (const model of Object.values(con.models)) {
+    const tableName = String(model.getTableName());
+    try {
+      const existingColumns = await queryInterface.describeTable(tableName);
+      for (const [attributeName, attribute] of Object.entries(model.getAttributes())) {
+        const columnName = attribute.field || attributeName;
+        if (!existingColumns[columnName]) {
+          await queryInterface.addColumn(tableName, columnName, attribute);
+          logger.info(`[DB] Added missing column: ${tableName}.${columnName}`);
+        }
+      }
+    } catch (err) {
+      logger.error(`[DB] Schema update skipped for ${tableName}: ${err?.message || err}`);
+    }
+  }
+}
+async function initDb() {
+  if (initialized) return;
+  await con.authenticate();
+  await syncSchema();
+  initialized = true;
+  logger.info("Sequelize connected to MySQL database");
+}
+function isDbReady() {
+  return initialized;
+}
+async function closeDb() {
+  if (!initialized) return;
+  await con.close();
+  initialized = false;
+}
+var import_fs3, import_sequelize, rawDbHost, isLocalHost, dbHost, dbPort, useSsl, socketCandidates, dbSocket, dialectOptions, con, initialized, db_default;
+var init_db = __esm({
+  "src/utils/db.ts"() {
+    init_env();
+    import_fs3 = __toESM(require("fs"));
+    import_sequelize = require("sequelize");
+    init_logger();
+    rawDbHost = (process.env.DB_HOST || "127.0.0.1").trim();
+    isLocalHost = rawDbHost === "localhost" || rawDbHost === "127.0.0.1";
+    dbHost = rawDbHost === "localhost" ? "127.0.0.1" : rawDbHost;
+    dbPort = Number(process.env.DB_PORT) || 3306;
+    useSsl = process.env.DB_SSL === "true";
+    socketCandidates = [
+      process.env.DB_SOCKET,
+      ...process.platform === "linux" && isLocalHost ? ["/var/lib/mysql/mysql.sock", "/run/mysqld/mysqld.sock", "/var/run/mysqld/mysqld.sock"] : []
+    ].filter((p) => Boolean(p && p.trim()));
+    dbSocket = socketCandidates.find((p) => import_fs3.default.existsSync(p));
+    dialectOptions = {};
+    if (dbSocket) {
+      dialectOptions.socketPath = dbSocket;
+    }
+    if (useSsl) {
+      dialectOptions.ssl = { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false" };
+    }
+    con = new import_sequelize.Sequelize(
+      requireEnv("DB_NAME"),
+      requireEnv("DB_USERNAME"),
+      process.env.DB_PASSWORD ?? "",
+      {
+        host: dbHost,
+        port: dbPort,
+        dialect: "mysql",
+        dialectOptions: Object.keys(dialectOptions).length > 0 ? dialectOptions : void 0,
+        logging: false,
+        timezone: "+00:00",
+        pool: {
+          max: Number(process.env.DB_POOL_MAX) || 25,
+          min: Number(process.env.DB_POOL_MIN) || 2,
+          acquire: 2e4,
+          idle: 5e3
+        },
+        define: {
+          underscored: true,
+          timestamps: false,
+          freezeTableName: true,
+          charset: "utf8mb4",
+          collate: "utf8mb4_unicode_ci"
+        }
+      }
+    );
+    initialized = false;
+    db_default = { con, Sequelize: import_sequelize.Sequelize, initDb, syncSchema, closeDb };
+  }
+});
+
+// src/models/SecurityEvent.ts
+var import_sequelize2, SecurityEvent;
+var init_SecurityEvent = __esm({
+  "src/models/SecurityEvent.ts"() {
+    import_sequelize2 = require("sequelize");
+    init_db();
+    SecurityEvent = class extends import_sequelize2.Model {
+    };
+    SecurityEvent.init(
+      {
+        id: { type: import_sequelize2.DataTypes.INTEGER.UNSIGNED, primaryKey: true, autoIncrement: true },
+        event: { type: import_sequelize2.DataTypes.STRING(100), allowNull: false },
+        level: { type: import_sequelize2.DataTypes.ENUM("info", "warn", "error"), allowNull: false, defaultValue: "info" },
+        userId: { type: import_sequelize2.DataTypes.STRING(64), allowNull: true, field: "user_id" },
+        ip: { type: import_sequelize2.DataTypes.STRING(45), allowNull: true },
+        userAgent: { type: import_sequelize2.DataTypes.STRING(512), allowNull: true, field: "user_agent" },
+        details: { type: import_sequelize2.DataTypes.TEXT, allowNull: true },
+        route: { type: import_sequelize2.DataTypes.STRING(255), allowNull: true },
+        createdAt: { type: import_sequelize2.DataTypes.BIGINT, allowNull: false, field: "created_at" }
+      },
+      {
+        sequelize: con,
+        modelName: "SecurityEvent",
+        tableName: "security_events",
+        indexes: [
+          { fields: ["event"] },
+          { fields: ["level"] },
+          { fields: ["created_at"] }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/User.ts
+var import_sequelize3, User;
+var init_User = __esm({
+  "src/models/User.ts"() {
+    import_sequelize3 = require("sequelize");
+    init_db();
+    User = class extends import_sequelize3.Model {
+    };
+    User.init(
+      {
+        id: { type: import_sequelize3.DataTypes.STRING(64), primaryKey: true },
+        email: { type: import_sequelize3.DataTypes.STRING(255), unique: true, allowNull: true },
+        passwordHash: { type: import_sequelize3.DataTypes.STRING(255), allowNull: true },
+        passwordSalt: { type: import_sequelize3.DataTypes.STRING(255), allowNull: true },
+        name: { type: import_sequelize3.DataTypes.STRING(255), allowNull: true },
+        role: { type: import_sequelize3.DataTypes.ENUM("user", "trader", "admin"), allowNull: false, defaultValue: "user" },
+        status: { type: import_sequelize3.DataTypes.ENUM("active", "suspended"), allowNull: false, defaultValue: "active" },
+        lastActiveAt: { type: import_sequelize3.DataTypes.BIGINT, allowNull: true, field: "last_active_at" },
+        trialStartDate: { type: import_sequelize3.DataTypes.BIGINT, allowNull: true, field: "trial_start_date" },
+        trialEndDate: { type: import_sequelize3.DataTypes.BIGINT, allowNull: true, field: "trial_end_date" },
+        createdAt: { type: import_sequelize3.DataTypes.BIGINT, allowNull: true, field: "created_at" },
+        updatedAt: { type: import_sequelize3.DataTypes.BIGINT, allowNull: true, field: "updated_at" }
+      },
+      {
+        sequelize: con,
+        modelName: "User",
+        tableName: "users"
+      }
+    );
+  }
+});
+
+// src/models/Session.ts
+var import_sequelize4, Session;
+var init_Session = __esm({
+  "src/models/Session.ts"() {
+    import_sequelize4 = require("sequelize");
+    init_db();
+    Session = class extends import_sequelize4.Model {
+    };
+    Session.init(
+      {
+        id: { type: import_sequelize4.DataTypes.STRING(64), primaryKey: true },
+        tokenHash: { type: import_sequelize4.DataTypes.STRING(128), unique: true, allowNull: true },
+        userId: { type: import_sequelize4.DataTypes.STRING(64), allowNull: true },
+        expiresAt: { type: import_sequelize4.DataTypes.BIGINT, allowNull: true },
+        ipAddress: { type: import_sequelize4.DataTypes.STRING(64), allowNull: true },
+        userAgent: { type: import_sequelize4.DataTypes.STRING(512), allowNull: true },
+        fingerprintHash: { type: import_sequelize4.DataTypes.STRING(128), allowNull: true },
+        createdAt: { type: import_sequelize4.DataTypes.BIGINT, allowNull: true },
+        revokedAt: { type: import_sequelize4.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "Session",
+        tableName: "sessions"
+      }
+    );
+  }
+});
+
+// src/models/AuditLog.ts
+var import_sequelize5, AuditLog;
+var init_AuditLog = __esm({
+  "src/models/AuditLog.ts"() {
+    import_sequelize5 = require("sequelize");
+    init_db();
+    AuditLog = class extends import_sequelize5.Model {
+    };
+    AuditLog.init(
+      {
+        id: { type: import_sequelize5.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize5.DataTypes.STRING(64), allowNull: true },
+        action: { type: import_sequelize5.DataTypes.STRING(128), allowNull: true },
+        resource: { type: import_sequelize5.DataTypes.STRING(128), allowNull: true },
+        resourceId: { type: import_sequelize5.DataTypes.STRING(64), allowNull: true },
+        detailsJson: { type: import_sequelize5.DataTypes.TEXT, allowNull: true },
+        ipAddress: { type: import_sequelize5.DataTypes.STRING(64), allowNull: true },
+        createdAt: { type: import_sequelize5.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "AuditLog",
+        tableName: "audit_logs"
+      }
+    );
+  }
+});
+
+// src/models/UserSettings.ts
+var import_sequelize6, UserSettings;
+var init_UserSettings = __esm({
+  "src/models/UserSettings.ts"() {
+    import_sequelize6 = require("sequelize");
+    init_db();
+    UserSettings = class extends import_sequelize6.Model {
+    };
+    UserSettings.init(
+      {
+        id: { type: import_sequelize6.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize6.DataTypes.STRING(64), unique: true, allowNull: true },
+        theme: { type: import_sequelize6.DataTypes.STRING(16), allowNull: false, defaultValue: "dark" },
+        decimalPrecision: { type: import_sequelize6.DataTypes.INTEGER, allowNull: false, defaultValue: 2 },
+        currency: { type: import_sequelize6.DataTypes.STRING(16), allowNull: false, defaultValue: "USD" },
+        refreshRateMs: { type: import_sequelize6.DataTypes.INTEGER, allowNull: false, defaultValue: 1e3 },
+        defaultPresetId: { type: import_sequelize6.DataTypes.STRING(64), allowNull: true },
+        defaultCrossExchangeAggregation: { type: import_sequelize6.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        wallMinVolumeDefaultUsd: { type: import_sequelize6.DataTypes.DOUBLE, allowNull: false, defaultValue: 5e5 },
+        wallMinDurationDefaultSec: { type: import_sequelize6.DataTypes.INTEGER, allowNull: false, defaultValue: 15 },
+        wallDistanceDefaultPercent: { type: import_sequelize6.DataTypes.DOUBLE, allowNull: false, defaultValue: 2.5 },
+        enabledExchanges: { type: import_sequelize6.DataTypes.STRING(512), allowNull: false, defaultValue: "BINANCE,BYBIT,MEXC,OKX,GATE,BITGET,KUCOIN,HYPERLIQUID,ASTERDEX,KRAKEN,BINGX,LIGHTER,STOCK_EXCHANGE" },
+        soundEnabled: { type: import_sequelize6.DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+        telegramBotToken: { type: import_sequelize6.DataTypes.TEXT, allowNull: true },
+        telegramChatId: { type: import_sequelize6.DataTypes.STRING(64), allowNull: true },
+        emailRecipient: { type: import_sequelize6.DataTypes.STRING(255), allowNull: true },
+        webhookUrl: { type: import_sequelize6.DataTypes.TEXT, allowNull: true },
+        finnhubApiKey: { type: import_sequelize6.DataTypes.TEXT, allowNull: true },
+        polygonApiKey: { type: import_sequelize6.DataTypes.TEXT, allowNull: true },
+        updatedAt: { type: import_sequelize6.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "UserSettings",
+        tableName: "user_settings"
+      }
+    );
+  }
+});
+
+// src/models/Watchlist.ts
+var import_sequelize7, Watchlist;
+var init_Watchlist = __esm({
+  "src/models/Watchlist.ts"() {
+    import_sequelize7 = require("sequelize");
+    init_db();
+    Watchlist = class extends import_sequelize7.Model {
+    };
+    Watchlist.init(
+      {
+        id: { type: import_sequelize7.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize7.DataTypes.STRING(64), allowNull: true },
+        name: { type: import_sequelize7.DataTypes.STRING(255), allowNull: true },
+        createdAt: { type: import_sequelize7.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "Watchlist",
+        tableName: "watchlists"
+      }
+    );
+  }
+});
+
+// src/models/WatchlistItem.ts
+var import_sequelize8, WatchlistItem;
+var init_WatchlistItem = __esm({
+  "src/models/WatchlistItem.ts"() {
+    import_sequelize8 = require("sequelize");
+    init_db();
+    WatchlistItem = class extends import_sequelize8.Model {
+    };
+    WatchlistItem.init(
+      {
+        id: { type: import_sequelize8.DataTypes.STRING(64), primaryKey: true },
+        watchlistId: { type: import_sequelize8.DataTypes.STRING(64), allowNull: true },
+        symbol: { type: import_sequelize8.DataTypes.STRING(64), allowNull: true },
+        exchange: { type: import_sequelize8.DataTypes.STRING(32), allowNull: true },
+        marketType: { type: import_sequelize8.DataTypes.STRING(32), allowNull: true },
+        notes: { type: import_sequelize8.DataTypes.TEXT, allowNull: true },
+        addedAt: { type: import_sequelize8.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "WatchlistItem",
+        tableName: "watchlist_items",
+        indexes: [
+          {
+            unique: true,
+            fields: ["watchlist_id", "symbol", "exchange", "market_type"]
+          }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/SavedFilterPreset.ts
+var import_sequelize9, SavedFilterPreset;
+var init_SavedFilterPreset = __esm({
+  "src/models/SavedFilterPreset.ts"() {
+    import_sequelize9 = require("sequelize");
+    init_db();
+    SavedFilterPreset = class extends import_sequelize9.Model {
+    };
+    SavedFilterPreset.init(
+      {
+        id: { type: import_sequelize9.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize9.DataTypes.STRING(64), allowNull: true },
+        name: { type: import_sequelize9.DataTypes.STRING(255), allowNull: true },
+        isDefault: { type: import_sequelize9.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        filtersJson: { type: import_sequelize9.DataTypes.TEXT, allowNull: true },
+        createdAt: { type: import_sequelize9.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "SavedFilterPreset",
+        tableName: "saved_filter_presets"
+      }
+    );
+  }
+});
+
+// src/models/AlertRule.ts
+var import_sequelize10, AlertRule;
+var init_AlertRule = __esm({
+  "src/models/AlertRule.ts"() {
+    import_sequelize10 = require("sequelize");
+    init_db();
+    AlertRule = class extends import_sequelize10.Model {
+    };
+    AlertRule.init(
+      {
+        id: { type: import_sequelize10.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize10.DataTypes.STRING(64), allowNull: true },
+        name: { type: import_sequelize10.DataTypes.STRING(255), allowNull: true },
+        enabled: { type: import_sequelize10.DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+        symbols: { type: import_sequelize10.DataTypes.TEXT, allowNull: true },
+        exchanges: { type: import_sequelize10.DataTypes.TEXT, allowNull: true },
+        marketTypes: { type: import_sequelize10.DataTypes.TEXT, allowNull: true },
+        logic: { type: import_sequelize10.DataTypes.STRING(8), allowNull: false, defaultValue: "AND" },
+        conditionsJson: { type: import_sequelize10.DataTypes.TEXT, allowNull: true },
+        cooldownSeconds: { type: import_sequelize10.DataTypes.INTEGER, allowNull: false, defaultValue: 300 },
+        lastTriggeredAt: { type: import_sequelize10.DataTypes.BIGINT, allowNull: true },
+        notifyChannels: { type: import_sequelize10.DataTypes.STRING(255), allowNull: false, defaultValue: "IN_APP" },
+        createdAt: { type: import_sequelize10.DataTypes.BIGINT, allowNull: true },
+        updatedAt: { type: import_sequelize10.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "AlertRule",
+        tableName: "alert_rules"
+      }
+    );
+  }
+});
+
+// src/models/AlertTrigger.ts
+var import_sequelize11, AlertTrigger;
+var init_AlertTrigger = __esm({
+  "src/models/AlertTrigger.ts"() {
+    import_sequelize11 = require("sequelize");
+    init_db();
+    AlertTrigger = class extends import_sequelize11.Model {
+    };
+    AlertTrigger.init(
+      {
+        id: { type: import_sequelize11.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize11.DataTypes.STRING(64), allowNull: true },
+        ruleId: { type: import_sequelize11.DataTypes.STRING(64), allowNull: true },
+        ruleName: { type: import_sequelize11.DataTypes.STRING(255), allowNull: true },
+        symbol: { type: import_sequelize11.DataTypes.STRING(64), allowNull: true },
+        exchange: { type: import_sequelize11.DataTypes.STRING(32), allowNull: true },
+        marketType: { type: import_sequelize11.DataTypes.STRING(32), allowNull: true },
+        message: { type: import_sequelize11.DataTypes.TEXT, allowNull: true },
+        conditionType: { type: import_sequelize11.DataTypes.STRING(64), allowNull: true },
+        metricValue: { type: import_sequelize11.DataTypes.STRING(255), allowNull: true },
+        triggerPrice: { type: import_sequelize11.DataTypes.DOUBLE, allowNull: true },
+        channel: { type: import_sequelize11.DataTypes.STRING(32), allowNull: false, defaultValue: "IN_APP" },
+        read: { type: import_sequelize11.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        timestamp: { type: import_sequelize11.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "AlertTrigger",
+        tableName: "alert_triggers",
+        indexes: [
+          { fields: ["user_id", "timestamp"] },
+          { fields: ["symbol", "timestamp"] }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/DetectedWall.ts
+var import_sequelize12, DetectedWall;
+var init_DetectedWall = __esm({
+  "src/models/DetectedWall.ts"() {
+    import_sequelize12 = require("sequelize");
+    init_db();
+    DetectedWall = class extends import_sequelize12.Model {
+    };
+    DetectedWall.init(
+      {
+        id: { type: import_sequelize12.DataTypes.STRING(64), primaryKey: true },
+        symbol: { type: import_sequelize12.DataTypes.STRING(64), allowNull: true },
+        exchange: { type: import_sequelize12.DataTypes.STRING(32), allowNull: true },
+        marketType: { type: import_sequelize12.DataTypes.STRING(32), allowNull: true },
+        side: { type: import_sequelize12.DataTypes.STRING(16), allowNull: true },
+        price: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
+        volumeAmount: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
+        volumeUsd: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
+        referencePrice: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
+        distancePercent: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
+        firstSeenAt: { type: import_sequelize12.DataTypes.BIGINT, allowNull: true },
+        lastSeenAt: { type: import_sequelize12.DataTypes.BIGINT, allowNull: true },
+        durationSeconds: { type: import_sequelize12.DataTypes.INTEGER, allowNull: true },
+        state: { type: import_sequelize12.DataTypes.STRING(32), allowNull: true },
+        initialVolumeUsd: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
+        peakVolumeUsd: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
+        remainingVolumeUsd: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
+        isAggregated: { type: import_sequelize12.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        contributingExchanges: { type: import_sequelize12.DataTypes.STRING(255), allowNull: true },
+        createdAt: { type: import_sequelize12.DataTypes.BIGINT, allowNull: true },
+        updatedAt: { type: import_sequelize12.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "DetectedWall",
+        tableName: "detected_walls",
+        indexes: [
+          { fields: ["symbol"] },
+          { fields: ["exchange"] },
+          { fields: ["state"] }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/WallHistory.ts
+var import_sequelize13, WallHistory;
+var init_WallHistory = __esm({
+  "src/models/WallHistory.ts"() {
+    import_sequelize13 = require("sequelize");
+    init_db();
+    WallHistory = class extends import_sequelize13.Model {
+    };
+    WallHistory.init(
+      {
+        id: { type: import_sequelize13.DataTypes.STRING(64), primaryKey: true },
+        symbol: { type: import_sequelize13.DataTypes.STRING(64), allowNull: true },
+        exchange: { type: import_sequelize13.DataTypes.STRING(32), allowNull: true },
+        marketType: { type: import_sequelize13.DataTypes.STRING(32), allowNull: true },
+        side: { type: import_sequelize13.DataTypes.STRING(16), allowNull: true },
+        price: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
+        volumeUsd: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
+        referencePrice: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
+        distancePercent: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
+        firstSeenAt: { type: import_sequelize13.DataTypes.BIGINT, allowNull: true },
+        lastSeenAt: { type: import_sequelize13.DataTypes.BIGINT, allowNull: true },
+        durationSeconds: { type: import_sequelize13.DataTypes.INTEGER, allowNull: true },
+        finalState: { type: import_sequelize13.DataTypes.STRING(32), allowNull: true },
+        fillPercentage: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
+        peakVolumeUsd: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
+        isAggregated: { type: import_sequelize13.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        createdAt: { type: import_sequelize13.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "WallHistory",
+        tableName: "wall_history",
+        indexes: [
+          { fields: ["symbol", "exchange", "created_at"] }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/DailyWallAggregate.ts
+var import_sequelize14, DailyWallAggregate;
+var init_DailyWallAggregate = __esm({
+  "src/models/DailyWallAggregate.ts"() {
+    import_sequelize14 = require("sequelize");
+    init_db();
+    DailyWallAggregate = class extends import_sequelize14.Model {
+    };
+    DailyWallAggregate.init(
+      {
+        id: { type: import_sequelize14.DataTypes.STRING(64), primaryKey: true },
+        date: { type: import_sequelize14.DataTypes.STRING(10), allowNull: true },
+        symbol: { type: import_sequelize14.DataTypes.STRING(64), allowNull: true },
+        exchange: { type: import_sequelize14.DataTypes.STRING(32), allowNull: true },
+        marketType: { type: import_sequelize14.DataTypes.STRING(32), allowNull: true },
+        wallCount: { type: import_sequelize14.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        bidWallCount: { type: import_sequelize14.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        askWallCount: { type: import_sequelize14.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        avgVolumeUsd: { type: import_sequelize14.DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },
+        peakVolumeUsd: { type: import_sequelize14.DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },
+        avgDurationSeconds: { type: import_sequelize14.DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },
+        filledCount: { type: import_sequelize14.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        removedCount: { type: import_sequelize14.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        createdAt: { type: import_sequelize14.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "DailyWallAggregate",
+        tableName: "daily_wall_aggregates",
+        indexes: [
+          {
+            unique: true,
+            fields: ["date", "symbol", "exchange", "market_type"]
+          }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/BlacklistEntry.ts
+var import_sequelize15, BlacklistEntry;
+var init_BlacklistEntry = __esm({
+  "src/models/BlacklistEntry.ts"() {
+    import_sequelize15 = require("sequelize");
+    init_db();
+    BlacklistEntry = class extends import_sequelize15.Model {
+    };
+    BlacklistEntry.init(
+      {
+        id: { type: import_sequelize15.DataTypes.STRING(64), primaryKey: true },
+        symbol: { type: import_sequelize15.DataTypes.STRING(64), allowNull: true },
+        exchange: { type: import_sequelize15.DataTypes.STRING(32), allowNull: true },
+        category: { type: import_sequelize15.DataTypes.STRING(64), allowNull: true },
+        reason: { type: import_sequelize15.DataTypes.TEXT, allowNull: true },
+        addedAt: { type: import_sequelize15.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "BlacklistEntry",
+        tableName: "blacklist_entries"
+      }
+    );
+  }
+});
+
+// src/models/Subscription.ts
+var import_sequelize16, Subscription;
+var init_Subscription = __esm({
+  "src/models/Subscription.ts"() {
+    import_sequelize16 = require("sequelize");
+    init_db();
+    Subscription = class extends import_sequelize16.Model {
+    };
+    Subscription.init(
+      {
+        userId: { type: import_sequelize16.DataTypes.STRING(64), primaryKey: true },
+        plan: { type: import_sequelize16.DataTypes.STRING(32), allowNull: false, defaultValue: "FREE" },
+        status: { type: import_sequelize16.DataTypes.STRING(32), allowNull: false, defaultValue: "active" },
+        billingProvider: { type: import_sequelize16.DataTypes.STRING(64), allowNull: false, defaultValue: "manual" },
+        externalCustomerId: { type: import_sequelize16.DataTypes.STRING(255), allowNull: true },
+        externalSubscriptionId: { type: import_sequelize16.DataTypes.STRING(255), allowNull: true },
+        currentPeriodStart: { type: import_sequelize16.DataTypes.BIGINT, allowNull: true },
+        currentPeriodEnd: { type: import_sequelize16.DataTypes.BIGINT, allowNull: true },
+        cancelAtPeriodEnd: { type: import_sequelize16.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        trialEndsAt: { type: import_sequelize16.DataTypes.BIGINT, allowNull: true },
+        createdAt: { type: import_sequelize16.DataTypes.BIGINT, allowNull: true },
+        updatedAt: { type: import_sequelize16.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "Subscription",
+        tableName: "subscriptions"
+      }
+    );
+  }
+});
+
+// src/models/BillingEvent.ts
+var import_sequelize17, BillingEvent;
+var init_BillingEvent = __esm({
+  "src/models/BillingEvent.ts"() {
+    import_sequelize17 = require("sequelize");
+    init_db();
+    BillingEvent = class extends import_sequelize17.Model {
+    };
+    BillingEvent.init(
+      {
+        id: { type: import_sequelize17.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize17.DataTypes.STRING(64), allowNull: false },
+        eventType: { type: import_sequelize17.DataTypes.STRING(128), allowNull: false },
+        plan: { type: import_sequelize17.DataTypes.STRING(32), allowNull: true },
+        provider: { type: import_sequelize17.DataTypes.STRING(64), allowNull: false },
+        details: { type: import_sequelize17.DataTypes.TEXT, allowNull: true },
+        ipAddress: { type: import_sequelize17.DataTypes.STRING(64), allowNull: true },
+        createdAt: { type: import_sequelize17.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "BillingEvent",
+        tableName: "billing_events",
+        indexes: [
+          { fields: ["user_id", "created_at"] }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/BillingWebhookEvent.ts
+var import_sequelize18, BillingWebhookEvent;
+var init_BillingWebhookEvent = __esm({
+  "src/models/BillingWebhookEvent.ts"() {
+    import_sequelize18 = require("sequelize");
+    init_db();
+    BillingWebhookEvent = class extends import_sequelize18.Model {
+    };
+    BillingWebhookEvent.init(
+      {
+        eventId: { type: import_sequelize18.DataTypes.STRING(255), primaryKey: true },
+        provider: { type: import_sequelize18.DataTypes.STRING(64), allowNull: false },
+        eventType: { type: import_sequelize18.DataTypes.STRING(128), allowNull: false },
+        payloadHash: { type: import_sequelize18.DataTypes.STRING(128), allowNull: true },
+        processedAt: { type: import_sequelize18.DataTypes.BIGINT, allowNull: true },
+        status: { type: import_sequelize18.DataTypes.STRING(32), allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "BillingWebhookEvent",
+        tableName: "billing_webhook_events"
+      }
+    );
+  }
+});
+
+// src/models/NotificationDelivery.ts
+var import_sequelize19, NotificationDelivery;
+var init_NotificationDelivery = __esm({
+  "src/models/NotificationDelivery.ts"() {
+    import_sequelize19 = require("sequelize");
+    init_db();
+    NotificationDelivery = class extends import_sequelize19.Model {
+    };
+    NotificationDelivery.init(
+      {
+        id: { type: import_sequelize19.DataTypes.STRING(64), primaryKey: true },
+        alertTriggerId: { type: import_sequelize19.DataTypes.STRING(64), allowNull: true },
+        userId: { type: import_sequelize19.DataTypes.STRING(64), allowNull: false },
+        channel: { type: import_sequelize19.DataTypes.STRING(32), allowNull: false },
+        destination: { type: import_sequelize19.DataTypes.TEXT, allowNull: true },
+        status: { type: import_sequelize19.DataTypes.STRING(32), allowNull: false },
+        attempts: { type: import_sequelize19.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        maxAttempts: { type: import_sequelize19.DataTypes.INTEGER, allowNull: false, defaultValue: 4 },
+        nextAttemptAt: { type: import_sequelize19.DataTypes.BIGINT, allowNull: true },
+        lastAttemptAt: { type: import_sequelize19.DataTypes.BIGINT, allowNull: true },
+        deliveredAt: { type: import_sequelize19.DataTypes.BIGINT, allowNull: true },
+        lastError: { type: import_sequelize19.DataTypes.TEXT, allowNull: true },
+        payload: { type: import_sequelize19.DataTypes.TEXT, allowNull: true },
+        createdAt: { type: import_sequelize19.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "NotificationDelivery",
+        tableName: "notification_deliveries",
+        indexes: [
+          { fields: ["status", "next_attempt_at"] },
+          { fields: ["user_id", "created_at"] }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/PaymentProof.ts
+var import_sequelize20, PaymentProof;
+var init_PaymentProof = __esm({
+  "src/models/PaymentProof.ts"() {
+    import_sequelize20 = require("sequelize");
+    init_db();
+    PaymentProof = class extends import_sequelize20.Model {
+    };
+    PaymentProof.init(
+      {
+        id: { type: import_sequelize20.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize20.DataTypes.STRING(64), allowNull: false },
+        plan: { type: import_sequelize20.DataTypes.STRING(32), allowNull: false },
+        interval: { type: import_sequelize20.DataTypes.STRING(16), allowNull: false },
+        amountUsd: { type: import_sequelize20.DataTypes.DECIMAL(10, 2), allowNull: false },
+        currency: { type: import_sequelize20.DataTypes.STRING(16), allowNull: false, defaultValue: "USD" },
+        imageData: { type: import_sequelize20.DataTypes.TEXT({ length: "long" }), allowNull: false },
+        mimeType: { type: import_sequelize20.DataTypes.STRING(128), allowNull: false },
+        note: { type: import_sequelize20.DataTypes.TEXT, allowNull: true },
+        status: { type: import_sequelize20.DataTypes.STRING(32), allowNull: false, defaultValue: "pending" },
+        reviewedBy: { type: import_sequelize20.DataTypes.STRING(64), allowNull: true },
+        reviewedAt: { type: import_sequelize20.DataTypes.BIGINT, allowNull: true },
+        createdAt: { type: import_sequelize20.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "PaymentProof",
+        tableName: "payment_proofs",
+        indexes: [{ fields: ["user_id", "created_at"] }]
+      }
+    );
+  }
+});
+
+// src/models/TelegramLinkToken.ts
+var import_sequelize21, TelegramLinkToken;
+var init_TelegramLinkToken = __esm({
+  "src/models/TelegramLinkToken.ts"() {
+    import_sequelize21 = require("sequelize");
+    init_db();
+    TelegramLinkToken = class extends import_sequelize21.Model {
+    };
+    TelegramLinkToken.init(
+      {
+        id: { type: import_sequelize21.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize21.DataTypes.STRING(64), allowNull: false },
+        tokenHash: { type: import_sequelize21.DataTypes.STRING(128), allowNull: false, unique: true },
+        expiresAt: { type: import_sequelize21.DataTypes.BIGINT, allowNull: false },
+        usedAt: { type: import_sequelize21.DataTypes.BIGINT, allowNull: true },
+        createdAt: { type: import_sequelize21.DataTypes.BIGINT, allowNull: false }
+      },
+      {
+        sequelize: con,
+        modelName: "TelegramLinkToken",
+        tableName: "telegram_link_tokens",
+        indexes: [
+          { fields: ["token_hash"] },
+          { fields: ["user_id"] }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/UserTelegramLink.ts
+var import_sequelize22, UserTelegramLink;
+var init_UserTelegramLink = __esm({
+  "src/models/UserTelegramLink.ts"() {
+    import_sequelize22 = require("sequelize");
+    init_db();
+    UserTelegramLink = class extends import_sequelize22.Model {
+    };
+    UserTelegramLink.init(
+      {
+        userId: { type: import_sequelize22.DataTypes.STRING(64), primaryKey: true },
+        telegramChatId: { type: import_sequelize22.DataTypes.STRING(64), allowNull: false },
+        telegramUserId: { type: import_sequelize22.DataTypes.STRING(64), allowNull: false, unique: true },
+        telegramUsername: { type: import_sequelize22.DataTypes.STRING(128), allowNull: true },
+        linkedAt: { type: import_sequelize22.DataTypes.BIGINT, allowNull: false },
+        enabled: { type: import_sequelize22.DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+        updatedAt: { type: import_sequelize22.DataTypes.BIGINT, allowNull: false }
+      },
+      {
+        sequelize: con,
+        modelName: "UserTelegramLink",
+        tableName: "user_telegram_links",
+        indexes: [
+          { fields: ["telegram_chat_id"] },
+          { fields: ["telegram_user_id"] }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/DeletedAccount.ts
+var import_sequelize23, DeletedAccount;
+var init_DeletedAccount = __esm({
+  "src/models/DeletedAccount.ts"() {
+    import_sequelize23 = require("sequelize");
+    init_db();
+    DeletedAccount = class extends import_sequelize23.Model {
+    };
+    DeletedAccount.init(
+      {
+        id: { type: import_sequelize23.DataTypes.STRING(64), primaryKey: true },
+        email: { type: import_sequelize23.DataTypes.STRING(255), allowNull: false, unique: true },
+        deletedAt: { type: import_sequelize23.DataTypes.BIGINT, allowNull: true, field: "deleted_at" }
+      },
+      {
+        sequelize: con,
+        modelName: "DeletedAccount",
+        tableName: "deleted_accounts"
+      }
+    );
+  }
+});
+
+// src/models/ExchangeAccount.ts
+var import_sequelize24, ExchangeAccount;
+var init_ExchangeAccount = __esm({
+  "src/models/ExchangeAccount.ts"() {
+    import_sequelize24 = require("sequelize");
+    init_db();
+    ExchangeAccount = class extends import_sequelize24.Model {
+    };
+    ExchangeAccount.init(
+      {
+        id: { type: import_sequelize24.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize24.DataTypes.STRING(64), allowNull: false },
+        exchange: { type: import_sequelize24.DataTypes.STRING(32), allowNull: false },
+        label: { type: import_sequelize24.DataTypes.STRING(255), allowNull: true },
+        mode: { type: import_sequelize24.DataTypes.STRING(16), allowNull: false, defaultValue: "PAPER" },
+        status: { type: import_sequelize24.DataTypes.STRING(32), allowNull: false, defaultValue: "ACTIVE" },
+        apiKeyEnc: { type: import_sequelize24.DataTypes.TEXT, allowNull: false },
+        apiSecretEnc: { type: import_sequelize24.DataTypes.TEXT, allowNull: false },
+        passphraseEnc: { type: import_sequelize24.DataTypes.TEXT, allowNull: true },
+        lastValidatedAt: { type: import_sequelize24.DataTypes.BIGINT, allowNull: true },
+        createdAt: { type: import_sequelize24.DataTypes.BIGINT, allowNull: true },
+        updatedAt: { type: import_sequelize24.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "ExchangeAccount",
+        tableName: "exchange_accounts"
+      }
+    );
+  }
+});
+
+// src/models/TradingOrder.ts
+var import_sequelize25, TradingOrder;
+var init_TradingOrder = __esm({
+  "src/models/TradingOrder.ts"() {
+    import_sequelize25 = require("sequelize");
+    init_db();
+    TradingOrder = class extends import_sequelize25.Model {
+    };
+    TradingOrder.init(
+      {
+        id: { type: import_sequelize25.DataTypes.STRING(64), primaryKey: true },
+        userId: { type: import_sequelize25.DataTypes.STRING(64), allowNull: false },
+        accountId: { type: import_sequelize25.DataTypes.STRING(64), allowNull: false },
+        exchange: { type: import_sequelize25.DataTypes.STRING(32), allowNull: false },
+        marketType: { type: import_sequelize25.DataTypes.STRING(32), allowNull: false, defaultValue: "SPOT" },
+        symbol: { type: import_sequelize25.DataTypes.STRING(64), allowNull: false },
+        side: { type: import_sequelize25.DataTypes.STRING(16), allowNull: false },
+        type: { type: import_sequelize25.DataTypes.STRING(32), allowNull: false },
+        timeInForce: { type: import_sequelize25.DataTypes.STRING(16), allowNull: false, defaultValue: "GTC" },
+        quantity: { type: import_sequelize25.DataTypes.DOUBLE, allowNull: false },
+        price: { type: import_sequelize25.DataTypes.DOUBLE, allowNull: true },
+        status: { type: import_sequelize25.DataTypes.STRING(32), allowNull: false, defaultValue: "NEW" },
+        mode: { type: import_sequelize25.DataTypes.STRING(16), allowNull: false, defaultValue: "PAPER" },
+        filledQuantity: { type: import_sequelize25.DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },
+        avgFillPrice: { type: import_sequelize25.DataTypes.DOUBLE, allowNull: true },
+        clientOrderId: { type: import_sequelize25.DataTypes.STRING(255), allowNull: true },
+        exchangeOrderId: { type: import_sequelize25.DataTypes.STRING(255), allowNull: true },
+        error: { type: import_sequelize25.DataTypes.TEXT, allowNull: true },
+        createdAt: { type: import_sequelize25.DataTypes.BIGINT, allowNull: true },
+        updatedAt: { type: import_sequelize25.DataTypes.BIGINT, allowNull: true }
+      },
+      {
+        sequelize: con,
+        modelName: "TradingOrder",
+        tableName: "trading_orders"
+      }
+    );
+  }
+});
+
+// src/models/LoginAttempt.ts
+var import_sequelize26, LoginAttempt;
+var init_LoginAttempt = __esm({
+  "src/models/LoginAttempt.ts"() {
+    import_sequelize26 = require("sequelize");
+    init_db();
+    LoginAttempt = class extends import_sequelize26.Model {
+    };
+    LoginAttempt.init(
+      {
+        id: { type: import_sequelize26.DataTypes.INTEGER.UNSIGNED, primaryKey: true, autoIncrement: true },
+        identifier: { type: import_sequelize26.DataTypes.STRING(255), allowNull: false },
+        ipAddress: { type: import_sequelize26.DataTypes.STRING(45), allowNull: false, field: "ip_address" },
+        success: { type: import_sequelize26.DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+        attemptedAt: { type: import_sequelize26.DataTypes.BIGINT, allowNull: false, field: "attempted_at" }
+      },
+      {
+        sequelize: con,
+        modelName: "LoginAttempt",
+        tableName: "login_attempts",
+        indexes: [
+          { fields: ["identifier"] },
+          { fields: ["ip_address"] },
+          { fields: ["attempted_at"] },
+          { fields: ["identifier", "ip_address", "attempted_at"] }
+        ]
+      }
+    );
+  }
+});
+
+// src/models/StoredFile.ts
+var import_sequelize27, StoredFile;
+var init_StoredFile = __esm({
+  "src/models/StoredFile.ts"() {
+    import_sequelize27 = require("sequelize");
+    init_db();
+    init_diskCleanup();
+    StoredFile = class extends import_sequelize27.Model {
+    };
+    StoredFile.init(
+      {
+        id: { type: import_sequelize27.DataTypes.STRING(64), primaryKey: true },
+        tableName: { type: import_sequelize27.DataTypes.STRING(64), allowNull: false, field: "table_name" },
+        rowId: { type: import_sequelize27.DataTypes.STRING(64), allowNull: false, field: "row_id" },
+        colName: { type: import_sequelize27.DataTypes.STRING(64), allowNull: true, field: "col_name" },
+        title: { type: import_sequelize27.DataTypes.STRING(255), allowNull: true },
+        nameOriginal: { type: import_sequelize27.DataTypes.STRING(255), allowNull: false, field: "name_original" },
+        nameUsed: { type: import_sequelize27.DataTypes.STRING(64), allowNull: false, field: "name_used" },
+        name: { type: import_sequelize27.DataTypes.STRING(128), allowNull: false },
+        ext: { type: import_sequelize27.DataTypes.STRING(32), allowNull: false },
+        type: { type: import_sequelize27.DataTypes.STRING(64), allowNull: false },
+        sizesJson: { type: import_sequelize27.DataTypes.TEXT, allowNull: false, field: "sizes_json", defaultValue: "{}" },
+        url: { type: import_sequelize27.DataTypes.STRING(512), allowNull: false },
+        sort: { type: import_sequelize27.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+        createdAt: { type: import_sequelize27.DataTypes.BIGINT, allowNull: false, field: "created_at" }
+      },
+      {
+        sequelize: con,
+        modelName: "StoredFile",
+        tableName: "stored_files",
+        indexes: [
+          { name: "stored_files_table_row", fields: ["table_name", "row_id"] },
+          { name: "stored_files_row_used", fields: ["row_id", "name_used"] }
+        ],
+        hooks: {
+          beforeDestroy: async (file) => {
+            await deleteStoredFile({
+              tableName: file.tableName,
+              name: file.name,
+              ext: file.ext,
+              type: file.type,
+              nameUsed: file.nameUsed
+            });
+          }
+        }
+      }
+    );
+  }
+});
+
+// src/models/SiteSetting.ts
+var import_sequelize28, SiteSetting;
+var init_SiteSetting = __esm({
+  "src/models/SiteSetting.ts"() {
+    import_sequelize28 = require("sequelize");
+    init_db();
+    SiteSetting = class extends import_sequelize28.Model {
+    };
+    SiteSetting.init(
+      {
+        id: { type: import_sequelize28.DataTypes.STRING(64), primaryKey: true, defaultValue: "default" },
+        siteName: { type: import_sequelize28.DataTypes.STRING(120), allowNull: false, defaultValue: "MyScreener", field: "site_name" },
+        tagline: { type: import_sequelize28.DataTypes.STRING(255), allowNull: true },
+        supportEmail: { type: import_sequelize28.DataTypes.STRING(255), allowNull: true, field: "support_email" },
+        logoUrl: { type: import_sequelize28.DataTypes.STRING(512), allowNull: true, field: "logo_url" },
+        announcementEnabled: { type: import_sequelize28.DataTypes.TINYINT, allowNull: false, defaultValue: 0, field: "announcement_enabled" },
+        announcementText: { type: import_sequelize28.DataTypes.STRING(500), allowNull: true, field: "announcement_text" },
+        footerText: { type: import_sequelize28.DataTypes.STRING(500), allowNull: true, field: "footer_text" },
+        maintenanceMode: { type: import_sequelize28.DataTypes.TINYINT, allowNull: false, defaultValue: 0, field: "maintenance_mode" },
+        updatedAt: { type: import_sequelize28.DataTypes.BIGINT, allowNull: true, field: "updated_at" }
+      },
+      {
+        sequelize: con,
+        modelName: "SiteSetting",
+        tableName: "site_settings"
+      }
+    );
+  }
+});
+
+// src/models/HeroSetting.ts
+var import_sequelize29, HeroSetting;
+var init_HeroSetting = __esm({
+  "src/models/HeroSetting.ts"() {
+    import_sequelize29 = require("sequelize");
+    init_db();
+    HeroSetting = class extends import_sequelize29.Model {
+    };
+    HeroSetting.init(
+      {
+        id: { type: import_sequelize29.DataTypes.STRING(64), primaryKey: true, defaultValue: "default" },
+        eyebrow: { type: import_sequelize29.DataTypes.STRING(255), allowNull: true },
+        titleLine1: { type: import_sequelize29.DataTypes.STRING(255), allowNull: true, field: "title_line_1" },
+        titleLine2Prefix: { type: import_sequelize29.DataTypes.STRING(255), allowNull: true, field: "title_line_2_prefix" },
+        titleLine2Accent: { type: import_sequelize29.DataTypes.STRING(255), allowNull: true, field: "title_line_2_accent" },
+        subtitle: { type: import_sequelize29.DataTypes.TEXT, allowNull: true },
+        primaryCtaText: { type: import_sequelize29.DataTypes.STRING(120), allowNull: true, field: "primary_cta_text" },
+        secondaryCtaText: { type: import_sequelize29.DataTypes.STRING(120), allowNull: true, field: "secondary_cta_text" },
+        backgroundImageUrl: { type: import_sequelize29.DataTypes.STRING(512), allowNull: true, field: "background_image_url" },
+        updatedAt: { type: import_sequelize29.DataTypes.BIGINT, allowNull: true, field: "updated_at" }
+      },
+      {
+        sequelize: con,
+        modelName: "HeroSetting",
+        tableName: "hero_settings"
+      }
+    );
+  }
+});
+
+// src/models/PlanConfig.ts
+var import_sequelize30, PlanConfig;
+var init_PlanConfig = __esm({
+  "src/models/PlanConfig.ts"() {
+    import_sequelize30 = require("sequelize");
+    init_db();
+    PlanConfig = class extends import_sequelize30.Model {
+    };
+    PlanConfig.init(
+      {
+        id: { type: import_sequelize30.DataTypes.STRING(32), primaryKey: true },
+        name: { type: import_sequelize30.DataTypes.STRING(120), allowNull: false },
+        description: { type: import_sequelize30.DataTypes.TEXT, allowNull: false },
+        badge: { type: import_sequelize30.DataTypes.STRING(64), allowNull: true },
+        priceMonthlyUsd: { type: import_sequelize30.DataTypes.DOUBLE, allowNull: false, defaultValue: 0, field: "price_monthly_usd" },
+        priceYearlyUsd: { type: import_sequelize30.DataTypes.DOUBLE, allowNull: false, defaultValue: 0, field: "price_yearly_usd" },
+        popular: { type: import_sequelize30.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
+        enabled: { type: import_sequelize30.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+        featuresJson: { type: import_sequelize30.DataTypes.TEXT, allowNull: false, defaultValue: "[]", field: "features_json" },
+        limitsJson: { type: import_sequelize30.DataTypes.TEXT, allowNull: false, defaultValue: "{}", field: "limits_json" },
+        updatedAt: { type: import_sequelize30.DataTypes.BIGINT, allowNull: true, field: "updated_at" }
+      },
+      {
+        sequelize: con,
+        modelName: "PlanConfig",
+        tableName: "plan_configs"
+      }
+    );
+  }
+});
+
+// src/models/Review.ts
+var import_sequelize31, Review;
+var init_Review = __esm({
+  "src/models/Review.ts"() {
+    import_sequelize31 = require("sequelize");
+    init_db();
+    Review = class extends import_sequelize31.Model {
+    };
+    Review.init(
+      {
+        id: { type: import_sequelize31.DataTypes.STRING(64), primaryKey: true },
+        authorName: { type: import_sequelize31.DataTypes.STRING(120), allowNull: false, field: "author_name" },
+        authorMeta: { type: import_sequelize31.DataTypes.STRING(160), allowNull: false, defaultValue: "Crypto Trader", field: "author_meta" },
+        rating: { type: import_sequelize31.DataTypes.INTEGER, allowNull: false, defaultValue: 5 },
+        title: { type: import_sequelize31.DataTypes.STRING(200), allowNull: false },
+        body: { type: import_sequelize31.DataTypes.TEXT, allowNull: false },
+        visible: { type: import_sequelize31.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
+        sortOrder: { type: import_sequelize31.DataTypes.INTEGER, allowNull: false, defaultValue: 0, field: "sort_order" },
+        createdAt: { type: import_sequelize31.DataTypes.BIGINT, allowNull: false, field: "created_at" }
+      },
+      {
+        sequelize: con,
+        modelName: "Review",
+        tableName: "reviews"
+      }
+    );
+  }
+});
+
+// src/models/LandingSection.ts
+var import_sequelize32, LandingSection;
+var init_LandingSection = __esm({
+  "src/models/LandingSection.ts"() {
+    import_sequelize32 = require("sequelize");
+    init_db();
+    LandingSection = class extends import_sequelize32.Model {
+    };
+    LandingSection.init(
+      {
+        id: { type: import_sequelize32.DataTypes.STRING(64), primaryKey: true },
+        title: { type: import_sequelize32.DataTypes.STRING(255), allowNull: true },
+        accentTitle: { type: import_sequelize32.DataTypes.STRING(255), allowNull: true, field: "accent_title" },
+        subtitle: { type: import_sequelize32.DataTypes.TEXT, allowNull: true },
+        itemsJson: { type: import_sequelize32.DataTypes.TEXT, allowNull: false, defaultValue: "[]", field: "items_json" },
+        updatedAt: { type: import_sequelize32.DataTypes.BIGINT, allowNull: true, field: "updated_at" }
+      },
+      {
+        sequelize: con,
+        modelName: "LandingSection",
+        tableName: "landing_sections"
+      }
+    );
+  }
+});
+
+// src/models/index.ts
+var models, models_default;
+var init_models = __esm({
+  "src/models/index.ts"() {
+    init_db();
+    init_User();
+    init_Session();
+    init_AuditLog();
+    init_UserSettings();
+    init_Watchlist();
+    init_WatchlistItem();
+    init_SavedFilterPreset();
+    init_AlertRule();
+    init_AlertTrigger();
+    init_DetectedWall();
+    init_WallHistory();
+    init_DailyWallAggregate();
+    init_BlacklistEntry();
+    init_Subscription();
+    init_BillingEvent();
+    init_BillingWebhookEvent();
+    init_NotificationDelivery();
+    init_PaymentProof();
+    init_TelegramLinkToken();
+    init_UserTelegramLink();
+    init_DeletedAccount();
+    init_ExchangeAccount();
+    init_TradingOrder();
+    init_SecurityEvent();
+    init_LoginAttempt();
+    init_StoredFile();
+    init_SiteSetting();
+    init_HeroSetting();
+    init_PlanConfig();
+    init_Review();
+    init_LandingSection();
+    User.hasMany(Session, { foreignKey: "userId", onDelete: "CASCADE" });
+    Session.belongsTo(User, { foreignKey: "userId" });
+    User.hasOne(UserSettings, { foreignKey: "userId", onDelete: "CASCADE" });
+    UserSettings.belongsTo(User, { foreignKey: "userId" });
+    User.hasMany(Watchlist, { foreignKey: "userId", onDelete: "CASCADE" });
+    Watchlist.belongsTo(User, { foreignKey: "userId" });
+    User.hasMany(SavedFilterPreset, { foreignKey: "userId", onDelete: "CASCADE" });
+    SavedFilterPreset.belongsTo(User, { foreignKey: "userId" });
+    User.hasMany(AlertRule, { foreignKey: "userId", onDelete: "CASCADE" });
+    AlertRule.belongsTo(User, { foreignKey: "userId" });
+    User.hasMany(AlertTrigger, { foreignKey: "userId", onDelete: "CASCADE" });
+    AlertTrigger.belongsTo(User, { foreignKey: "userId" });
+    User.hasMany(AuditLog, { foreignKey: "userId", onDelete: "CASCADE" });
+    AuditLog.belongsTo(User, { foreignKey: "userId" });
+    User.hasOne(Subscription, { foreignKey: "userId", onDelete: "CASCADE" });
+    Subscription.belongsTo(User, { foreignKey: "userId" });
+    User.hasMany(BillingEvent, { foreignKey: "userId", onDelete: "CASCADE" });
+    BillingEvent.belongsTo(User, { foreignKey: "userId" });
+    User.hasMany(PaymentProof, { foreignKey: "userId", onDelete: "CASCADE" });
+    PaymentProof.belongsTo(User, { foreignKey: "userId" });
+    User.hasMany(TelegramLinkToken, { foreignKey: "userId", onDelete: "CASCADE" });
+    TelegramLinkToken.belongsTo(User, { foreignKey: "userId" });
+    User.hasOne(UserTelegramLink, { foreignKey: "userId", onDelete: "CASCADE" });
+    UserTelegramLink.belongsTo(User, { foreignKey: "userId" });
+    Watchlist.hasMany(WatchlistItem, { foreignKey: "watchlistId", onDelete: "CASCADE" });
+    WatchlistItem.belongsTo(Watchlist, { foreignKey: "watchlistId" });
+    AlertRule.hasMany(AlertTrigger, { foreignKey: "ruleId", onDelete: "CASCADE" });
+    AlertTrigger.belongsTo(AlertRule, { foreignKey: "ruleId" });
+    AlertTrigger.hasMany(NotificationDelivery, { foreignKey: "alertTriggerId", onDelete: "CASCADE" });
+    NotificationDelivery.belongsTo(AlertTrigger, { foreignKey: "alertTriggerId" });
+    User.hasMany(ExchangeAccount, { foreignKey: "userId", onDelete: "CASCADE" });
+    ExchangeAccount.belongsTo(User, { foreignKey: "userId" });
+    User.hasMany(TradingOrder, { foreignKey: "userId", onDelete: "CASCADE" });
+    TradingOrder.belongsTo(User, { foreignKey: "userId" });
+    ExchangeAccount.hasMany(TradingOrder, { foreignKey: "accountId", onDelete: "CASCADE" });
+    TradingOrder.belongsTo(ExchangeAccount, { foreignKey: "accountId" });
+    models = {
+      User,
+      Session,
+      AuditLog,
+      UserSettings,
+      Watchlist,
+      WatchlistItem,
+      SavedFilterPreset,
+      AlertRule,
+      AlertTrigger,
+      DetectedWall,
+      WallHistory,
+      DailyWallAggregate,
+      BlacklistEntry,
+      Subscription,
+      BillingEvent,
+      BillingWebhookEvent,
+      NotificationDelivery,
+      PaymentProof,
+      TelegramLinkToken,
+      UserTelegramLink,
+      DeletedAccount,
+      ExchangeAccount,
+      TradingOrder,
+      SecurityEvent,
+      LoginAttempt,
+      StoredFile,
+      SiteSetting,
+      HeroSetting,
+      PlanConfig,
+      Review,
+      LandingSection
+    };
+    models_default = {
+      ...db_default,
+      models
+    };
+  }
+});
+
+// src/repositories/watchlist.ts
+function genId(prefix) {
+  return `${prefix}_${import_crypto3.default.randomBytes(6).toString("hex")}`;
+}
+function toWatchlist(w, items) {
+  return {
+    id: w.id,
+    name: w.name,
+    items: items.map((i) => ({
+      id: i.id,
+      symbol: i.symbol,
+      exchange: i.exchange,
+      marketType: i.marketType,
+      notes: i.notes || void 0,
+      addedAt: Number(i.addedAt)
+    })),
+    createdAt: Number(w.createdAt)
+  };
+}
+var import_crypto3, import_sequelize33, watchlistRepo, watchlist_default;
+var init_watchlist = __esm({
+  "src/repositories/watchlist.ts"() {
+    import_crypto3 = __toESM(require("crypto"));
+    import_sequelize33 = require("sequelize");
+    init_models();
+    watchlistRepo = {
+      async findByUser(userId) {
+        const wls = await Watchlist.findAll({ where: { userId }, order: [["createdAt", "ASC"]] });
+        if (wls.length === 0) return [];
+        const allItems = await WatchlistItem.findAll({
+          where: { watchlistId: { [import_sequelize33.Op.in]: wls.map((w) => w.id) } },
+          order: [["added_at", "ASC"]]
+        });
+        const itemsByWl = /* @__PURE__ */ new Map();
+        for (const item of allItems) {
+          const list = itemsByWl.get(item.watchlistId) || [];
+          list.push(item);
+          itemsByWl.set(item.watchlistId, list);
+        }
+        return wls.map((wl) => toWatchlist(wl, itemsByWl.get(wl.id) || []));
+      },
+      async findById(watchlistId, userId) {
+        const wl = await Watchlist.findOne({ where: { id: watchlistId, userId } });
+        if (!wl) return null;
+        const items = await WatchlistItem.findAll({
+          where: { watchlistId: wl.id },
+          order: [["added_at", "ASC"]]
+        });
+        return toWatchlist(wl, items);
+      },
+      async create(name, userId) {
+        const id = genId("wl");
+        const createdAt = Date.now();
+        await Watchlist.create({ id, userId, name, createdAt });
+        return { id, name, items: [], createdAt };
+      },
+      async delete(watchlistId, userId) {
+        const owned = await Watchlist.findOne({ where: { id: watchlistId, userId } });
+        if (!owned) return false;
+        await WatchlistItem.destroy({ where: { watchlistId } });
+        const deleted = await Watchlist.destroy({ where: { id: watchlistId, userId } });
+        return deleted > 0;
+      },
+      async addItem(watchlistId, item, userId) {
+        const wl = await Watchlist.findOne({ where: { id: watchlistId, userId } });
+        if (!wl) return null;
+        const id = genId("wli");
+        const addedAt = Date.now();
+        const created = await WatchlistItem.create({
+          id,
+          watchlistId,
+          symbol: item.symbol,
+          exchange: item.exchange,
+          marketType: item.marketType,
+          notes: item.notes,
+          addedAt
+        });
+        return {
+          id: created.id,
+          symbol: created.symbol,
+          exchange: created.exchange,
+          marketType: created.marketType,
+          notes: created.notes || void 0,
+          addedAt: Number(created.addedAt)
+        };
+      },
+      async removeItem(watchlistId, symbol, exchange, marketType, userId) {
+        const wl = await Watchlist.findOne({ where: { id: watchlistId, userId } });
+        if (!wl) return false;
+        const deleted = await WatchlistItem.destroy({
+          where: { watchlistId, symbol, exchange, marketType }
+        });
+        return deleted > 0;
+      }
+    };
+    watchlist_default = watchlistRepo;
+  }
+});
+
+// src/utils/appError.ts
+var AppError;
+var init_appError = __esm({
+  "src/utils/appError.ts"() {
+    AppError = class extends Error {
+      constructor(message, statusCode = 500, code = "ERROR", details) {
+        super(message);
+        this.statusCode = statusCode;
+        this.status = String(statusCode).startsWith("4") ? "fail" : "error";
+        this.code = code;
+        this.isOperational = true;
+        this.details = details;
+        Error.captureStackTrace(this, this.constructor);
+      }
+    };
+  }
+});
+
+// src/repositories/alert.ts
+function genId2(prefix) {
+  return `${prefix}_${import_crypto4.default.randomBytes(6).toString("hex")}`;
+}
+function toAlertRule(r) {
+  return {
+    id: r.id,
+    name: r.name,
+    enabled: Boolean(r.enabled),
+    symbols: JSON.parse(r.symbols || "[]"),
+    exchanges: JSON.parse(r.exchanges || "[]"),
+    marketTypes: JSON.parse(r.marketTypes || "[]"),
+    logic: r.logic || "AND",
+    conditions: JSON.parse(r.conditionsJson || "[]"),
+    cooldownSeconds: Number(r.cooldownSeconds) || 300,
+    lastTriggeredAt: r.lastTriggeredAt ? Number(r.lastTriggeredAt) : void 0,
+    notifyChannels: (r.notifyChannels || "IN_APP").split(","),
+    createdAt: Number(r.createdAt),
+    updatedAt: Number(r.updatedAt)
+  };
+}
+function toAlertTrigger(t) {
+  return {
+    id: t.id,
+    ruleId: t.ruleId,
+    ruleName: t.ruleName,
+    symbol: t.symbol,
+    exchange: t.exchange,
+    marketType: t.marketType,
+    message: t.message,
+    conditionType: t.conditionType,
+    metricValue: t.metricValue,
+    triggerPrice: Number(t.triggerPrice),
+    channel: t.channel || "IN_APP",
+    read: Boolean(t.read),
+    timestamp: Number(t.timestamp)
+  };
+}
+function notifyRulesChanged() {
+  for (const listener of rulesListeners) listener();
+}
+var import_crypto4, import_sequelize34, rulesListeners, alertRepo, alert_default;
+var init_alert = __esm({
+  "src/repositories/alert.ts"() {
+    import_crypto4 = __toESM(require("crypto"));
+    import_sequelize34 = require("sequelize");
+    init_models();
+    init_appError();
+    rulesListeners = /* @__PURE__ */ new Set();
+    alertRepo = {
+      onRulesChange(listener) {
+        rulesListeners.add(listener);
+      },
+      async findAllRules() {
+        const rules = await AlertRule.findAll();
+        return rules.map(toAlertRule);
+      },
+      async findRulesByUser(userId) {
+        const rules = await AlertRule.findAll({
+          where: { userId },
+          order: [["created_at", "DESC"]]
+        });
+        return rules.map(toAlertRule);
+      },
+      async findRuleById(ruleId, userId) {
+        const rule = await AlertRule.findOne({ where: { id: ruleId, userId } });
+        return rule ? toAlertRule(rule) : null;
+      },
+      async saveRule(rule, userId) {
+        const now = Date.now();
+        if (rule.id) {
+          const existingById = await AlertRule.findByPk(rule.id);
+          if (existingById && existingById.userId !== userId) {
+            throw new AppError("Unauthorized to modify alert rule", 403, "FORBIDDEN");
+          }
+          if (existingById) {
+            await AlertRule.update(
+              {
+                name: rule.name,
+                enabled: rule.enabled ? 1 : 0,
+                symbols: JSON.stringify(rule.symbols),
+                exchanges: JSON.stringify(rule.exchanges),
+                marketTypes: JSON.stringify(rule.marketTypes),
+                logic: rule.logic,
+                conditionsJson: JSON.stringify(rule.conditions),
+                cooldownSeconds: rule.cooldownSeconds,
+                notifyChannels: (rule.notifyChannels || ["IN_APP"]).join(","),
+                updatedAt: now
+              },
+              { where: { id: rule.id, userId } }
+            );
+            notifyRulesChanged();
+            return {
+              ...rule,
+              id: rule.id,
+              notifyChannels: rule.notifyChannels || ["IN_APP"],
+              createdAt: Number(existingById.createdAt) || now,
+              updatedAt: now
+            };
+          }
+        }
+        const id = rule.id || genId2("rl");
+        await AlertRule.create({
+          id,
+          userId,
+          name: rule.name,
+          enabled: rule.enabled ? 1 : 0,
+          symbols: JSON.stringify(rule.symbols),
+          exchanges: JSON.stringify(rule.exchanges),
+          marketTypes: JSON.stringify(rule.marketTypes),
+          logic: rule.logic ?? "AND",
+          conditionsJson: JSON.stringify(rule.conditions),
+          cooldownSeconds: rule.cooldownSeconds ?? 300,
+          notifyChannels: (rule.notifyChannels || ["IN_APP"]).join(","),
+          createdAt: now,
+          updatedAt: now
+        });
+        notifyRulesChanged();
+        return {
+          ...rule,
+          id,
+          notifyChannels: rule.notifyChannels || ["IN_APP"],
+          createdAt: now,
+          updatedAt: now
+        };
+      },
+      async updateRuleLastTriggered(ruleId, timestamp) {
+        await AlertRule.update(
+          { lastTriggeredAt: timestamp, updatedAt: Date.now() },
+          { where: { id: ruleId } }
+        );
+      },
+      async deleteRule(ruleId, userId) {
+        const deleted = await AlertRule.destroy({ where: { id: ruleId, userId } });
+        if (deleted > 0) notifyRulesChanged();
+        return deleted > 0;
+      },
+      async saveTrigger(trigger, userId) {
+        const id = genId2("trg");
+        await AlertTrigger.create({
+          id,
+          userId,
+          ruleId: trigger.ruleId,
+          ruleName: trigger.ruleName,
+          symbol: trigger.symbol,
+          exchange: trigger.exchange,
+          marketType: trigger.marketType,
+          message: trigger.message,
+          conditionType: trigger.conditionType,
+          metricValue: String(trigger.metricValue),
+          triggerPrice: trigger.triggerPrice,
+          channel: trigger.channel ?? "IN_APP",
+          timestamp: Date.now()
+        });
+        return { ...trigger, id };
+      },
+      async findTriggers(limit, userId) {
+        const triggers = await AlertTrigger.findAll({
+          where: { [import_sequelize34.Op.or]: [{ userId }, { userId: null }] },
+          order: [["timestamp", "DESC"]],
+          limit
+        });
+        return triggers.map(toAlertTrigger);
+      },
+      async markTriggerRead(triggerId, userId) {
+        if (triggerId) {
+          await AlertTrigger.update(
+            { read: 1 },
+            { where: { id: triggerId, [import_sequelize34.Op.or]: [{ userId }, { userId: null }] } }
+          );
+        } else {
+          await AlertTrigger.update(
+            { read: 1 },
+            { where: { [import_sequelize34.Op.or]: [{ userId }, { userId: null }] } }
+          );
+        }
+      },
+      async clearTriggers(userId) {
+        await AlertTrigger.destroy({
+          where: { [import_sequelize34.Op.or]: [{ userId }, { userId: null }] }
+        });
+      }
+    };
+    alert_default = alertRepo;
+  }
+});
+
+// src/repositories/subscription.ts
+function toSubscription(s) {
+  const now = Date.now();
+  return {
+    userId: s.userId,
+    plan: s.plan || "FREE",
+    status: s.status || "active",
+    billingProvider: s.billingProvider || "manual",
+    externalCustomerId: s.externalCustomerId || void 0,
+    externalSubscriptionId: s.externalSubscriptionId || void 0,
+    currentPeriodStart: Number(s.currentPeriodStart) || now,
+    currentPeriodEnd: Number(s.currentPeriodEnd) || now + 30 * 24 * 60 * 60 * 1e3,
+    cancelAtPeriodEnd: Boolean(s.cancelAtPeriodEnd),
+    trialEndsAt: s.trialEndsAt ? Number(s.trialEndsAt) : void 0,
+    createdAt: Number(s.createdAt) || now,
+    updatedAt: Number(s.updatedAt) || now
+  };
+}
+function toBillingEvent(e) {
+  return {
+    id: e.id,
+    userId: e.userId,
+    eventType: e.eventType,
+    plan: e.plan || void 0,
+    provider: e.provider,
+    details: e.details ? JSON.parse(e.details) : void 0,
+    ipAddress: e.ipAddress || void 0,
+    createdAt: Number(e.createdAt)
+  };
+}
+async function upsertRow(data) {
+  const existing = await Subscription.findByPk(data.userId);
+  const now = Date.now();
+  const payload = { ...data, updatedAt: now };
+  if (existing) {
+    await Subscription.update(payload, { where: { userId: data.userId } });
+  } else {
+    await Subscription.create({ ...payload, createdAt: data.createdAt || now });
+  }
+}
+var import_crypto5, subscriptionRepo, subscription_default;
+var init_subscription = __esm({
+  "src/repositories/subscription.ts"() {
+    import_crypto5 = __toESM(require("crypto"));
+    init_models();
+    subscriptionRepo = {
+      async getByUser(userId) {
+        const sub = await Subscription.findByPk(userId);
+        if (!sub) {
+          const now = Date.now();
+          const defaultSub = {
+            userId,
+            plan: "FREE",
+            status: "active",
+            billingProvider: "manual",
+            currentPeriodStart: now,
+            currentPeriodEnd: now + 365 * 24 * 60 * 60 * 1e3,
+            cancelAtPeriodEnd: false,
+            createdAt: now,
+            updatedAt: now
+          };
+          await upsertRow(defaultSub);
+          return defaultSub;
+        }
+        return toSubscription(sub);
+      },
+      async save(sub) {
+        await upsertRow(sub);
+      },
+      async updatePlan(userId, plan, status = "active", provider = "stripe", externalSubId, externalCustId) {
+        const existing = await this.getByUser(userId);
+        const updated = {
+          ...existing,
+          plan,
+          status,
+          billingProvider: provider,
+          externalSubscriptionId: externalSubId || existing.externalSubscriptionId,
+          externalCustomerId: externalCustId || existing.externalCustomerId,
+          updatedAt: Date.now()
+        };
+        await upsertRow(updated);
+        return updated;
+      },
+      async update(userId, updates) {
+        const existing = await this.getByUser(userId);
+        const updated = {
+          ...existing,
+          ...updates,
+          userId,
+          updatedAt: Date.now()
+        };
+        await upsertRow(updated);
+        return updated;
+      },
+      async recordBillingEvent(event) {
+        const id = `bevt_${import_crypto5.default.randomUUID().substring(0, 12)}`;
+        const created = await BillingEvent.create({
+          id,
+          userId: event.userId,
+          eventType: event.eventType,
+          plan: event.plan,
+          provider: event.provider,
+          details: event.details ? JSON.stringify(event.details) : void 0,
+          ipAddress: event.ipAddress,
+          createdAt: Date.now()
+        });
+        return { ...event, id, createdAt: Number(created.createdAt) };
+      },
+      async getBillingEvents(userId, limit = 50) {
+        const events = await BillingEvent.findAll({
+          where: { userId },
+          order: [["created_at", "DESC"]],
+          limit
+        });
+        return events.map(toBillingEvent);
+      },
+      async isWebhookProcessed(eventId) {
+        const ev = await BillingWebhookEvent.findByPk(eventId);
+        return ev !== null;
+      },
+      async recordWebhook(eventId, provider, eventType, payloadHash, status = "PROCESSED") {
+        await BillingWebhookEvent.create({
+          eventId,
+          provider,
+          eventType,
+          payloadHash,
+          status,
+          processedAt: Date.now()
+        });
+      }
+    };
+    subscription_default = subscriptionRepo;
+  }
+});
+
+// src/repositories/telegram.ts
+function toTelegramLink(l) {
+  return {
+    userId: l.userId,
+    telegramChatId: l.telegramChatId,
+    telegramUserId: l.telegramUserId,
+    telegramUsername: l.telegramUsername || void 0,
+    linkedAt: Number(l.linkedAt),
+    enabled: Boolean(l.enabled)
+  };
+}
+var import_crypto6, telegramRepo, telegram_default;
+var init_telegram = __esm({
+  "src/repositories/telegram.ts"() {
+    import_crypto6 = __toESM(require("crypto"));
+    init_models();
+    telegramRepo = {
+      async createLinkToken(userId, tokenHash, ttlMs = 10 * 60 * 1e3) {
+        const id = `tgl_${import_crypto6.default.randomBytes(6).toString("hex")}`;
+        const expiresAt = Date.now() + ttlMs;
+        await TelegramLinkToken.create({
+          id,
+          userId,
+          tokenHash,
+          expiresAt,
+          createdAt: Date.now()
+        });
+        return { id, expiresAt };
+      },
+      async findTokenByHash(tokenHash) {
+        const token = await TelegramLinkToken.findOne({ where: { tokenHash } });
+        if (!token) return null;
+        return {
+          id: token.id,
+          userId: token.userId,
+          tokenHash: token.tokenHash,
+          expiresAt: Number(token.expiresAt),
+          usedAt: token.usedAt ? Number(token.usedAt) : null,
+          createdAt: Number(token.createdAt)
+        };
+      },
+      async markTokenUsed(tokenId) {
+        await TelegramLinkToken.update({ usedAt: Date.now() }, { where: { id: tokenId } });
+      },
+      async findByUser(userId) {
+        const link = await UserTelegramLink.findByPk(userId);
+        return link ? toTelegramLink(link) : null;
+      },
+      async findByTelegramUserId(telegramUserId) {
+        const link = await UserTelegramLink.findOne({ where: { telegramUserId } });
+        return link ? toTelegramLink(link) : null;
+      },
+      async findByChatId(chatId) {
+        const link = await UserTelegramLink.findOne({ where: { telegramChatId: chatId } });
+        return link ? toTelegramLink(link) : null;
+      },
+      async saveLink(link) {
+        const now = Date.now();
+        const existing = await UserTelegramLink.findByPk(link.userId);
+        let saved;
+        if (existing) {
+          await UserTelegramLink.update({ ...link, updatedAt: now }, {
+            where: { userId: link.userId }
+          });
+          saved = await UserTelegramLink.findByPk(link.userId);
+        } else {
+          saved = await UserTelegramLink.create({ ...link, linkedAt: now, updatedAt: now });
+        }
+        await UserSettings.update(
+          { telegramChatId: String(link.telegramChatId), updatedAt: now },
+          { where: { userId: link.userId } }
+        );
+        return toTelegramLink(saved);
+      },
+      async disconnect(userId) {
+        await UserTelegramLink.destroy({ where: { userId } });
+        await UserSettings.update({ telegramChatId: null }, { where: { userId } });
+      }
+    };
+    telegram_default = telegramRepo;
+  }
+});
+
+// src/repositories/user.ts
+function genId3(prefix, bytes = 6) {
+  return `${prefix}_${import_crypto7.default.randomBytes(bytes).toString("hex")}`;
+}
+function toUserProfile(u) {
+  return {
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    role: (u.role || "USER").toUpperCase(),
+    status: u.status === "suspended" ? "suspended" : "active",
+    lastActiveAt: u.lastActiveAt ? Number(u.lastActiveAt) : void 0,
+    createdAt: Number(u.createdAt),
+    trialStartDate: u.trialStartDate ? Number(u.trialStartDate) : void 0,
+    trialEndDate: u.trialEndDate ? Number(u.trialEndDate) : void 0
+  };
+}
+function toUserSettings(s) {
+  return {
+    theme: s.theme || "dark",
+    decimalPrecision: Number(s.decimalPrecision) || 2,
+    currency: s.currency || "USD",
+    refreshRateMs: Number(s.refreshRateMs) || 1e3,
+    defaultPresetId: s.defaultPresetId || void 0,
+    defaultCrossExchangeAggregation: Boolean(s.defaultCrossExchangeAggregation),
+    wallMinVolumeDefaultUsd: Number(s.wallMinVolumeDefaultUsd) || 5e5,
+    wallMinDurationDefaultSec: Number(s.wallMinDurationDefaultSec) || 15,
+    wallDistanceDefaultPercent: Number(s.wallDistanceDefaultPercent) || 2.5,
+    enabledExchanges: (s.enabledExchanges || DEFAULT_EXCHANGES).split(","),
+    soundEnabled: Boolean(s.soundEnabled),
+    telegramBotToken: s.telegramBotToken || void 0,
+    telegramChatId: s.telegramChatId || void 0,
+    emailRecipient: s.emailRecipient || void 0,
+    webhookUrl: s.webhookUrl || void 0,
+    finnhubApiKey: s.finnhubApiKey || void 0,
+    polygonApiKey: s.polygonApiKey || void 0
+  };
+}
+function toAuditLogEntry(a) {
+  return {
+    id: a.id,
+    userId: a.userId,
+    action: a.action,
+    resource: a.resource,
+    resourceId: a.resourceId || void 0,
+    details: a.detailsJson ? JSON.parse(a.detailsJson) : void 0,
+    ipAddress: a.ipAddress || void 0,
+    createdAt: Number(a.createdAt)
+  };
+}
+var import_crypto7, import_sequelize35, DEFAULT_EXCHANGES, userRepo, user_default;
+var init_user = __esm({
+  "src/repositories/user.ts"() {
+    import_crypto7 = __toESM(require("crypto"));
+    import_sequelize35 = require("sequelize");
+    init_db();
+    init_models();
+    init_watchlist();
+    init_alert();
+    init_subscription();
+    init_telegram();
+    DEFAULT_EXCHANGES = "BINANCE,BYBIT,MEXC,OKX,GATE,BITGET,KUCOIN,HYPERLIQUID,ASTERDEX,KRAKEN,BINGX,LIGHTER,STOCK_EXCHANGE";
+    userRepo = {
+      async createUser(user) {
+        const id = genId3("usr");
+        const now = Date.now();
+        const role = user.role || "USER";
+        const storedRole = String(role).toLowerCase();
+        const trialStart = user.trialStartDate || now;
+        const trialEnd = user.trialEndDate || now + 24 * 60 * 60 * 1e3;
+        await con.transaction(async (transaction) => {
+          await User.create(
+            {
+              id,
+              email: user.email,
+              passwordHash: user.passwordHash,
+              passwordSalt: user.passwordSalt,
+              name: user.name,
+              role: storedRole,
+              createdAt: now,
+              trialStartDate: trialStart,
+              trialEndDate: trialEnd
+            },
+            { transaction }
+          );
+          await UserSettings.create(
+            {
+              id: `set_${id}`,
+              userId: id,
+              theme: "dark",
+              decimalPrecision: 2,
+              currency: "USD",
+              refreshRateMs: 1e3,
+              defaultCrossExchangeAggregation: 0,
+              wallMinVolumeDefaultUsd: 5e5,
+              wallMinDurationDefaultSec: 15,
+              wallDistanceDefaultPercent: 2.5,
+              enabledExchanges: DEFAULT_EXCHANGES,
+              soundEnabled: 1,
+              updatedAt: now
+            },
+            { transaction }
+          );
+          await Watchlist.create(
+            {
+              id: genId3("wl"),
+              userId: id,
+              name: "My Favorites",
+              createdAt: now
+            },
+            { transaction }
+          );
+        });
+        return { id, email: user.email, name: user.name, role, createdAt: now };
+      },
+      async findByEmail(email) {
+        const user = await User.findOne({ where: { email: email.toLowerCase().trim() } });
+        if (!user) return null;
+        return {
+          ...toUserProfile(user),
+          passwordHash: user.passwordHash,
+          passwordSalt: user.passwordSalt
+        };
+      },
+      async findById(id) {
+        const user = await User.findByPk(id);
+        return user ? toUserProfile(user) : null;
+      },
+      async findAll() {
+        const users = await User.findAll({
+          where: { email: { [import_sequelize35.Op.not]: null } },
+          attributes: ["id", "email", "name", "role", "status", "lastActiveAt", "createdAt", "trialStartDate", "trialEndDate"],
+          order: [["createdAt", "DESC"]]
+        });
+        return users.map(toUserProfile);
+      },
+      async findAllWithDetails() {
+        const [rows] = await con.query(`
+      SELECT
+        u.id, u.email, u.name, u.role, u.created_at,
+        COALESCE(s.plan, 'FREE') as plan,
+        COALESCE(s.status, 'active') as sub_status,
+        (SELECT count(*) FROM alert_rules r WHERE r.user_id = u.id AND r.enabled = 1) as active_alerts,
+        (SELECT count(*) FROM watchlist_items wi JOIN watchlists w ON wi.watchlist_id = w.id WHERE w.user_id = u.id) as wl_items
+      FROM users u
+      LEFT JOIN subscriptions s ON u.id = s.user_id
+      ORDER BY u.created_at DESC
+    `);
+        return rows.map((r) => ({
+          id: r.id,
+          email: r.email,
+          name: r.name,
+          role: r.role,
+          plan: r.plan || "FREE",
+          subscriptionStatus: r.sub_status || "active",
+          createdAt: Number(r.created_at),
+          activeAlertsCount: Number(r.active_alerts) || 0,
+          watchlistItemsCount: Number(r.wl_items) || 0
+        }));
+      },
+      async updateRole(userId, newRole) {
+        await User.update(
+          { role: String(newRole).toLowerCase(), updatedAt: Date.now() },
+          { where: { id: userId } }
+        );
+      },
+      async updateStatus(userId, status) {
+        await User.update(
+          { status, updatedAt: Date.now() },
+          { where: { id: userId } }
+        );
+        if (status === "suspended") {
+          await Session.destroy({ where: { userId } });
+        }
+      },
+      async touchLastActive(userId, now = Date.now()) {
+        await User.update({ lastActiveAt: now }, { where: { id: userId } });
+      },
+      async updatePassword(userId, passwordHash, passwordSalt) {
+        await User.update({ passwordHash, passwordSalt, updatedAt: Date.now() }, { where: { id: userId } });
+      },
+      async getSettings(userId) {
+        const settings = await UserSettings.findOne({ where: { userId } });
+        if (!settings) {
+          return {
+            theme: "dark",
+            decimalPrecision: 2,
+            currency: "USD",
+            refreshRateMs: 1e3,
+            defaultCrossExchangeAggregation: false,
+            wallMinVolumeDefaultUsd: 5e5,
+            wallMinDurationDefaultSec: 15,
+            wallDistanceDefaultPercent: 2.5,
+            enabledExchanges: DEFAULT_EXCHANGES.split(","),
+            soundEnabled: true
+          };
+        }
+        return toUserSettings(settings);
+      },
+      async updateSettings(settings, userId) {
+        const current = await this.getSettings(userId);
+        const updated = { ...current, ...settings };
+        const payload = {
+          id: `set_${userId}`,
+          userId,
+          theme: updated.theme,
+          decimalPrecision: updated.decimalPrecision,
+          currency: updated.currency,
+          refreshRateMs: updated.refreshRateMs,
+          defaultPresetId: updated.defaultPresetId || null,
+          defaultCrossExchangeAggregation: updated.defaultCrossExchangeAggregation ? 1 : 0,
+          wallMinVolumeDefaultUsd: updated.wallMinVolumeDefaultUsd,
+          wallMinDurationDefaultSec: updated.wallMinDurationDefaultSec,
+          wallDistanceDefaultPercent: updated.wallDistanceDefaultPercent,
+          enabledExchanges: updated.enabledExchanges.join(","),
+          soundEnabled: updated.soundEnabled ? 1 : 0,
+          telegramBotToken: updated.telegramBotToken || null,
+          telegramChatId: updated.telegramChatId || null,
+          emailRecipient: updated.emailRecipient || null,
+          webhookUrl: updated.webhookUrl || null,
+          finnhubApiKey: updated.finnhubApiKey || null,
+          polygonApiKey: updated.polygonApiKey || null,
+          updatedAt: Date.now()
+        };
+        const existing = await UserSettings.findOne({ where: { userId } });
+        if (existing) {
+          await UserSettings.update(payload, { where: { userId } });
+        } else {
+          await UserSettings.create(payload);
+        }
+      },
+      async clearTelegramChatId(userId) {
+        await UserSettings.update({ telegramChatId: null }, { where: { userId } });
+      },
+      async addAuditLog(entry) {
+        await AuditLog.create({
+          id: genId3("aud"),
+          userId: entry.userId,
+          action: entry.action,
+          resource: entry.resource,
+          resourceId: entry.resourceId,
+          detailsJson: entry.details ? JSON.stringify(entry.details) : void 0,
+          ipAddress: entry.ipAddress,
+          createdAt: Date.now()
+        });
+      },
+      async getAuditLogs(limit = 100, userId) {
+        const where = {};
+        if (userId) where.userId = userId;
+        const logs = await AuditLog.findAll({ where, order: [["created_at", "DESC"]], limit });
+        return logs.map(toAuditLogEntry);
+      },
+      async getFilterPresets(userId) {
+        const presets = await SavedFilterPreset.findAll({
+          where: { userId },
+          order: [["createdAt", "ASC"]]
+        });
+        return presets.map((p) => {
+          let parsedFilters = {};
+          if (p.filtersJson) {
+            if (typeof p.filtersJson === "string") {
+              try {
+                const parsed = JSON.parse(p.filtersJson);
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                  parsedFilters = parsed;
+                }
+              } catch {
+                parsedFilters = {};
+              }
+            } else if (typeof p.filtersJson === "object" && !Array.isArray(p.filtersJson)) {
+              parsedFilters = p.filtersJson;
+            }
+          }
+          return {
+            id: p.id,
+            name: p.name || "",
+            isDefault: Boolean(p.isDefault),
+            filters: parsedFilters,
+            createdAt: Number(p.createdAt) || Date.now()
+          };
+        });
+      },
+      async saveFilterPreset(preset, userId) {
+        const id = preset.id || genId3("pst");
+        const createdAt = Date.now();
+        const safeFilters = preset.filters && typeof preset.filters === "object" && !Array.isArray(preset.filters) ? preset.filters : {};
+        if (preset.isDefault) {
+          await SavedFilterPreset.update({ isDefault: 0 }, { where: { userId, isDefault: 1 } });
+        }
+        const existing = preset.id ? await SavedFilterPreset.findOne({ where: { id: preset.id, userId } }) : null;
+        if (existing) {
+          await existing.update({
+            name: preset.name,
+            isDefault: preset.isDefault ? 1 : 0,
+            filtersJson: JSON.stringify(safeFilters)
+          });
+          return {
+            id: existing.id,
+            name: preset.name,
+            isDefault: Boolean(preset.isDefault),
+            filters: safeFilters,
+            createdAt: Number(existing.createdAt) || createdAt
+          };
+        }
+        await SavedFilterPreset.create({
+          id,
+          userId,
+          name: preset.name,
+          isDefault: preset.isDefault ? 1 : 0,
+          filtersJson: JSON.stringify(safeFilters),
+          createdAt
+        });
+        return {
+          id,
+          name: preset.name,
+          isDefault: Boolean(preset.isDefault),
+          filters: safeFilters,
+          createdAt
+        };
+      },
+      async deleteFilterPreset(presetId, userId) {
+        const deleted = await SavedFilterPreset.destroy({ where: { id: presetId, userId } });
+        return deleted > 0;
+      },
+      async isEmailPermanentlyDeleted(email) {
+        try {
+          const row = await DeletedAccount.findOne({ where: { email: email.toLowerCase().trim() } });
+          return Boolean(row);
+        } catch {
+          return false;
+        }
+      },
+      async markEmailPermanentlyDeleted(email, transaction) {
+        const normalized = email.toLowerCase().trim();
+        const existing = await DeletedAccount.findOne({ where: { email: normalized }, transaction });
+        if (existing) return;
+        await DeletedAccount.create(
+          {
+            id: genId3("del", 8),
+            email: normalized,
+            deletedAt: Date.now()
+          },
+          { transaction }
+        );
+      },
+      async exportUserData(userId) {
+        const user = await User.findByPk(userId);
+        if (!user) throw new Error(`User not found: ${userId}`);
+        const settings = await UserSettings.findOne({ where: { userId } });
+        const watchlists = await watchlistRepo.findByUser(userId);
+        const alertRules = await alertRepo.findRulesByUser(userId);
+        const alertTriggers = await alertRepo.findTriggers(1e3, userId);
+        const subscription = await subscriptionRepo.getByUser(userId);
+        const billingEvents = await subscriptionRepo.getBillingEvents(userId, 1e3);
+        const auditLogs = await this.getAuditLogs(1e3, userId);
+        const telegramLink = await telegramRepo.findByUser(userId);
+        const exchangeAccounts = (await ExchangeAccount.findAll({
+          where: { userId },
+          attributes: ["id", "exchange", "label", "mode", "status", "createdAt"]
+        })).map((a) => ({
+          id: a.id,
+          exchange: a.exchange,
+          label: a.label || void 0,
+          mode: a.mode,
+          status: a.status,
+          createdAt: Number(a.createdAt)
+        }));
+        const tradingOrders = (await TradingOrder.findAll({
+          where: { userId },
+          order: [["createdAt", "DESC"]],
+          limit: 1e3
+        })).map((o) => ({
+          id: o.id,
+          accountId: o.accountId,
+          exchange: o.exchange,
+          marketType: o.marketType,
+          symbol: o.symbol,
+          side: o.side,
+          type: o.type,
+          quantity: Number(o.quantity),
+          price: o.price != null ? Number(o.price) : void 0,
+          status: o.status,
+          mode: o.mode,
+          filledQuantity: Number(o.filledQuantity),
+          avgFillPrice: o.avgFillPrice != null ? Number(o.avgFillPrice) : void 0,
+          createdAt: Number(o.createdAt)
+        }));
+        return {
+          user: {
+            id: user.id,
+            email: user.email,
+            name: user.name,
+            role: user.role,
+            createdAt: user.createdAt
+          },
+          settings: settings || null,
+          watchlists,
+          alertRules,
+          alertTriggers,
+          subscription,
+          billingEvents,
+          auditLogs,
+          telegramLink,
+          exchangeAccounts,
+          tradingOrders
+        };
+      },
+      async deleteUserAccount(userId, options) {
+        const user = await User.findByPk(userId);
+        if (!user) throw new Error(`User not found: ${userId}`);
+        const blockEmail = options?.blockEmailReRegistration !== false;
+        const transaction = await con.transaction();
+        try {
+          const watchlists = await Watchlist.findAll({ where: { userId }, transaction });
+          if (watchlists.length > 0) {
+            await WatchlistItem.destroy({
+              where: { watchlistId: { [import_sequelize35.Op.in]: watchlists.map((w) => w.id) } },
+              transaction
+            });
+            await Watchlist.destroy({ where: { userId }, transaction });
+          }
+          const rules = await AlertRule.findAll({ where: { userId }, transaction });
+          if (rules.length > 0) {
+            await AlertTrigger.destroy({
+              where: { ruleId: { [import_sequelize35.Op.in]: rules.map((r) => r.id) } },
+              transaction
+            });
+            await AlertRule.destroy({ where: { userId }, transaction });
+          }
+          await AlertTrigger.destroy({ where: { userId }, transaction });
+          await Subscription.destroy({ where: { userId }, transaction });
+          await BillingEvent.destroy({ where: { userId }, transaction });
+          await NotificationDelivery.destroy({ where: { userId }, transaction });
+          await UserTelegramLink.destroy({ where: { userId }, transaction });
+          await TelegramLinkToken.destroy({ where: { userId }, transaction });
+          await PaymentProof.destroy({ where: { userId }, transaction });
+          await TradingOrder.destroy({ where: { userId }, transaction });
+          await ExchangeAccount.destroy({ where: { userId }, transaction });
+          await UserSettings.destroy({ where: { userId }, transaction });
+          await SavedFilterPreset.destroy({ where: { userId }, transaction });
+          await AuditLog.destroy({ where: { userId }, transaction });
+          await Session.destroy({ where: { userId }, transaction });
+          if (blockEmail && user.email) {
+            await this.markEmailPermanentlyDeleted(user.email, transaction);
+          }
+          await User.destroy({ where: { id: userId }, transaction });
+          await transaction.commit();
+        } catch (error) {
+          await transaction.rollback();
+          throw error;
+        }
+      }
+    };
+    user_default = userRepo;
+  }
+});
+
+// src/repositories/session.ts
+var import_crypto8, import_sequelize36, sessionRepo, session_default;
+var init_session = __esm({
+  "src/repositories/session.ts"() {
+    import_crypto8 = __toESM(require("crypto"));
+    import_sequelize36 = require("sequelize");
+    init_models();
+    init_user();
+    sessionRepo = {
+      async create(userId, tokenHash, expiresAt, ipAddress, userAgent, fingerprintHash) {
+        const id = `sess_${import_crypto8.default.randomBytes(8).toString("hex")}`;
+        await Session.create({
+          id,
+          tokenHash,
+          userId,
+          expiresAt,
+          ipAddress,
+          userAgent,
+          fingerprintHash,
+          createdAt: Date.now()
+        });
+      },
+      async findByTokenHash(tokenHash) {
+        const session = await Session.findOne({
+          where: { tokenHash },
+          include: [{ model: User, as: "User", required: true }]
+        });
+        if (!session) return null;
+        const user = session.User;
+        return {
+          session: {
+            id: session.id,
+            tokenHash: session.tokenHash,
+            userId: session.userId,
+            expiresAt: Number(session.expiresAt),
+            revokedAt: session.revokedAt ? Number(session.revokedAt) : null,
+            ipAddress: session.ipAddress,
+            userAgent: session.userAgent,
+            fingerprintHash: session.fingerprintHash
+          },
+          user: toUserProfile(user)
+        };
+      },
+      async revoke(tokenHash) {
+        await Session.update({ revokedAt: Date.now() }, { where: { tokenHash } });
+      },
+      async revokeAllByUser(userId) {
+        await Session.update({ revokedAt: Date.now() }, { where: { userId, revokedAt: null } });
+      },
+      async cleanupExpired() {
+        await Session.destroy({
+          where: {
+            [import_sequelize36.Op.or]: [{ expiresAt: { [import_sequelize36.Op.lt]: Date.now() } }, { revokedAt: { [import_sequelize36.Op.ne]: null } }]
+          }
+        });
+      },
+      async countActive(userId) {
+        return Session.count({ where: { userId, revokedAt: null } });
+      },
+      async revokeOldest(userId) {
+        const sessions = await Session.findAll({
+          where: { userId, revokedAt: null },
+          order: [["createdAt", "ASC"]],
+          limit: 1
+        });
+        if (sessions.length > 0) {
+          await this.revoke(sessions[0].tokenHash);
+        }
+      }
+    };
+    session_default = sessionRepo;
+  }
+});
+
+// src/repositories/blacklist.ts
+function toBlacklistEntry(b) {
+  return {
+    id: b.id,
+    symbol: b.symbol || void 0,
+    exchange: b.exchange || void 0,
+    category: b.category || void 0,
+    reason: b.reason,
+    addedAt: Number(b.addedAt)
+  };
+}
+var import_crypto9, listeners, blacklistRepo, blacklist_default;
+var init_blacklist = __esm({
+  "src/repositories/blacklist.ts"() {
+    import_crypto9 = __toESM(require("crypto"));
+    init_models();
+    listeners = /* @__PURE__ */ new Set();
+    blacklistRepo = {
+      onChange(listener) {
+        listeners.add(listener);
+      },
+      async findAll() {
+        const entries = await BlacklistEntry.findAll({ order: [["added_at", "DESC"]] });
+        return entries.map(toBlacklistEntry);
+      },
+      async create(entry) {
+        const id = `blk_${import_crypto9.default.randomBytes(6).toString("hex")}`;
+        const created = await BlacklistEntry.create({
+          id,
+          ...entry,
+          addedAt: Date.now()
+        });
+        for (const listener of listeners) listener();
+        return { id, ...entry, addedAt: Number(created.addedAt) };
+      },
+      async delete(id) {
+        await BlacklistEntry.destroy({ where: { id } });
+        for (const listener of listeners) listener();
+      }
+    };
+    blacklist_default = blacklistRepo;
+  }
+});
+
+// src/repositories/wall.ts
+function toHistoricalWall(w) {
+  return {
+    id: w.id,
+    symbol: w.symbol,
+    exchange: w.exchange,
+    marketType: w.marketType,
+    side: w.side,
+    price: Number(w.price),
+    volumeAmount: 0,
+    volumeUsd: Number(w.volumeUsd),
+    referencePrice: Number(w.referencePrice),
+    distancePercent: Number(w.distancePercent),
+    firstSeenAt: Number(w.firstSeenAt),
+    lastSeenAt: Number(w.lastSeenAt),
+    durationSeconds: Number(w.durationSeconds),
+    state: w.finalState || "CONFIRMED",
+    initialVolumeUsd: Number(w.volumeUsd),
+    peakVolumeUsd: Number(w.peakVolumeUsd) || Number(w.volumeUsd),
+    remainingVolumeUsd: 0,
+    isAggregated: Boolean(w.isAggregated),
+    createdAt: Number(w.createdAt),
+    updatedAt: Number(w.createdAt),
+    fillPercentage: w.fillPercentage ? Number(w.fillPercentage) : void 0
+  };
+}
+function toDailyAggregate(a) {
+  return {
+    id: a.id,
+    date: a.date,
+    symbol: a.symbol,
+    exchange: a.exchange,
+    marketType: a.marketType,
+    wallCount: Number(a.wallCount),
+    bidWallCount: Number(a.bidWallCount),
+    askWallCount: Number(a.askWallCount),
+    avgVolumeUsd: Number(a.avgVolumeUsd),
+    peakVolumeUsd: Number(a.peakVolumeUsd),
+    avgDurationSeconds: Number(a.avgDurationSeconds),
+    filledCount: Number(a.filledCount),
+    removedCount: Number(a.removedCount)
+  };
+}
+var import_sequelize37, wallRepo, wall_default;
+var init_wall = __esm({
+  "src/repositories/wall.ts"() {
+    import_sequelize37 = require("sequelize");
+    init_models();
+    wallRepo = {
+      async saveWall(wall) {
+        const now = Date.now();
+        await DetectedWall.upsert({
+          ...wall,
+          createdAt: wall.createdAt ?? now,
+          updatedAt: now
+        });
+      },
+      async recordHistoricalOutcome(wall, finalState, fillPercentage = 0) {
+        const historyId = `wh_${wall.id}`;
+        const data = {
+          id: historyId,
+          symbol: wall.symbol,
+          exchange: wall.exchange,
+          marketType: wall.marketType,
+          side: wall.side,
+          price: wall.price,
+          volumeUsd: wall.volumeUsd,
+          referencePrice: wall.referencePrice,
+          distancePercent: wall.distancePercent,
+          firstSeenAt: wall.firstSeenAt,
+          lastSeenAt: wall.lastSeenAt,
+          durationSeconds: wall.durationSeconds,
+          finalState,
+          fillPercentage,
+          peakVolumeUsd: wall.peakVolumeUsd,
+          isAggregated: wall.isAggregated ? 1 : 0,
+          createdAt: Date.now()
+        };
+        const existing = await WallHistory.findByPk(historyId);
+        if (existing) {
+          await WallHistory.update(data, { where: { id: historyId } });
+        } else {
+          await WallHistory.create(data);
+        }
+        await this.updateDailyAggregate(wall, finalState);
+      },
+      async updateDailyAggregate(wall, finalState) {
+        const dateStr = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+        const exchange = wall.isAggregated ? "AGGREGATED" : wall.exchange;
+        const existing = await DailyWallAggregate.findOne({
+          where: { date: dateStr, symbol: wall.symbol, exchange, marketType: wall.marketType }
+        });
+        if (!existing) {
+          await DailyWallAggregate.create({
+            id: `agg_${dateStr}_${wall.symbol}_${exchange}_${wall.marketType}`,
+            date: dateStr,
+            symbol: wall.symbol,
+            exchange,
+            marketType: wall.marketType,
+            wallCount: 1,
+            bidWallCount: wall.side === "BID" ? 1 : 0,
+            askWallCount: wall.side === "ASK" ? 1 : 0,
+            avgVolumeUsd: wall.volumeUsd,
+            peakVolumeUsd: wall.peakVolumeUsd,
+            avgDurationSeconds: wall.durationSeconds,
+            filledCount: finalState === "FILLED" ? 1 : 0,
+            removedCount: finalState === "REMOVED" ? 1 : 0,
+            createdAt: Date.now()
+          });
+        } else {
+          const currentCount = existing.wallCount;
+          const newCount = currentCount + 1;
+          const newAvgVol = (existing.avgVolumeUsd * currentCount + wall.volumeUsd) / newCount;
+          const newPeak = Math.max(existing.peakVolumeUsd, wall.peakVolumeUsd);
+          const newAvgDur = (existing.avgDurationSeconds * currentCount + wall.durationSeconds) / newCount;
+          await DailyWallAggregate.update(
+            {
+              wallCount: newCount,
+              bidWallCount: existing.bidWallCount + (wall.side === "BID" ? 1 : 0),
+              askWallCount: existing.askWallCount + (wall.side === "ASK" ? 1 : 0),
+              avgVolumeUsd: newAvgVol,
+              peakVolumeUsd: newPeak,
+              avgDurationSeconds: newAvgDur,
+              filledCount: existing.filledCount + (finalState === "FILLED" ? 1 : 0),
+              removedCount: existing.removedCount + (finalState === "REMOVED" ? 1 : 0)
+            },
+            { where: { id: existing.id } }
+          );
+        }
+      },
+      async findHistory(symbol, exchange, limit = 100) {
+        const where = {};
+        if (symbol) where.symbol = symbol;
+        if (exchange) where.exchange = exchange;
+        const records = await WallHistory.findAll({
+          where,
+          order: [["createdAt", "DESC"]],
+          limit
+        });
+        return records.map(toHistoricalWall);
+      },
+      async findDailyAggregates(days = 30) {
+        const aggregates = await DailyWallAggregate.findAll({
+          order: [["date", "DESC"]],
+          limit: days * 20
+        });
+        return aggregates.map(toDailyAggregate);
+      },
+      async cleanOldHistory(retentionDays = 90) {
+        const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1e3;
+        await DetectedWall.destroy({ where: { updatedAt: { [import_sequelize37.Op.lt]: cutoff } } });
+        return WallHistory.destroy({ where: { createdAt: { [import_sequelize37.Op.lt]: cutoff } } });
+      }
+    };
+    wall_default = wallRepo;
+  }
+});
+
+// src/repositories/paymentProof.ts
+function toPaymentProof(p) {
+  return {
+    id: p.id,
+    userId: p.userId,
+    plan: p.plan,
+    interval: p.interval || "monthly",
+    amountUsd: Number(p.amountUsd),
+    currency: p.currency || "USD",
+    imageData: p.imageData,
+    mimeType: p.mimeType,
+    note: p.note || void 0,
+    status: p.status || "pending",
+    reviewedBy: p.reviewedBy || void 0,
+    reviewedAt: p.reviewedAt ? Number(p.reviewedAt) : void 0,
+    createdAt: Number(p.createdAt)
+  };
+}
+var import_crypto10, paymentProofRepo, paymentProof_default;
+var init_paymentProof = __esm({
+  "src/repositories/paymentProof.ts"() {
+    import_crypto10 = __toESM(require("crypto"));
+    init_models();
+    paymentProofRepo = {
+      async create(data) {
+        const id = `proof_${import_crypto10.default.randomUUID().substring(0, 12)}`;
+        const created = await PaymentProof.create({
+          id,
+          userId: data.userId,
+          plan: data.plan,
+          interval: data.interval,
+          amountUsd: data.amountUsd,
+          currency: data.currency || "USD",
+          imageData: data.imageData,
+          mimeType: data.mimeType,
+          note: data.note || null,
+          status: "pending",
+          createdAt: Date.now()
+        });
+        return toPaymentProof(created);
+      },
+      async findByUser(userId, limit = 10) {
+        const proofs = await PaymentProof.findAll({
+          where: { userId },
+          order: [["created_at", "DESC"]],
+          limit
+        });
+        return proofs.map(toPaymentProof);
+      },
+      async findAll(limit = 200) {
+        const proofs = await PaymentProof.findAll({
+          order: [["created_at", "DESC"]],
+          limit
+        });
+        return proofs.map(toPaymentProof);
+      },
+      async findById(id) {
+        const proof = await PaymentProof.findByPk(id);
+        return proof ? toPaymentProof(proof) : null;
+      },
+      async updateStatus(id, status, reviewedBy, expectedStatus) {
+        const where = { id };
+        if (expectedStatus) where.status = expectedStatus;
+        const [affectedCount] = await PaymentProof.update(
+          { status, reviewedBy: reviewedBy || null, reviewedAt: Date.now() },
+          { where }
+        );
+        if (!affectedCount) return null;
+        return this.findById(id);
+      }
+    };
+    paymentProof_default = paymentProofRepo;
+  }
+});
+
+// src/repositories/notification.ts
+function toNotificationDelivery(n) {
+  return {
+    id: n.id,
+    alertTriggerId: n.alertTriggerId || void 0,
+    userId: n.userId,
+    channel: n.channel,
+    destination: n.destination || "",
+    status: n.status,
+    attempts: Number(n.attempts),
+    maxAttempts: Number(n.maxAttempts),
+    nextAttemptAt: n.nextAttemptAt ? Number(n.nextAttemptAt) : void 0,
+    lastAttemptAt: n.lastAttemptAt ? Number(n.lastAttemptAt) : void 0,
+    deliveredAt: n.deliveredAt ? Number(n.deliveredAt) : void 0,
+    lastError: n.lastError || void 0,
+    payload: n.payload ? JSON.parse(n.payload) : void 0,
+    createdAt: Number(n.createdAt)
+  };
+}
+var import_crypto11, import_sequelize38, notificationRepo, notification_default;
+var init_notification = __esm({
+  "src/repositories/notification.ts"() {
+    import_crypto11 = __toESM(require("crypto"));
+    import_sequelize38 = require("sequelize");
+    init_models();
+    notificationRepo = {
+      async record(delivery) {
+        const id = delivery.id || `notif_${import_crypto11.default.randomUUID().substring(0, 16)}`;
+        const now = delivery.createdAt || Date.now();
+        const existing = await NotificationDelivery.findByPk(id);
+        if (existing) {
+          await NotificationDelivery.update(
+            {
+              status: delivery.status || "pending",
+              attempts: delivery.attempts ?? existing.attempts,
+              nextAttemptAt: delivery.nextAttemptAt ?? existing.nextAttemptAt,
+              lastAttemptAt: delivery.lastAttemptAt ?? existing.lastAttemptAt,
+              deliveredAt: delivery.deliveredAt ?? existing.deliveredAt,
+              lastError: delivery.lastError ?? existing.lastError
+            },
+            { where: { id } }
+          );
+        } else {
+          await NotificationDelivery.create({
+            id,
+            userId: delivery.userId,
+            channel: delivery.channel,
+            alertTriggerId: delivery.alertTriggerId,
+            destination: delivery.destination,
+            status: delivery.status || "pending",
+            maxAttempts: delivery.maxAttempts || 4,
+            nextAttemptAt: delivery.nextAttemptAt,
+            lastAttemptAt: delivery.lastAttemptAt,
+            deliveredAt: delivery.deliveredAt,
+            lastError: delivery.lastError,
+            payload: delivery.payload ? JSON.stringify(delivery.payload) : void 0,
+            createdAt: now,
+            attempts: 0
+          });
+        }
+        return {
+          id,
+          userId: delivery.userId,
+          channel: delivery.channel,
+          destination: delivery.destination || "",
+          status: delivery.status || "pending",
+          attempts: existing ? existing.attempts : 0,
+          maxAttempts: delivery.maxAttempts || 4,
+          createdAt: now,
+          ...delivery
+        };
+      },
+      async create(delivery) {
+        const id = `notif_${import_crypto11.default.randomUUID().substring(0, 16)}`;
+        const now = Date.now();
+        await NotificationDelivery.create({
+          id,
+          userId: delivery.userId,
+          channel: delivery.channel,
+          alertTriggerId: delivery.alertTriggerId,
+          destination: delivery.destination,
+          status: delivery.status || "pending",
+          maxAttempts: delivery.maxAttempts || 4,
+          nextAttemptAt: delivery.nextAttemptAt || now,
+          lastAttemptAt: delivery.lastAttemptAt,
+          deliveredAt: delivery.deliveredAt,
+          lastError: delivery.lastError,
+          payload: delivery.payload ? JSON.stringify(delivery.payload) : void 0,
+          createdAt: now,
+          attempts: 0
+        });
+        return {
+          ...delivery,
+          id,
+          attempts: 0,
+          maxAttempts: delivery.maxAttempts || 4,
+          createdAt: now
+        };
+      },
+      async findPending(limit = 25) {
+        const deliveries = await NotificationDelivery.findAll({
+          where: {
+            status: { [import_sequelize38.Op.in]: ["pending", "sending"] },
+            nextAttemptAt: { [import_sequelize38.Op.or]: [{ [import_sequelize38.Op.lte]: Date.now() }, null] }
+          },
+          order: [["created_at", "ASC"]],
+          limit
+        });
+        return deliveries.map(toNotificationDelivery);
+      },
+      async update(id, updates) {
+        await NotificationDelivery.update(updates, { where: { id } });
+      },
+      async findById(id) {
+        const n = await NotificationDelivery.findByPk(id);
+        return n ? toNotificationDelivery(n) : null;
+      },
+      async findByStatus(status, limit = 100) {
+        const where = status ? { status } : {};
+        const deliveries = await NotificationDelivery.findAll({
+          where,
+          order: [["created_at", "DESC"]],
+          limit
+        });
+        return deliveries.map(toNotificationDelivery);
+      },
+      async findFailed(limit = 100) {
+        return this.findByStatus("failed", limit);
+      },
+      async countRecent24h(userId) {
+        const cutoff = Date.now() - 24 * 60 * 60 * 1e3;
+        return NotificationDelivery.count({
+          where: { userId, createdAt: { [import_sequelize38.Op.gte]: cutoff } }
+        });
+      }
+    };
+    notification_default = notificationRepo;
+  }
+});
+
+// src/repositories/ExchangeAccountRepository.ts
+var ExchangeAccountRepository;
+var init_ExchangeAccountRepository = __esm({
+  "src/repositories/ExchangeAccountRepository.ts"() {
+    init_ExchangeAccount();
+    ExchangeAccountRepository = class {
+      async findByUser(userId) {
+        return ExchangeAccount.findAll({ where: { userId }, order: [["createdAt", "DESC"]] });
+      }
+      async findById(id) {
+        return ExchangeAccount.findByPk(id);
+      }
+      async findOwned(id, userId) {
+        return ExchangeAccount.findOne({ where: { id, userId } });
+      }
+      async countByUser(userId) {
+        return ExchangeAccount.count({ where: { userId } });
+      }
+      async create(data) {
+        const now = Date.now();
+        return ExchangeAccount.create({ ...data, createdAt: now, updatedAt: now });
+      }
+      async update(id, userId, data) {
+        await ExchangeAccount.update({ ...data, updatedAt: Date.now() }, { where: { id, userId } });
+      }
+      async delete(id, userId) {
+        const deleted = await ExchangeAccount.destroy({ where: { id, userId } });
+        return deleted > 0;
+      }
+    };
+  }
+});
+
+// src/repositories/TradingOrderRepository.ts
+var import_sequelize39, TradingOrderRepository;
+var init_TradingOrderRepository = __esm({
+  "src/repositories/TradingOrderRepository.ts"() {
+    import_sequelize39 = require("sequelize");
+    init_TradingOrder();
+    TradingOrderRepository = class {
+      async findByUser(userId, options = {}) {
+        const where = { userId };
+        if (options.accountId) where.accountId = options.accountId;
+        if (options.status) where.status = options.status;
+        return TradingOrder.findAll({
+          where,
+          order: [["createdAt", "DESC"]],
+          limit: options.limit ?? 100
+        });
+      }
+      async findById(id) {
+        return TradingOrder.findByPk(id);
+      }
+      async findOwned(id, userId) {
+        return TradingOrder.findOne({ where: { id, userId } });
+      }
+      async findOpen(mode, limit = 100) {
+        const where = { status: { [import_sequelize39.Op.in]: ["NEW", "PARTIALLY_FILLED"] } };
+        if (mode) where.mode = mode;
+        return TradingOrder.findAll({
+          where,
+          order: [["createdAt", "DESC"]],
+          limit
+        });
+      }
+      async countToday(userId) {
+        const startOfDay = /* @__PURE__ */ new Date();
+        startOfDay.setUTCHours(0, 0, 0, 0);
+        return TradingOrder.count({ where: { userId, createdAt: { [import_sequelize39.Op.gte]: startOfDay.getTime() } } });
+      }
+      async findToday(userId) {
+        const startOfDay = /* @__PURE__ */ new Date();
+        startOfDay.setUTCHours(0, 0, 0, 0);
+        return TradingOrder.findAll({ where: { userId, createdAt: { [import_sequelize39.Op.gte]: startOfDay.getTime() } } });
+      }
+      async create(data) {
+        const now = Date.now();
+        return TradingOrder.create({ ...data, createdAt: now, updatedAt: now });
+      }
+      async update(id, userId, data) {
+        await TradingOrder.update({ ...data, updatedAt: Date.now() }, { where: { id, userId } });
+      }
+    };
+  }
+});
+
+// src/repositories/index.ts
+var repositories_default;
+var init_repositories = __esm({
+  "src/repositories/index.ts"() {
+    init_user();
+    init_session();
+    init_alert();
+    init_watchlist();
+    init_blacklist();
+    init_telegram();
+    init_wall();
+    init_subscription();
+    init_paymentProof();
+    init_notification();
+    init_ExchangeAccountRepository();
+    init_TradingOrderRepository();
+    repositories_default = {
+      user: user_default,
+      session: session_default,
+      alert: alert_default,
+      watchlist: watchlist_default,
+      blacklist: blacklist_default,
+      telegram: telegram_default,
+      wall: wall_default,
+      subscription: subscription_default,
+      paymentProof: paymentProof_default,
+      notification: notification_default,
+      exchangeAccount: new ExchangeAccountRepository(),
+      tradingOrder: new TradingOrderRepository()
+    };
+  }
+});
+
+// src/services/market-data/TechnicalIndicators.ts
+function calculateSMA(closes, period) {
+  if (!closes || closes.length < period || period <= 0) return void 0;
+  const slice = closes.slice(-period);
+  const sum = slice.reduce((acc, v) => acc + v, 0);
+  return +(sum / period).toFixed(4);
+}
+function calculateRSI(closes, period = 14) {
+  if (!closes || closes.length < period + 1) return void 0;
+  let gains = 0;
+  let losses = 0;
+  for (let i = 1; i <= period; i++) {
+    const diff = closes[i] - closes[i - 1];
+    if (diff >= 0) gains += diff;
+    else losses += Math.abs(diff);
+  }
+  let avgGain = gains / period;
+  let avgLoss = losses / period;
+  for (let i = period + 1; i < closes.length; i++) {
+    const diff = closes[i] - closes[i - 1];
+    const gain = diff >= 0 ? diff : 0;
+    const loss = diff < 0 ? Math.abs(diff) : 0;
+    avgGain = (avgGain * (period - 1) + gain) / period;
+    avgLoss = (avgLoss * (period - 1) + loss) / period;
+  }
+  if (avgLoss === 0) return 100;
+  const rs = avgGain / avgLoss;
+  const rsi = 100 - 100 / (1 + rs);
+  return +rsi.toFixed(1);
+}
+function calculateATR(candles, period = 14) {
+  if (!candles || candles.length < period + 1) return void 0;
+  const trueRanges = [];
+  for (let i = 1; i < candles.length; i++) {
+    const high = candles[i].high;
+    const low = candles[i].low;
+    const prevClose = candles[i - 1].close;
+    const tr = Math.max(
+      high - low,
+      Math.abs(high - prevClose),
+      Math.abs(low - prevClose)
+    );
+    trueRanges.push(tr);
+  }
+  if (trueRanges.length < period) return void 0;
+  let atr = trueRanges.slice(0, period).reduce((acc, v) => acc + v, 0) / period;
+  for (let i = period; i < trueRanges.length; i++) {
+    atr = (atr * (period - 1) + trueRanges[i]) / period;
+  }
+  return +atr.toFixed(4);
+}
+function calculateBollingerBands(closes, period = 20, multiplier = 2) {
+  if (!closes || closes.length < period) return void 0;
+  const slice = closes.slice(-period);
+  const sma = slice.reduce((acc, v) => acc + v, 0) / period;
+  const variance = slice.reduce((acc, v) => acc + Math.pow(v - sma, 2), 0) / period;
+  const stdDev = Math.sqrt(variance);
+  const upper = +(sma + multiplier * stdDev).toFixed(4);
+  const lower = +(sma - multiplier * stdDev).toFixed(4);
+  const middle = +sma.toFixed(4);
+  const widthPercent = middle > 0 ? +((upper - lower) / middle * 100).toFixed(2) : 0;
+  return { upper, middle, lower, widthPercent };
+}
+function calculateMACD(closes, fastPeriod = 12, slowPeriod = 26, signalPeriod = 9) {
+  if (!closes || closes.length < slowPeriod + signalPeriod) return void 0;
+  const macdLine = [];
+  const kFast = 2 / (fastPeriod + 1);
+  const kSlow = 2 / (slowPeriod + 1);
+  let emaFast = closes.slice(0, fastPeriod).reduce((acc, v) => acc + v, 0) / fastPeriod;
+  let emaSlow = closes.slice(0, slowPeriod).reduce((acc, v) => acc + v, 0) / slowPeriod;
+  for (let i = fastPeriod; i < slowPeriod; i++) {
+    emaFast = closes[i] * kFast + emaFast * (1 - kFast);
+  }
+  macdLine.push(emaFast - emaSlow);
+  for (let i = slowPeriod; i < closes.length; i++) {
+    emaFast = closes[i] * kFast + emaFast * (1 - kFast);
+    emaSlow = closes[i] * kSlow + emaSlow * (1 - kSlow);
+    macdLine.push(emaFast - emaSlow);
+  }
+  if (macdLine.length < signalPeriod) return void 0;
+  const kSignal = 2 / (signalPeriod + 1);
+  let signal = macdLine.slice(0, signalPeriod).reduce((acc, v) => acc + v, 0) / signalPeriod;
+  for (let i = signalPeriod; i < macdLine.length; i++) {
+    signal = macdLine[i] * kSignal + signal * (1 - kSignal);
+  }
+  const latestMacd = macdLine[macdLine.length - 1];
+  const histogram = latestMacd - signal;
+  return {
+    value: +latestMacd.toFixed(4),
+    signal: +signal.toFixed(4),
+    histogram: +histogram.toFixed(4)
+  };
+}
+var init_TechnicalIndicators = __esm({
+  "src/services/market-data/TechnicalIndicators.ts"() {
+  }
+});
+
+// src/services/market-data/CandleEngine.ts
+var import_node_fs, CandleEngine;
+var init_CandleEngine = __esm({
+  "src/services/market-data/CandleEngine.ts"() {
+    import_node_fs = __toESM(require("node:fs"));
+    init_TechnicalIndicators();
+    CandleEngine = class _CandleEngine {
+      constructor() {
+        this.candleStore = /* @__PURE__ */ new Map();
+        this.minuteBarsStore = /* @__PURE__ */ new Map();
+        this.timeframeCandleCache = /* @__PURE__ */ new Map();
+        this.priceHistoryStore = /* @__PURE__ */ new Map();
+        // Running high/low seen for each instrument (loaded candles + live ticks). Backs ATH/ATL distance.
+        this.extremesStore = /* @__PURE__ */ new Map();
+        this.lastVolumeUsdMap = /* @__PURE__ */ new Map();
+        this.inFlightFetches = /* @__PURE__ */ new Map();
+        this.binanceAlphaSymbols = /* @__PURE__ */ new Map();
+        this.persistTimer = null;
+        this.savingHistory = false;
+        this.loadPersistedHistory();
+        this.persistTimer = setInterval(() => {
+          void this.savePersistedHistory();
+        }, 3e5);
+        if (this.persistTimer.unref) this.persistTimer.unref();
+      }
+      /** % distance from the highest (<=0) and lowest (>=0) price known for the instrument. */
+      computeExtremes(exchange, marketType, symbol, currentPrice, high24h, low24h) {
+        if (!(currentPrice > 0)) return {};
+        const key = this.getKey(exchange, marketType, symbol);
+        let ex = this.extremesStore.get(key);
+        if (!ex) {
+          ex = { hi: currentPrice, lo: currentPrice };
+          const candles = this.candleStore.get(key);
+          if (candles) {
+            for (let i = 0; i < candles.length; i++) {
+              if (candles[i].high > ex.hi) ex.hi = candles[i].high;
+              if (candles[i].low > 0 && candles[i].low < ex.lo) ex.lo = candles[i].low;
+            }
+          }
+          this.extremesStore.set(key, ex);
+        }
+        if (high24h && high24h > ex.hi) ex.hi = high24h;
+        if (low24h && low24h > 0 && low24h < ex.lo) ex.lo = low24h;
+        if (currentPrice > ex.hi) ex.hi = currentPrice;
+        if (currentPrice < ex.lo) ex.lo = currentPrice;
+        return {
+          athDistance: +((currentPrice - ex.hi) / ex.hi * 100).toFixed(2),
+          atlDistance: +((currentPrice - ex.lo) / ex.lo * 100).toFixed(2)
+        };
+      }
+      registerBinanceAlphaSymbol(symbol, alphaTradeSymbol) {
+        this.binanceAlphaSymbols.set(symbol.toUpperCase(), alphaTradeSymbol);
+      }
+      seedMinuteBars(exchange, marketType, symbol, bars) {
+        if (!bars || bars.length === 0) return;
+        const key = this.getKey(exchange, marketType, symbol);
+        const sorted = [...bars].filter((b) => Number.isFinite(b.time) && Number.isFinite(b.close) && b.close > 0).map((b) => ({ ...b, isExact: b.isExact ?? true })).sort((a, b) => a.time - b.time);
+        if (sorted.length === 0) return;
+        const existingBars = this.minuteBarsStore.get(key);
+        if (existingBars && existingBars.length > 0) {
+          const byTime = /* @__PURE__ */ new Map();
+          for (const b of existingBars) byTime.set(b.time, b);
+          for (const b of sorted) byTime.set(b.time, b);
+          const merged = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+          this.minuteBarsStore.set(key, merged.slice(-250));
+        } else {
+          this.minuteBarsStore.set(key, sorted.slice(-250));
+        }
+        const existingHistory = this.priceHistoryStore.get(key) || [];
+        const firstLiveTime = existingHistory.length > 0 ? existingHistory[0].time : Infinity;
+        const historicalPts = [];
+        for (let i = 0; i < sorted.length; i++) {
+          const b = sorted[i];
+          if (i === 0 && b.open > 0 && b.time < firstLiveTime) {
+            historicalPts.push({ time: b.time, price: b.open });
+          }
+          const closeTime = b.time + 6e4;
+          if (closeTime < firstLiveTime) {
+            historicalPts.push({ time: closeTime, price: b.close });
+          }
+        }
+        if (historicalPts.length > 0) {
+          this.priceHistoryStore.set(key, [...historicalPts, ...existingHistory]);
+        }
+      }
+      seedPriceHistory(exchange, marketType, symbol, points) {
+        if (!points || points.length === 0) return;
+        const key = this.getKey(exchange, marketType, symbol);
+        const valid = points.filter((p) => Number.isFinite(p.time) && Number.isFinite(p.price) && p.price > 0).sort((a, b) => a.time - b.time);
+        if (valid.length === 0) return;
+        const existing = this.priceHistoryStore.get(key) || [];
+        const firstLiveTime = existing.length > 0 ? existing[0].time : Infinity;
+        const older = valid.filter((p) => p.time < firstLiveTime);
+        if (older.length > 0) {
+          this.priceHistoryStore.set(key, [...older, ...existing]);
+        }
+      }
+      static {
+        this.HISTORY_CACHE_PATH = "/tmp/myscreener-price-history.json";
+      }
+      loadPersistedHistory() {
+        try {
+          if (!import_node_fs.default.existsSync(_CandleEngine.HISTORY_CACHE_PATH)) return;
+          const raw = JSON.parse(import_node_fs.default.readFileSync(_CandleEngine.HISTORY_CACHE_PATH, "utf8"));
+          if (!raw || typeof raw !== "object") return;
+          const cutoff = Date.now() - 4.5 * 60 * 60 * 1e3;
+          let loaded2 = 0;
+          for (const [key, pts] of Object.entries(raw)) {
+            if (!Array.isArray(pts)) continue;
+            const valid = [];
+            for (const p of pts) {
+              if (Array.isArray(p) && p.length >= 2 && p[0] >= cutoff && p[1] > 0) {
+                valid.push({ time: p[0], price: p[1] });
+              }
+            }
+            if (valid.length > 0) {
+              this.priceHistoryStore.set(key, valid);
+              loaded2++;
+            }
+          }
+          if (loaded2 > 0) {
+            console.log(`[CandleEngine] Restored price history for ${loaded2} instruments from cache`);
+          }
+        } catch {
+        }
+      }
+      async savePersistedHistory() {
+        if (this.savingHistory) return;
+        this.savingHistory = true;
+        try {
+          const cutoff = Date.now() - 4.5 * 60 * 60 * 1e3;
+          const out = {};
+          let processed = 0;
+          for (const [key, pts] of this.priceHistoryStore.entries()) {
+            processed++;
+            if (processed % 2e3 === 0) {
+              await new Promise((r) => setImmediate(r));
+            }
+            if (!pts || pts.length < 2) continue;
+            const recent = pts.filter((p) => p.time >= cutoff && p.price > 0);
+            if (recent.length < 2) continue;
+            const maxPts = 18;
+            if (recent.length <= maxPts) {
+              out[key] = recent.map((p) => [p.time, p.price]);
+            } else {
+              const sampled = [];
+              const step = (recent.length - 1) / (maxPts - 1);
+              for (let i = 0; i < maxPts; i++) {
+                const p = recent[Math.round(i * step)];
+                sampled.push([p.time, p.price]);
+              }
+              out[key] = sampled;
+            }
+          }
+          const tmpPath = `${_CandleEngine.HISTORY_CACHE_PATH}.${process.pid}.tmp`;
+          await import_node_fs.default.promises.writeFile(tmpPath, JSON.stringify(out));
+          await import_node_fs.default.promises.rename(tmpPath, _CandleEngine.HISTORY_CACHE_PATH);
+        } catch {
+        } finally {
+          this.savingHistory = false;
+        }
+      }
+      static getInstance() {
+        if (!_CandleEngine.instance) {
+          _CandleEngine.instance = new _CandleEngine();
+        }
+        return _CandleEngine.instance;
+      }
+      getKey(exchange, marketType, symbol) {
+        return `${exchange}:${marketType}:${symbol.toUpperCase()}`;
+      }
+      getTimeframeTtlMs(tf) {
+        if (tf === "1m") return 25e3;
+        if (tf === "5m" || tf === "15m" || tf === "30m") return 6e4;
+        if (tf === "1h") return 12e4;
+        return 3e5;
+      }
+      getTimeframeStepMs(tf) {
+        switch (tf) {
+          case "1m":
+            return 6e4;
+          case "5m":
+            return 5 * 6e4;
+          case "15m":
+            return 15 * 6e4;
+          case "30m":
+            return 30 * 6e4;
+          case "4h":
+            return 4 * 60 * 6e4;
+          case "1d":
+            return 24 * 60 * 6e4;
+          default:
+            return 60 * 6e4;
+        }
+      }
+      normalizeFetchTimeframe(timeframe) {
+        const tf = timeframe.toLowerCase();
+        if (tf === "1m" || tf === "5m" || tf === "15m" || tf === "30m" || tf === "1h" || tf === "4h" || tf === "1d") {
+          return tf;
+        }
+        return "1h";
+      }
+      async fetchExchangeKlines(exchange, marketType, symbol, tf) {
+        const upperSym = symbol.toUpperCase();
+        const limit = 150;
+        if (exchange === "BINANCE") {
+          const alphaSym = marketType === "SPOT" ? this.binanceAlphaSymbols.get(upperSym) : void 0;
+          if (alphaSym) {
+            const url2 = `https://www.binance.com/bapi/defi/v1/public/alpha-trade/klines?symbol=${encodeURIComponent(alphaSym)}&interval=${tf}&limit=${limit}`;
+            const res2 = await fetch(url2, { signal: AbortSignal.timeout(15e3) });
+            if (res2.ok) {
+              const json = await res2.json();
+              const raw = Array.isArray(json?.data) ? json.data : [];
+              return raw.map((k) => ({
+                time: Number(k[0]),
+                open: parseFloat(k[1]),
+                high: parseFloat(k[2]),
+                low: parseFloat(k[3]),
+                close: parseFloat(k[4]),
+                volume: parseFloat(k[5])
+              }));
+            }
+            return [];
+          }
+          const baseUrl = marketType === "FUTURES" ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines";
+          const url = `${baseUrl}?symbol=${encodeURIComponent(upperSym)}&interval=${tf}&limit=${limit}`;
+          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          if (res.ok) {
+            const raw = await res.json();
+            if (Array.isArray(raw)) {
+              return raw.map((k) => ({
+                time: Number(k[0]),
+                open: parseFloat(k[1]),
+                high: parseFloat(k[2]),
+                low: parseFloat(k[3]),
+                close: parseFloat(k[4]),
+                volume: parseFloat(k[5])
+              }));
+            }
+          }
+          return [];
+        }
+        if (exchange === "BYBIT") {
+          const bybitMap = { "1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": "D" };
+          const interval = bybitMap[tf] || "60";
+          const category = marketType === "FUTURES" ? "linear" : "spot";
+          const url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
+          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          if (res.ok) {
+            const json = await res.json();
+            if (json.retCode === 0 && Array.isArray(json.result?.list)) {
+              return [...json.result.list].reverse().map((k) => ({
+                time: parseInt(k[0], 10),
+                open: parseFloat(k[1]),
+                high: parseFloat(k[2]),
+                low: parseFloat(k[3]),
+                close: parseFloat(k[4]),
+                volume: parseFloat(k[5])
+              }));
+            }
+          }
+          return [];
+        }
+        if (exchange === "OKX") {
+          const okxMap = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H", "1d": "1D" };
+          const bar = okxMap[tf] || "1H";
+          let instId;
+          if (upperSym.endsWith("-SWAP")) {
+            instId = upperSym;
+          } else if (upperSym.includes("-")) {
+            instId = marketType === "FUTURES" ? `${upperSym}-SWAP` : upperSym;
+          } else {
+            const base = upperSym.endsWith("USDT") ? upperSym.slice(0, -4) : upperSym;
+            instId = marketType === "FUTURES" ? `${base}-USDT-SWAP` : `${base}-USDT`;
+          }
+          const url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=${bar}&limit=100`;
+          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          if (res.ok) {
+            const json = await res.json();
+            if (json.code === "0" && Array.isArray(json.data)) {
+              return [...json.data].reverse().map((k) => ({
+                time: parseInt(k[0], 10),
+                open: parseFloat(k[1]),
+                high: parseFloat(k[2]),
+                low: parseFloat(k[3]),
+                close: parseFloat(k[4]),
+                volume: parseFloat(k[5])
+              }));
+            }
+          }
+          return [];
+        }
+        if (exchange === "MEXC") {
+          if (marketType === "FUTURES") {
+            const mexcFutMap = { "1m": "Min1", "5m": "Min5", "15m": "Min15", "30m": "Min30", "1h": "Min60", "4h": "Hour4", "1d": "Day1" };
+            const interval2 = mexcFutMap[tf] || "Min60";
+            const pair = upperSym.includes("_") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}_USDT` : upperSym;
+            const url2 = `https://contract.mexc.com/api/v1/contract/kline/${encodeURIComponent(pair)}?interval=${interval2}`;
+            const res2 = await fetch(url2, { signal: AbortSignal.timeout(15e3) });
+            if (res2.ok) {
+              const json = await res2.json();
+              const d = json?.data;
+              if (json?.success && d && Array.isArray(d.time) && d.time.length > 0) {
+                const len = Math.min(d.time.length, d.open?.length ?? 0, d.close?.length ?? 0);
+                const start = Math.max(0, len - limit);
+                const parsed = [];
+                for (let i = start; i < len; i++) {
+                  parsed.push({
+                    time: Number(d.time[i]) * 1e3,
+                    open: Number(d.open[i]),
+                    high: Number(d.high[i]),
+                    low: Number(d.low[i]),
+                    close: Number(d.close[i]),
+                    volume: Number(d.vol?.[i] ?? 0)
+                  });
+                }
+                return parsed;
+              }
+            }
+            return [];
+          }
+          const mexcSpotMap = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "60m", "4h": "4h", "1d": "1d" };
+          const interval = mexcSpotMap[tf] || "60m";
+          const url = `https://api.mexc.com/api/v3/klines?symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
+          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          if (res.ok) {
+            const raw = await res.json();
+            if (Array.isArray(raw)) {
+              return raw.map((k) => ({
+                time: Number(k[0]),
+                open: parseFloat(k[1]),
+                high: parseFloat(k[2]),
+                low: parseFloat(k[3]),
+                close: parseFloat(k[4]),
+                volume: parseFloat(k[5])
+              }));
+            }
+          }
+          return [];
+        }
+        if (exchange === "GATE") {
+          const pair = upperSym.includes("_") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}_USDT` : upperSym;
+          const url = marketType === "FUTURES" ? `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${encodeURIComponent(pair)}&interval=${tf}&limit=100` : `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
+          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          if (res.ok) {
+            const raw = await res.json();
+            if (Array.isArray(raw)) {
+              return raw.map(
+                (k) => marketType === "FUTURES" ? {
+                  time: Number(k.t) * 1e3,
+                  open: parseFloat(k.o),
+                  high: parseFloat(k.h),
+                  low: parseFloat(k.l),
+                  close: parseFloat(k.c),
+                  volume: parseFloat(k.v || 0)
+                } : {
+                  time: Number(k[0]) * 1e3,
+                  volume: parseFloat(k[1]),
+                  close: parseFloat(k[2]),
+                  high: parseFloat(k[3]),
+                  low: parseFloat(k[4]),
+                  open: parseFloat(k[5])
+                }
+              );
+            }
+          }
+          return [];
+        }
+        if (exchange === "BITGET") {
+          const bitgetFutMap = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H", "1d": "1D" };
+          const bitgetSpotMap = { "1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "4h": "4h", "1d": "1day" };
+          const url = marketType === "FUTURES" ? `https://api.bitget.com/api/v2/mix/market/candles?symbol=${encodeURIComponent(upperSym)}&productType=USDT-FUTURES&granularity=${bitgetFutMap[tf] || "1H"}&limit=100` : `https://api.bitget.com/api/v2/spot/market/candles?symbol=${encodeURIComponent(upperSym)}&granularity=${bitgetSpotMap[tf] || "1h"}&limit=100`;
+          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          if (res.ok) {
+            const json = await res.json();
+            if (json.code === "00000" && Array.isArray(json.data)) {
+              return json.data.map((k) => ({
+                time: parseInt(k[0], 10),
+                open: parseFloat(k[1]),
+                high: parseFloat(k[2]),
+                low: parseFloat(k[3]),
+                close: parseFloat(k[4]),
+                volume: parseFloat(k[5])
+              })).sort((a, b) => a.time - b.time);
+            }
+          }
+          return [];
+        }
+        if (exchange === "KUCOIN") {
+          const kucoinMap = { "1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1hour", "4h": "4hour", "1d": "1day" };
+          const pair = upperSym.includes("-") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}-USDT` : upperSym;
+          const url = `https://api.kucoin.com/api/v1/market/candles?type=${kucoinMap[tf] || "1hour"}&symbol=${encodeURIComponent(pair)}`;
+          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          if (res.ok) {
+            const json = await res.json();
+            if (json.code === "200000" && Array.isArray(json.data)) {
+              return [...json.data].slice(0, 100).reverse().map((k) => ({
+                time: parseInt(k[0], 10) * 1e3,
+                open: parseFloat(k[1]),
+                close: parseFloat(k[2]),
+                high: parseFloat(k[3]),
+                low: parseFloat(k[4]),
+                volume: parseFloat(k[5])
+              }));
+            }
+          }
+          return [];
+        }
+        if (exchange === "HYPERLIQUID") {
+          const coin = upperSym.replace(/(USDT|USDC|USD|-PERP)$/, "");
+          const endTime = Date.now();
+          const startTime = endTime - 120 * this.getTimeframeStepMs(tf);
+          const res = await fetch("https://api.hyperliquid.xyz/info", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              type: "candleSnapshot",
+              req: { coin, interval: tf, startTime, endTime }
+            }),
+            signal: AbortSignal.timeout(5e3)
+          });
+          if (res.ok) {
+            const raw = await res.json();
+            if (Array.isArray(raw)) {
+              return raw.map((k) => ({
+                time: Number(k.t),
+                open: parseFloat(k.o),
+                high: parseFloat(k.h),
+                low: parseFloat(k.l),
+                close: parseFloat(k.c),
+                volume: parseFloat(k.v || 0)
+              }));
+            }
+          }
+          return [];
+        }
+        if (exchange === "KRAKEN") {
+          const krakenMap = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440 };
+          const pair = upperSym.replace(/^BTC/, "XBT");
+          const res = await fetch(
+            `https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(pair)}&interval=${krakenMap[tf] || 60}`,
+            { signal: AbortSignal.timeout(5e3) }
+          );
+          if (res.ok) {
+            const json = await res.json();
+            const series = json?.result ? Object.values(json.result).find((v) => Array.isArray(v)) : [];
+            if (Array.isArray(series)) {
+              return series.slice(-120).map((k) => ({
+                time: Number(k[0]) * 1e3,
+                open: parseFloat(k[1]),
+                high: parseFloat(k[2]),
+                low: parseFloat(k[3]),
+                close: parseFloat(k[4]),
+                volume: parseFloat(k[6] || "0")
+              }));
+            }
+          }
+          return [];
+        }
+        if (exchange === "BINGX") {
+          const pair = upperSym.includes("-") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}-USDT` : upperSym;
+          const url = marketType === "FUTURES" ? `https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100` : `https://open-api.bingx.com/openApi/spot/v2/market/kline?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
+          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          if (res.ok) {
+            const json = await res.json();
+            const list = Array.isArray(json?.data) ? json.data : [];
+            if (list.length > 0) {
+              return list.map(
+                (k) => Array.isArray(k) ? {
+                  time: Number(k[0]),
+                  open: parseFloat(k[1]),
+                  high: parseFloat(k[2]),
+                  low: parseFloat(k[3]),
+                  close: parseFloat(k[4]),
+                  volume: parseFloat(k[5] || "0")
+                } : {
+                  time: Number(k.time),
+                  open: parseFloat(k.open),
+                  high: parseFloat(k.high),
+                  low: parseFloat(k.low),
+                  close: parseFloat(k.close),
+                  volume: parseFloat(k.volume || "0")
+                }
+              ).sort((a, b) => a.time - b.time);
+            }
+          }
+          return [];
+        }
+        return [];
+      }
+      async fetchCandlesForTimeframe(exchange, marketType, symbol, timeframe = "1h") {
+        const baseKey = this.getKey(exchange, marketType, symbol);
+        const tf = this.normalizeFetchTimeframe(timeframe);
+        const cacheKey = `${baseKey}:${tf}`;
+        const cached = this.timeframeCandleCache.get(cacheKey);
+        const ttl = this.getTimeframeTtlMs(tf);
+        if (cached && cached.candles.length >= 2 && Date.now() - cached.fetchedAt < ttl) {
+          return cached.candles;
+        }
+        const existingPromise = this.inFlightFetches.get(cacheKey);
+        if (existingPromise) {
+          return existingPromise;
+        }
+        const promise = (async () => {
+          try {
+            const parsed = await this.fetchExchangeKlines(exchange, marketType, symbol, tf);
+            if (parsed.length > 0) {
+              if (this.timeframeCandleCache.size > 2e3) {
+                const oldestKey = this.timeframeCandleCache.keys().next().value;
+                if (oldestKey) this.timeframeCandleCache.delete(oldestKey);
+              }
+              this.timeframeCandleCache.set(cacheKey, { candles: parsed, fetchedAt: Date.now() });
+              if (tf === "1h") {
+                this.candleStore.set(baseKey, parsed);
+              }
+              return parsed;
+            }
+          } catch (err) {
+            console.warn(`[CandleEngine] Could not fetch ${tf} candles for ${baseKey}:`, err.message);
+          } finally {
+            this.inFlightFetches.delete(cacheKey);
+          }
+          return cached?.candles || [];
+        })();
+        this.inFlightFetches.set(cacheKey, promise);
+        return promise;
+      }
+      async loadInitialCandles(exchange, marketType, symbol) {
+        const key = this.getKey(exchange, marketType, symbol);
+        const existing = this.candleStore.get(key);
+        if (existing && existing.length >= 10) return;
+        await this.fetchCandlesForTimeframe(exchange, marketType, symbol, "1h");
+      }
+      async getCandlesForTimeframeAsync(exchange, marketType, symbol, timeframe = "1h", count = 60) {
+        const tf = timeframe.toLowerCase();
+        if (tf === "5s" || tf === "15s" || tf === "30s") {
+          return this.getCandlesForTimeframe(exchange, marketType, symbol, tf, count);
+        }
+        const fetched = await this.fetchCandlesForTimeframe(exchange, marketType, symbol, tf);
+        if (fetched.length > 0) {
+          return fetched.slice(-count);
+        }
+        return this.getCandlesForTimeframe(exchange, marketType, symbol, tf, count);
+      }
+      recordPriceUpdate(exchange, marketType, symbol, price, volume = 0, timestamp = Date.now(), volumeUsd, openInterest) {
+        const key = this.getKey(exchange, marketType, symbol);
+        let history = this.priceHistoryStore.get(key);
+        if (!history) {
+          history = [];
+          this.priceHistoryStore.set(key, history);
+        }
+        let tickVolDelta = 0;
+        if (volumeUsd !== void 0 && Number.isFinite(volumeUsd) && volumeUsd > 0) {
+          const prevVol = this.lastVolumeUsdMap.get(key);
+          if (prevVol !== void 0 && volumeUsd > prevVol) {
+            tickVolDelta = volumeUsd - prevVol;
+          }
+          this.lastVolumeUsdMap.set(key, volumeUsd);
+        }
+        const lastPt = history[history.length - 1];
+        if (!lastPt || timestamp - lastPt.time >= 2e3) {
+          history.push({ time: timestamp, price, volumeUsd, volDelta: tickVolDelta, openInterest });
+        } else {
+          lastPt.price = price;
+          if (volumeUsd !== void 0) lastPt.volumeUsd = volumeUsd;
+          if (tickVolDelta > 0) lastPt.volDelta = (lastPt.volDelta ?? 0) + tickVolDelta;
+          if (openInterest !== void 0) lastPt.openInterest = openInterest;
+        }
+        const cutoff = timestamp - 4.5 * 60 * 60 * 1e3;
+        if (history.length > 360 || history.length > 0 && history[0].time < cutoff) {
+          const recentCutoff = timestamp - 3 * 60 * 1e3;
+          const midCutoff = timestamp - 30 * 60 * 1e3;
+          const compacted = [];
+          let lastBucket = -1;
+          for (let i = 0; i < history.length; i++) {
+            const pt = history[i];
+            if (pt.time < cutoff) continue;
+            if (pt.time >= recentCutoff) {
+              compacted.push(pt);
+            } else {
+              const step = pt.time >= midCutoff ? 3e4 : 3e5;
+              const bucket = Math.floor(pt.time / step);
+              if (bucket !== lastBucket) {
+                compacted.push({ ...pt });
+                lastBucket = bucket;
+              } else {
+                const tail = compacted[compacted.length - 1];
+                tail.price = pt.price;
+                tail.time = pt.time;
+                if (pt.volumeUsd !== void 0) tail.volumeUsd = pt.volumeUsd;
+                if (pt.volDelta) tail.volDelta = (tail.volDelta ?? 0) + pt.volDelta;
+                if (pt.openInterest !== void 0) tail.openInterest = pt.openInterest;
+              }
+            }
+          }
+          this.priceHistoryStore.set(key, compacted);
+        }
+        const minuteBars = this.minuteBarsStore.get(key);
+        if (minuteBars && minuteBars.length > 0) {
+          const minBucket = Math.floor(timestamp / 6e4) * 6e4;
+          const lastBar = minuteBars[minuteBars.length - 1];
+          if (lastBar.time === minBucket) {
+            lastBar.high = Math.max(lastBar.high, price);
+            lastBar.low = Math.min(lastBar.low, price);
+            lastBar.close = price;
+            if (tickVolDelta > 0) lastBar.quoteVolume += tickVolDelta;
+          } else if (minBucket > lastBar.time) {
+            minuteBars.push({
+              time: minBucket,
+              open: lastBar.close,
+              high: price,
+              low: price,
+              close: price,
+              quoteVolume: tickVolDelta > 0 ? tickVolDelta : 0,
+              isExact: false
+            });
+            if (minuteBars.length > 250) minuteBars.shift();
+          }
+        }
+        const candles = this.candleStore.get(key);
+        if (!candles) {
+          return;
+        }
+        const intervalMs = 60 * 60 * 1e3;
+        const candleBucket = Math.floor(timestamp / intervalMs) * intervalMs;
+        const lastCandle = candles[candles.length - 1];
+        if (lastCandle && lastCandle.time === candleBucket) {
+          lastCandle.high = Math.max(lastCandle.high, price);
+          lastCandle.low = Math.min(lastCandle.low, price);
+          lastCandle.close = price;
+          lastCandle.volume = (lastCandle.volume || 0) + volume;
+        } else if (!lastCandle || timestamp > lastCandle.time) {
+          candles.push({
+            time: candleBucket,
+            open: lastCandle ? lastCandle.close : price,
+            high: price,
+            low: price,
+            close: price,
+            volume
+          });
+          if (candles.length > 250) candles.shift();
+        }
+      }
+      getCandles(exchange, marketType, symbol, count = 60) {
+        const key = this.getKey(exchange, marketType, symbol);
+        const candles = this.candleStore.get(key);
+        if (!candles || candles.length === 0) {
+          this.loadInitialCandles(exchange, marketType, symbol);
+          return this.buildCandlesFromHistory(key, 60 * 60 * 1e3, count);
+        }
+        return candles.slice(-count);
+      }
+      getCandlesForTimeframe(exchange, marketType, symbol, timeframe = "1h", count = 60) {
+        const key = this.getKey(exchange, marketType, symbol);
+        const tf = timeframe.toLowerCase();
+        const subHourMs = {
+          "5s": 5 * 1e3,
+          "15s": 15 * 1e3,
+          "30s": 30 * 1e3,
+          "1m": 60 * 1e3,
+          "5m": 5 * 60 * 1e3,
+          "15m": 15 * 60 * 1e3,
+          "30m": 30 * 60 * 1e3
+        };
+        if (subHourMs[tf]) {
+          const fromHistory = this.buildCandlesFromHistory(key, subHourMs[tf], count);
+          if (fromHistory.length >= 2) return fromHistory;
+          return this.getCandles(exchange, marketType, symbol, count);
+        }
+        const base = this.getCandles(exchange, marketType, symbol, 250);
+        if (tf === "1h" || base.length === 0) {
+          return base.slice(-count);
+        }
+        const bucketMs = tf === "4h" ? 4 * 60 * 60 * 1e3 : tf === "1d" ? 24 * 60 * 60 * 1e3 : 60 * 60 * 1e3;
+        const aggregated = [];
+        for (const c of base) {
+          const bucket = Math.floor(c.time / bucketMs) * bucketMs;
+          const last = aggregated[aggregated.length - 1];
+          if (last && last.time === bucket) {
+            last.high = Math.max(last.high, c.high);
+            last.low = Math.min(last.low, c.low);
+            last.close = c.close;
+            last.volume += c.volume;
+          } else {
+            aggregated.push({
+              time: bucket,
+              open: c.open,
+              high: c.high,
+              low: c.low,
+              close: c.close,
+              volume: c.volume
+            });
+          }
+        }
+        return aggregated.slice(-count);
+      }
+      buildCandlesFromHistory(key, intervalMs, count) {
+        const history = this.priceHistoryStore.get(key);
+        if (!history || history.length === 0) return [];
+        const result = [];
+        for (const pt of history) {
+          const bucket = Math.floor(pt.time / intervalMs) * intervalMs;
+          const last = result[result.length - 1];
+          if (last && last.time === bucket) {
+            last.high = Math.max(last.high, pt.price);
+            last.low = Math.min(last.low, pt.price);
+            last.close = pt.price;
+          } else {
+            result.push({
+              time: bucket,
+              open: last ? last.close : pt.price,
+              high: pt.price,
+              low: pt.price,
+              close: pt.price,
+              volume: 0
+            });
+          }
+        }
+        return result.slice(-count);
+      }
+      get24hHighLow(exchange, marketType, symbol) {
+        const key = this.getKey(exchange, marketType, symbol);
+        const history = this.priceHistoryStore.get(key);
+        if (!history || history.length === 0) return null;
+        let high = -Infinity;
+        let low = Infinity;
+        for (const p of history) {
+          if (p.price > high) high = p.price;
+          if (p.price < low) low = p.price;
+        }
+        if (!isFinite(high) || !isFinite(low)) return null;
+        return { high, low };
+      }
+      computeIndicators(exchange, marketType, symbol, currentPrice) {
+        const key = this.getKey(exchange, marketType, symbol);
+        const candles = this.candleStore.get(key);
+        if (!candles || candles.length === 0) {
+          const history = this.priceHistoryStore.get(key);
+          if (!history || history.length < 20) return {};
+          const closes2 = history.map((p) => p.price);
+          closes2[closes2.length - 1] = currentPrice;
+          const ma202 = calculateSMA(closes2, 20);
+          const ma502 = calculateSMA(closes2, 50);
+          const ma2002 = calculateSMA(closes2, 200);
+          return {
+            rsi: calculateRSI(closes2, 14),
+            ma20Distance: ma202 !== void 0 && ma202 > 0 ? +((currentPrice - ma202) / ma202 * 100).toFixed(2) : void 0,
+            ma50Distance: ma502 !== void 0 && ma502 > 0 ? +((currentPrice - ma502) / ma502 * 100).toFixed(2) : void 0,
+            ma200Distance: ma2002 !== void 0 && ma2002 > 0 ? +((currentPrice - ma2002) / ma2002 * 100).toFixed(2) : void 0
+          };
+        }
+        const closes = candles.map((c) => c.close);
+        if (closes.length > 0) {
+          closes[closes.length - 1] = currentPrice;
+        }
+        const rsi = calculateRSI(closes, 14);
+        const atr = calculateATR(candles, 14);
+        const bb = calculateBollingerBands(closes, 20, 2);
+        const macd = calculateMACD(closes, 12, 26, 9);
+        const ma20 = calculateSMA(closes, 20);
+        const ma50 = calculateSMA(closes, 50);
+        const ma200 = calculateSMA(closes, 200);
+        const ma20Distance = ma20 !== void 0 && ma20 > 0 ? +((currentPrice - ma20) / ma20 * 100).toFixed(2) : void 0;
+        const ma50Distance = ma50 !== void 0 && ma50 > 0 ? +((currentPrice - ma50) / ma50 * 100).toFixed(2) : void 0;
+        const ma200Distance = ma200 !== void 0 && ma200 > 0 ? +((currentPrice - ma200) / ma200 * 100).toFixed(2) : void 0;
+        return {
+          rsi,
+          atr,
+          bbWidth: bb?.widthPercent,
+          ma20Distance,
+          ma50Distance,
+          ma200Distance,
+          macd
+        };
+      }
+      computeTimeframeChanges(exchange, marketType, symbol, currentPrice, change24h) {
+        const key = this.getKey(exchange, marketType, symbol);
+        const history = this.priceHistoryStore.get(key);
+        const minuteBars = this.minuteBarsStore.get(key);
+        const now = Date.now();
+        const getExactChange = (ms) => {
+          const targetTime = now - ms;
+          if (ms >= 6e4 && minuteBars && minuteBars.length >= 2) {
+            const oldestBar = minuteBars[0];
+            if (oldestBar.time <= targetTime + 6e4) {
+              let lo = 0;
+              let hi = minuteBars.length - 1;
+              while (lo < hi) {
+                const mid = lo + hi >> 1;
+                if (minuteBars[mid].time < targetTime) lo = mid + 1;
+                else hi = mid;
+              }
+              let closestBar = minuteBars[lo];
+              if (lo > 0 && Math.abs(minuteBars[lo - 1].time - targetTime) <= Math.abs(closestBar.time - targetTime)) {
+                closestBar = minuteBars[lo - 1];
+              }
+              if (closestBar && closestBar.open > 0) {
+                return +((currentPrice - closestBar.open) / closestBar.open * 100).toFixed(2);
+              }
+            }
+          }
+          if (history && history.length >= 2) {
+            const oldest = history[0];
+            const span = now - oldest.time;
+            const minRequiredSpan = Math.min(ms * 0.2, 5e3);
+            if (span >= minRequiredSpan) {
+              let lo = 0;
+              let hi = history.length - 1;
+              while (lo < hi) {
+                const mid = lo + hi >> 1;
+                if (history[mid].time < targetTime) lo = mid + 1;
+                else hi = mid;
+              }
+              let closest = history[lo];
+              if (lo > 0 && Math.abs(history[lo - 1].time - targetTime) <= Math.abs(closest.time - targetTime)) {
+                closest = history[lo - 1];
+              }
+              if (closest && closest.price > 0) {
+                return +((currentPrice - closest.price) / closest.price * 100).toFixed(2);
+              }
+            }
+          }
+          if (ms >= 60 * 60 * 1e3) {
+            const candles = this.candleStore.get(key);
+            if (candles && candles.length >= 2) {
+              const targetTime2 = now - ms;
+              let closest = candles[0];
+              let minDiff = Math.abs(closest.time - targetTime2);
+              for (let i = 1; i < candles.length; i++) {
+                const diff = Math.abs(candles[i].time - targetTime2);
+                if (diff < minDiff) {
+                  minDiff = diff;
+                  closest = candles[i];
+                }
+              }
+              if (closest && closest.open > 0) {
+                return +((currentPrice - closest.open) / closest.open * 100).toFixed(2);
+              }
+            }
+          }
+          return void 0;
+        };
+        return {
+          "5s": getExactChange(5 * 1e3),
+          "15s": getExactChange(15 * 1e3),
+          "30s": getExactChange(30 * 1e3),
+          "1m": getExactChange(60 * 1e3),
+          "5m": getExactChange(5 * 60 * 1e3),
+          "15m": getExactChange(15 * 60 * 1e3),
+          "30m": getExactChange(30 * 60 * 1e3),
+          "1h": getExactChange(60 * 60 * 1e3),
+          "4h": getExactChange(4 * 60 * 60 * 1e3),
+          "1d": +change24h.toFixed(2)
+        };
+      }
+      computeVolumesByTimeframe(exchange, marketType, symbol, volume24hUsd) {
+        if (!Number.isFinite(volume24hUsd) || volume24hUsd <= 0) {
+          return {};
+        }
+        const dayMs = 24 * 60 * 60 * 1e3;
+        const scale = (ms) => Math.round(volume24hUsd * ms / dayMs);
+        const key = this.getKey(exchange, marketType, symbol);
+        const history = this.priceHistoryStore.get(key);
+        const minuteBars = this.minuteBarsStore.get(key);
+        const now = Date.now();
+        const getRollingVol = (ms) => {
+          if (ms >= 6e4 && minuteBars && minuteBars.length >= 2) {
+            const latestBar = minuteBars[minuteBars.length - 1];
+            const oldestBar = minuteBars[0];
+            if (now - latestBar.time <= 18e4 && now - oldestBar.time >= ms * 0.75) {
+              const cutoff = now - ms;
+              let sum = 0;
+              let exactCount = 0;
+              let totalCount = 0;
+              for (let i = minuteBars.length - 1; i >= 0; i--) {
+                const b = minuteBars[i];
+                const barEnd = b.time + 6e4;
+                if (barEnd <= cutoff) break;
+                totalCount++;
+                if (b.isExact) exactCount++;
+                if (b.quoteVolume <= 0) continue;
+                if (b.time >= cutoff) {
+                  sum += b.quoteVolume;
+                } else {
+                  const overlapFraction = Math.max(0, Math.min(1, (barEnd - cutoff) / 6e4));
+                  sum += b.quoteVolume * overlapFraction;
+                }
+              }
+              if (sum > 0 && totalCount > 0 && exactCount / totalCount >= 0.75) {
+                return Math.round(sum);
+              }
+            }
+          }
+          const baseline = volume24hUsd * ms / dayMs;
+          if (history && history.length >= 2) {
+            const cutoff = now - ms;
+            let startPt = null;
+            for (let i = history.length - 1; i >= 0; i--) {
+              const pt = history[i];
+              if (pt.volumeUsd !== void 0 && pt.volumeUsd > 0) {
+                startPt = pt;
+                if (pt.time <= cutoff) break;
+              }
+            }
+            if (startPt && startPt.volumeUsd && startPt.volumeUsd > 0) {
+              const covered = now - startPt.time;
+              if (covered >= Math.min(ms * 0.5, 3e4)) {
+                const deltaQ = volume24hUsd - startPt.volumeUsd;
+                const scaledDelta = covered < ms ? deltaQ * ms / covered : deltaQ;
+                const estimated = baseline + scaledDelta;
+                const floor = baseline * 0.15;
+                return Math.round(Math.max(floor, estimated));
+              }
+            }
+          }
+          return scale(ms);
+        };
+        return {
+          "5s": getRollingVol(5 * 1e3),
+          "15s": getRollingVol(15 * 1e3),
+          "30s": getRollingVol(30 * 1e3),
+          "1m": getRollingVol(60 * 1e3),
+          "5m": getRollingVol(5 * 60 * 1e3),
+          "15m": getRollingVol(15 * 60 * 1e3),
+          "30m": getRollingVol(30 * 60 * 1e3),
+          "1h": getRollingVol(60 * 60 * 1e3),
+          "4h": getRollingVol(4 * 60 * 60 * 1e3),
+          "1d": Math.round(volume24hUsd)
+        };
+      }
+      computeOiChangesByTimeframe(exchange, marketType, symbol, currentOi) {
+        if (currentOi === void 0 || !Number.isFinite(currentOi) || currentOi <= 0) {
+          return void 0;
+        }
+        const key = this.getKey(exchange, marketType, symbol);
+        const history = this.priceHistoryStore.get(key);
+        if (!history || history.length < 2) return void 0;
+        const now = Date.now();
+        const getOiChange = (ms) => {
+          const targetTime = now - ms;
+          let closest = null;
+          let minDiff = Infinity;
+          for (let i = 0; i < history.length; i++) {
+            const pt = history[i];
+            if (pt.openInterest === void 0 || pt.openInterest <= 0) continue;
+            const diff = Math.abs(pt.time - targetTime);
+            if (diff < minDiff) {
+              minDiff = diff;
+              closest = pt;
+            }
+          }
+          if (!closest || !closest.openInterest || closest.openInterest <= 0) return void 0;
+          if (now - closest.time < ms * 0.5) return void 0;
+          return +((currentOi - closest.openInterest) / closest.openInterest * 100).toFixed(2);
+        };
+        return {
+          "5s": getOiChange(5 * 1e3),
+          "15s": getOiChange(15 * 1e3),
+          "30s": getOiChange(30 * 1e3),
+          "1m": getOiChange(60 * 1e3),
+          "5m": getOiChange(5 * 60 * 1e3),
+          "15m": getOiChange(15 * 60 * 1e3),
+          "30m": getOiChange(30 * 60 * 1e3),
+          "1h": getOiChange(60 * 60 * 1e3),
+          "4h": getOiChange(4 * 60 * 60 * 1e3),
+          "1d": getOiChange(24 * 60 * 60 * 1e3)
+        };
+      }
+      getSparkline(exchange, marketType, symbol) {
+        const key = this.getKey(exchange, marketType, symbol);
+        const roundPt = (v) => Number(v.toPrecision(5));
+        const candles = this.candleStore.get(key);
+        if (candles && candles.length >= 4) {
+          const slice = candles.slice(-12);
+          return slice.map((c) => roundPt(c.close));
+        }
+        const history = this.priceHistoryStore.get(key);
+        if (history && history.length >= 3) {
+          const maxPts = 12;
+          if (history.length <= maxPts) return history.map((p) => roundPt(p.price));
+          const step = (history.length - 1) / (maxPts - 1);
+          const out = [];
+          for (let i = 0; i < maxPts; i++) {
+            out.push(roundPt(history[Math.round(i * step)].price));
+          }
+          return out;
+        }
+        return void 0;
+      }
+    };
+  }
+});
+
+// src/config/index.ts
+function readEnv(name) {
+  return process.env[name];
+}
+function readInt(name, fallback) {
+  const raw = readEnv(name);
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+var config;
+var init_config = __esm({
+  "src/config/index.ts"() {
+    config = {
+      env: readEnv("NODE_ENV") || "development",
+      port: readInt("PORT", 3002),
+      cache: {
+        tickerTtlSeconds: readInt("TICKER_TTL_SECONDS", 120),
+        orderBookTtlSeconds: readInt("ORDERBOOK_TTL_SECONDS", 120),
+        tradeTtlSeconds: readInt("TRADE_TTL_SECONDS", 60)
+      }
+    };
+  }
+});
+
+// src/utils/symbolParser.ts
+function parseSymbolPair(raw) {
+  const cleaned = raw.toUpperCase().replace(/-SWAP$/i, "").replace(/-PERP$/i, "").replace(/PERP$/i, "").trim();
+  const delimMatch = cleaned.match(/^([A-Z0-9]+)[-_/ ]([A-Z0-9]+)$/);
+  if (delimMatch) {
+    const baseAsset = delimMatch[1];
+    const quoteAsset = delimMatch[2];
+    return {
+      symbol: `${baseAsset}${quoteAsset}`,
+      baseAsset,
+      quoteAsset
+    };
+  }
+  for (const quote of KNOWN_QUOTES) {
+    if (cleaned.length > quote.length && cleaned.endsWith(quote)) {
+      const baseAsset = cleaned.slice(0, -quote.length);
+      return {
+        symbol: cleaned,
+        baseAsset,
+        quoteAsset: quote
+      };
+    }
+  }
+  return {
+    symbol: cleaned,
+    baseAsset: cleaned,
+    quoteAsset: "USDT"
+  };
+}
+function computeSpreadPercent(bid, ask) {
+  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0 || ask < bid) {
+    return void 0;
+  }
+  return +((ask - bid) / bid * 100).toFixed(4);
+}
+var KNOWN_QUOTES;
+var init_symbolParser = __esm({
+  "src/utils/symbolParser.ts"() {
+    KNOWN_QUOTES = [
+      "USDT",
+      "USDC",
+      "FDUSD",
+      "TUSD",
+      "BUSD",
+      "USDE",
+      "USD1",
+      "PYUSD",
+      "EURC",
+      "USD",
+      "DAI",
+      "BTC",
+      "ETH",
+      "BNB",
+      "SOL",
+      "EUR",
+      "TRY",
+      "GBP",
+      "JPY",
+      "BRL",
+      "ARS"
+    ];
+  }
+});
+
+// src/services/market-data/MarketStateService.ts
+var MarketStateService_exports = {};
+__export(MarketStateService_exports, {
+  MarketStateService: () => MarketStateService
+});
+var MarketStateService;
+var init_MarketStateService = __esm({
+  "src/services/market-data/MarketStateService.ts"() {
+    init_repositories();
+    init_CandleEngine();
+    init_config();
+    init_db();
+    init_symbolParser();
+    MarketStateService = class _MarketStateService {
+      constructor() {
+        this.tickerKeys = /* @__PURE__ */ new Set();
+        this.dirtyTickerKeys = /* @__PURE__ */ new Set();
+        this.orderBookKeys = /* @__PURE__ */ new Set();
+        this.tradeKeys = /* @__PURE__ */ new Set();
+        this.tickersCache = /* @__PURE__ */ new Map();
+        this.orderBooksCache = /* @__PURE__ */ new Map();
+        this.tradesCache = /* @__PURE__ */ new Map();
+        this.symbolPairCache = /* @__PURE__ */ new Map();
+        this.derivedAtMap = /* @__PURE__ */ new Map();
+        this.blacklistCache = [];
+        this.blacklistLoadedAt = 0;
+        this.blacklistRefreshInFlight = null;
+        this.BLACKLIST_TTL_MS = 5e3;
+        this.candleEngine = CandleEngine.getInstance();
+        blacklist_default.onChange(() => this.invalidateBlacklistCache());
+      }
+      static getInstance() {
+        if (!_MarketStateService.instance) {
+          _MarketStateService.instance = new _MarketStateService();
+        }
+        return _MarketStateService.instance;
+      }
+      getKey(exchange, marketType, symbol) {
+        return `${exchange}:${marketType}:${symbol.toUpperCase()}`;
+      }
+      async updateTicker(ticker) {
+        if (await this.isBlacklisted(ticker.symbol, ticker.exchange, ticker.category)) {
+          return;
+        }
+        const key = this.getKey(ticker.exchange, ticker.marketType, ticker.symbol);
+        if (ticker.category === "CRYPTO") {
+          let parsed = this.symbolPairCache.get(ticker.symbol);
+          if (!parsed) {
+            parsed = parseSymbolPair(ticker.symbol);
+            if (this.symbolPairCache.size > 5e4) this.symbolPairCache.clear();
+            this.symbolPairCache.set(ticker.symbol, parsed);
+          }
+          ticker.baseAsset = parsed.baseAsset;
+          ticker.quoteAsset = parsed.quoteAsset;
+        }
+        this.candleEngine.recordPriceUpdate(
+          ticker.exchange,
+          ticker.marketType,
+          ticker.symbol,
+          ticker.lastPrice,
+          ticker.volume24h,
+          ticker.timestamp,
+          ticker.volumeUsd,
+          ticker.openInterest
+        );
+        if (ticker.spreadPercent === void 0) {
+          const ob = this.orderBooksCache.get(key);
+          if (ob && ob.spreadPercent > 0) {
+            ticker.spreadPercent = ob.spreadPercent;
+          }
+        }
+        const prevTicker = this.tickersCache.get(key);
+        const derivedAt = this.derivedAtMap.get(key);
+        const now = ticker.timestamp || Date.now();
+        const reuseSlowDerived = Boolean(prevTicker && derivedAt && now - derivedAt.slowAt < 15e3);
+        const reuseMediumDerived = Boolean(prevTicker && derivedAt && now - derivedAt.mediumAt < 5e3);
+        if (ticker.ma20Distance === void 0) {
+          if (reuseSlowDerived) {
+            if (prevTicker?.ma20Distance !== void 0) ticker.ma20Distance = prevTicker.ma20Distance;
+            if (ticker.ma50Distance === void 0) ticker.ma50Distance = prevTicker?.ma50Distance;
+            if (ticker.ma200Distance === void 0) ticker.ma200Distance = prevTicker?.ma200Distance;
+            if (ticker.rsi === void 0) ticker.rsi = prevTicker?.rsi;
+            if (ticker.atr === void 0) ticker.atr = prevTicker?.atr;
+            if (ticker.bbWidth === void 0) ticker.bbWidth = prevTicker?.bbWidth;
+            if (ticker.macd === void 0) ticker.macd = prevTicker?.macd;
+          } else {
+            const ind = this.candleEngine.computeIndicators(
+              ticker.exchange,
+              ticker.marketType,
+              ticker.symbol,
+              ticker.lastPrice
+            );
+            if (ind.ma20Distance !== void 0) ticker.ma20Distance = ind.ma20Distance;
+            if (ticker.ma50Distance === void 0 && ind.ma50Distance !== void 0) ticker.ma50Distance = ind.ma50Distance;
+            if (ticker.ma200Distance === void 0 && ind.ma200Distance !== void 0) ticker.ma200Distance = ind.ma200Distance;
+            if (ticker.rsi === void 0 && ind.rsi !== void 0) ticker.rsi = ind.rsi;
+            if (ticker.atr === void 0 && ind.atr !== void 0) ticker.atr = ind.atr;
+            if (ticker.bbWidth === void 0 && ind.bbWidth !== void 0) ticker.bbWidth = ind.bbWidth;
+            if (ticker.macd === void 0 && ind.macd !== void 0) ticker.macd = ind.macd;
+          }
+        }
+        if (ticker.athDistance === void 0 || ticker.atlDistance === void 0) {
+          const ext = this.candleEngine.computeExtremes(
+            ticker.exchange,
+            ticker.marketType,
+            ticker.symbol,
+            ticker.lastPrice,
+            ticker.high24h,
+            ticker.low24h
+          );
+          if (ticker.athDistance === void 0) ticker.athDistance = ext.athDistance;
+          if (ticker.atlDistance === void 0) ticker.atlDistance = ext.atlDistance;
+        }
+        if (!ticker.volumesByTimeframe) {
+          ticker.volumesByTimeframe = reuseMediumDerived && prevTicker?.volumesByTimeframe ? prevTicker.volumesByTimeframe : this.candleEngine.computeVolumesByTimeframe(
+            ticker.exchange,
+            ticker.marketType,
+            ticker.symbol,
+            ticker.volumeUsd
+          );
+        }
+        if (ticker.openInterest !== void 0 && !ticker.oiChangesByTimeframe) {
+          ticker.oiChangesByTimeframe = reuseMediumDerived && prevTicker?.oiChangesByTimeframe ? prevTicker.oiChangesByTimeframe : this.candleEngine.computeOiChangesByTimeframe(
+            ticker.exchange,
+            ticker.marketType,
+            ticker.symbol,
+            ticker.openInterest
+          );
+        }
+        if (!ticker.sparkline) {
+          ticker.sparkline = reuseSlowDerived && prevTicker?.sparkline ? prevTicker.sparkline : this.candleEngine.getSparkline(
+            ticker.exchange,
+            ticker.marketType,
+            ticker.symbol
+          );
+        }
+        if (!reuseSlowDerived || !reuseMediumDerived) {
+          this.derivedAtMap.set(key, {
+            slowAt: reuseSlowDerived && derivedAt ? derivedAt.slowAt : now,
+            mediumAt: reuseMediumDerived && derivedAt ? derivedAt.mediumAt : now
+          });
+        }
+        ticker.dataFreshness = "LIVE";
+        ticker.isLive = true;
+        this.tickerKeys.add(key);
+        this.tickersCache.set(key, ticker);
+        this.dirtyTickerKeys.add(key);
+      }
+      drainDirtyTickers() {
+        if (this.dirtyTickerKeys.size === 0) return [];
+        const dirty = [];
+        for (const key of this.dirtyTickerKeys) {
+          const t = this.tickersCache.get(key);
+          if (t) dirty.push(t);
+        }
+        this.dirtyTickerKeys.clear();
+        return dirty;
+      }
+      async updateOrderBook(orderBook) {
+        if (await this.isBlacklisted(orderBook.symbol, orderBook.exchange)) {
+          return;
+        }
+        const key = this.getKey(orderBook.exchange, orderBook.marketType, orderBook.symbol);
+        this.orderBookKeys.add(key);
+        this.orderBooksCache.set(key, orderBook);
+      }
+      async addTrade(trade) {
+        if (await this.isBlacklisted(trade.symbol, trade.exchange)) {
+          return;
+        }
+        const key = this.getKey(trade.exchange, trade.marketType, trade.symbol);
+        this.tradeKeys.add(key);
+        let list = this.tradesCache.get(key);
+        if (!list) {
+          list = [];
+          this.tradesCache.set(key, list);
+        }
+        list.unshift(trade);
+        if (list.length > 300) list.length = 300;
+      }
+      invalidateBlacklistCache() {
+        this.blacklistLoadedAt = 0;
+      }
+      async getCachedBlacklist() {
+        if (!isDbReady()) return this.blacklistCache;
+        const now = Date.now();
+        if (now - this.blacklistLoadedAt < this.BLACKLIST_TTL_MS) {
+          return this.blacklistCache;
+        }
+        if (!this.blacklistRefreshInFlight) {
+          this.blacklistRefreshInFlight = blacklist_default.findAll().then((rows) => {
+            this.blacklistCache = rows;
+            this.blacklistLoadedAt = Date.now();
+            return rows;
+          }).catch(() => {
+            this.blacklistLoadedAt = Date.now();
+            return this.blacklistCache;
+          }).finally(() => {
+            this.blacklistRefreshInFlight = null;
+          });
+        }
+        return this.blacklistRefreshInFlight;
+      }
+      async isBlacklisted(symbol, exchange, category) {
+        const blacklist = await this.getCachedBlacklist();
+        if (blacklist.length === 0) return false;
+        return this.matchesBlacklist(blacklist, symbol, exchange, category);
+      }
+      matchesBlacklist(blacklist, symbol, exchange, category) {
+        for (const b of blacklist) {
+          if (b.symbol && symbol) {
+            if (b.symbol.toUpperCase() === symbol.toUpperCase() && (!b.exchange || b.exchange === exchange)) {
+              return true;
+            }
+            continue;
+          }
+          if (b.exchange && !b.symbol && b.exchange === exchange) {
+            return true;
+          }
+          if (b.category && !b.symbol && category && b.category === category) {
+            return true;
+          }
+        }
+        return false;
+      }
+      freshnessThresholds(category) {
+        if (category === "STOCKS") return { staleMs: 6e4, deadMs: 18e4 };
+        return { staleMs: 45e3, deadMs: 12e4 };
+      }
+      enrichFreshness(t) {
+        const age = Date.now() - t.timestamp;
+        const { staleMs, deadMs } = this.freshnessThresholds(t.category);
+        let dataFreshness = "LIVE";
+        let isLive = true;
+        if (age > deadMs) {
+          dataFreshness = "DISCONNECTED";
+          isLive = false;
+        } else if (age > staleMs) {
+          dataFreshness = "STALE";
+          isLive = false;
+        }
+        return { ...t, dataFreshness, isLive };
+      }
+      async getAllTickers() {
+        if (this.tickersCache.size === 0) return [];
+        const now = Date.now();
+        const ttlMs = config.cache.tickerTtlSeconds * 1e3;
+        const result = [];
+        for (const [key, t] of this.tickersCache.entries()) {
+          if (now - t.timestamp > ttlMs) {
+            this.tickersCache.delete(key);
+            this.tickerKeys.delete(key);
+            continue;
+          }
+          result.push(this.enrichFreshness(t));
+        }
+        return result;
+      }
+      async getTicker(exchange, marketType, symbol) {
+        const key = this.getKey(exchange, marketType, symbol);
+        const cached = this.tickersCache.get(key);
+        if (!cached) {
+          this.tickerKeys.delete(key);
+          return void 0;
+        }
+        return this.enrichFreshness(cached);
+      }
+      async getOrderBook(exchange, marketType, symbol) {
+        const key = this.getKey(exchange, marketType, symbol);
+        const cached = this.orderBooksCache.get(key);
+        if (!cached) {
+          this.orderBookKeys.delete(key);
+          return void 0;
+        }
+        return cached;
+      }
+      async getTrades(exchange, marketType, symbol) {
+        const key = this.getKey(exchange, marketType, symbol);
+        const cached = this.tradesCache.get(key);
+        if (!cached) {
+          this.tradeKeys.delete(key);
+          return [];
+        }
+        return cached;
+      }
+      getCandles(exchange, marketType, symbol, count = 60, timeframe = "1h") {
+        return this.candleEngine.getCandlesForTimeframe(exchange, marketType, symbol, timeframe, count);
+      }
+      async getCandlesAsync(exchange, marketType, symbol, count = 60, timeframe = "1h") {
+        return this.candleEngine.getCandlesForTimeframeAsync(exchange, marketType, symbol, timeframe, count);
+      }
+      async filterTickers(filters) {
+        const hasNarrowExchanges = Boolean(filters.exchanges && filters.exchanges.length > 0);
+        const hasSingleVenue = Boolean(filters.requiredVenues && filters.requiredVenues.length === 1);
+        let allTickers;
+        if ((hasNarrowExchanges || hasSingleVenue) && !filters.excludeBaseAcrossVenues) {
+          const exSet = hasNarrowExchanges ? new Set(filters.exchanges) : null;
+          const singleVenue = hasSingleVenue ? filters.requiredVenues[0] : null;
+          const mtFilter = filters.marketType && filters.marketType !== "ALL" ? filters.marketType : null;
+          const now = Date.now();
+          const ttlMs = config.cache.tickerTtlSeconds * 1e3;
+          allTickers = [];
+          for (const t of this.tickersCache.values()) {
+            if (now - t.timestamp > ttlMs) continue;
+            if (singleVenue && (t.exchange !== singleVenue.exchange || t.marketType !== singleVenue.marketType)) continue;
+            if (exSet && !exSet.has(t.exchange)) continue;
+            if (mtFilter && t.marketType !== mtFilter) continue;
+            allTickers.push(this.enrichFreshness(t));
+          }
+        } else {
+          allTickers = await this.getAllTickers();
+        }
+        let list = allTickers;
+        if (filters.hideBlacklisted) {
+          const blacklist = await this.getCachedBlacklist();
+          if (blacklist.length > 0) {
+            list = list.filter((t) => !this.matchesBlacklist(blacklist, t.symbol, t.exchange, t.category));
+          }
+        }
+        if (filters.searchQuery) {
+          const q = filters.searchQuery.toUpperCase().trim();
+          list = list.filter((t) => t.symbol.includes(q) || t.baseAsset.includes(q));
+        }
+        if (filters.category && filters.category !== "ALL") {
+          list = list.filter((t) => t.category === filters.category);
+        }
+        const normalizeBase = (t) => {
+          let raw = (t.baseAsset || t.symbol || "").toUpperCase().trim();
+          raw = raw.replace(/(-USDT-SWAP|-USD-SWAP|-SWAP|-PERP|_PERP|PERP|_USDT|-USDT|_USDC|-USDC|-USD|_USD|USDT|USDC|FDUSD|USD1)$/i, "") || raw;
+          raw = raw.replace(/^(1000000|100000|10000|1000|100|1M)(?=[A-Z]{2,})/, "");
+          if (raw === "XBT") raw = "BTC";
+          return raw;
+        };
+        if (filters.requiredVenues && filters.requiredVenues.length > 0) {
+          const requiredKeys = new Set(filters.requiredVenues.map((v) => `${v.exchange}:${v.marketType}`));
+          const matchMode = filters.venueMatchMode ?? "ALL";
+          if (matchMode === "ALL" && filters.requiredVenues.length > 1) {
+            const basesByVenue = /* @__PURE__ */ new Map();
+            for (const v of filters.requiredVenues) {
+              basesByVenue.set(`${v.exchange}:${v.marketType}`, /* @__PURE__ */ new Set());
+            }
+            for (const t of list) {
+              const bucket = basesByVenue.get(`${t.exchange}:${t.marketType}`);
+              if (bucket) bucket.add(normalizeBase(t));
+            }
+            const sets = Array.from(basesByVenue.values());
+            const commonBases = /* @__PURE__ */ new Set();
+            if (sets.length > 0) {
+              const [first, ...rest] = sets;
+              first.forEach((base) => {
+                if (rest.every((s) => s.has(base))) commonBases.add(base);
+              });
+            }
+            list = list.filter(
+              (t) => requiredKeys.has(`${t.exchange}:${t.marketType}`) && commonBases.has(normalizeBase(t))
+            );
+          } else {
+            list = list.filter((t) => requiredKeys.has(`${t.exchange}:${t.marketType}`));
+          }
+          if (filters.marketType && filters.marketType !== "ALL") {
+            list = list.filter((t) => t.marketType === filters.marketType);
+          }
+        } else {
+          if (filters.marketType && filters.marketType !== "ALL") {
+            list = list.filter((t) => t.marketType === filters.marketType);
+          }
+          if (filters.exchanges && filters.exchanges.length > 0) {
+            list = list.filter((t) => filters.exchanges.includes(t.exchange));
+          }
+        }
+        if (filters.excludedExchanges && filters.excludedExchanges.length > 0) {
+          const excludedExSet = new Set(filters.excludedExchanges);
+          const excludedBaseAssets = /* @__PURE__ */ new Set();
+          if (filters.excludeBaseAcrossVenues) {
+            for (const t of allTickers) {
+              if (excludedExSet.has(t.exchange)) {
+                excludedBaseAssets.add(normalizeBase(t));
+              }
+            }
+          }
+          list = list.filter((t) => !excludedExSet.has(t.exchange) && !excludedBaseAssets.has(normalizeBase(t)));
+        }
+        if (filters.excludedVenues && filters.excludedVenues.length > 0) {
+          const excludedVenueKeys = new Set(
+            filters.excludedVenues.map((v) => `${v.exchange}:${v.marketType}`)
+          );
+          const excludedVenueBases = /* @__PURE__ */ new Set();
+          if (filters.excludeBaseAcrossVenues) {
+            for (const t of allTickers) {
+              if (excludedVenueKeys.has(`${t.exchange}:${t.marketType}`)) {
+                excludedVenueBases.add(normalizeBase(t));
+              }
+            }
+          }
+          list = list.filter(
+            (t) => !excludedVenueKeys.has(`${t.exchange}:${t.marketType}`) && !excludedVenueBases.has(normalizeBase(t))
+          );
+        }
+        if (filters.quoteAssets && filters.quoteAssets.length > 0) {
+          const quoteSet = new Set(filters.quoteAssets.map((q) => q.toUpperCase()));
+          list = list.filter((t) => quoteSet.has((t.quoteAsset || "").toUpperCase()));
+        }
+        if (filters.symbols && filters.symbols.length > 0) {
+          const symbolSet = new Set(filters.symbols.map((s) => s.toUpperCase()));
+          list = list.filter((t) => symbolSet.has(t.symbol.toUpperCase()));
+        }
+        if (filters.excludedSymbols && filters.excludedSymbols.length > 0) {
+          const excludedSymSet = new Set(filters.excludedSymbols.map((s) => s.toUpperCase()));
+          list = list.filter((t) => !excludedSymSet.has(t.symbol.toUpperCase()) && !excludedSymSet.has(t.baseAsset.toUpperCase()));
+        }
+        if (filters.priceMin !== void 0) {
+          list = list.filter((t) => t.lastPrice >= filters.priceMin);
+        }
+        if (filters.priceMax !== void 0) {
+          list = list.filter((t) => t.lastPrice <= filters.priceMax);
+        }
+        const changeTf = filters.changeTimeframe || filters.timeframe || "1d";
+        if (filters.changeMin !== void 0 || filters.changeMax !== void 0) {
+          const dir = filters.changeDirection ?? "ANY";
+          const hasNegativeBound = filters.changeMin !== void 0 && filters.changeMin < 0 || filters.changeMax !== void 0 && filters.changeMax < 0;
+          list = list.filter((t) => {
+            const ch = t.changesByTimeframe?.[changeTf] ?? (changeTf === "1d" ? t.percentageChange : 0);
+            if (dir === "UP") {
+              if (ch <= 0) return false;
+              if (filters.changeMin !== void 0 && ch < filters.changeMin) return false;
+              if (filters.changeMax !== void 0 && ch > filters.changeMax) return false;
+              return true;
+            }
+            if (dir === "DOWN") {
+              if (ch >= 0) return false;
+              const mag = hasNegativeBound ? ch : Math.abs(ch);
+              if (filters.changeMin !== void 0 && mag < filters.changeMin) return false;
+              if (filters.changeMax !== void 0 && mag > filters.changeMax) return false;
+              return true;
+            }
+            const val = hasNegativeBound ? ch : Math.abs(ch);
+            if (filters.changeMin !== void 0 && val < filters.changeMin) return false;
+            if (filters.changeMax !== void 0 && val > filters.changeMax) return false;
+            return true;
+          });
+        }
+        const volTf = filters.volumeTimeframe || "1d";
+        if (filters.volumeMinUsd !== void 0) {
+          list = list.filter((t) => {
+            const vol = t.volumesByTimeframe && t.volumesByTimeframe[volTf] !== void 0 ? t.volumesByTimeframe[volTf] : t.volumeUsd;
+            return vol >= filters.volumeMinUsd;
+          });
+        }
+        if (filters.volumeMaxUsd !== void 0) {
+          list = list.filter((t) => {
+            const vol = t.volumesByTimeframe && t.volumesByTimeframe[volTf] !== void 0 ? t.volumesByTimeframe[volTf] : t.volumeUsd;
+            return vol <= filters.volumeMaxUsd;
+          });
+        }
+        if (filters.spreadMin !== void 0) {
+          list = list.filter((t) => t.spreadPercent !== void 0 && t.spreadPercent >= filters.spreadMin);
+        }
+        if (filters.spreadMax !== void 0) {
+          list = list.filter((t) => t.spreadPercent !== void 0 && t.spreadPercent <= filters.spreadMax);
+        }
+        if (filters.fundingRateMin !== void 0) {
+          list = list.filter((t) => t.fundingRate !== void 0 && t.fundingRate * 100 >= filters.fundingRateMin);
+        }
+        if (filters.fundingRateMax !== void 0) {
+          list = list.filter((t) => t.fundingRate !== void 0 && t.fundingRate * 100 <= filters.fundingRateMax);
+        }
+        const oiTf = filters.oiChangeTimeframe || "1h";
+        if (filters.oiChangeMin !== void 0) {
+          list = list.filter((t) => t.oiChangesByTimeframe?.[oiTf] !== void 0 && t.oiChangesByTimeframe[oiTf] >= filters.oiChangeMin);
+        }
+        if (filters.oiChangeMax !== void 0) {
+          list = list.filter((t) => t.oiChangesByTimeframe?.[oiTf] !== void 0 && t.oiChangesByTimeframe[oiTf] <= filters.oiChangeMax);
+        }
+        const sortField = filters.sortBy || "volumeUsd";
+        const order = filters.sortOrder === "asc" ? 1 : -1;
+        list.sort((a, b) => {
+          let vA = a[sortField];
+          let vB = b[sortField];
+          if (sortField === "percentageChange" && filters.timeframe && a.changesByTimeframe && b.changesByTimeframe) {
+            vA = a.changesByTimeframe[filters.timeframe] ?? a.percentageChange;
+            vB = b.changesByTimeframe[filters.timeframe] ?? b.percentageChange;
+          }
+          if (vA === void 0 || vA === null) return 1;
+          if (vB === void 0 || vB === null) return -1;
+          if (typeof vA === "string") return order * vA.localeCompare(vB);
+          return order * (vA - vB);
+        });
+        return list;
+      }
+    };
+  }
+});
+
+// app.ts
+var app_exports = {};
+__export(app_exports, {
+  createApp: () => createApp,
+  default: () => app_default
+});
+module.exports = __toCommonJS(app_exports);
+init_env();
+var import_express17 = __toESM(require("express"));
+var import_path5 = __toESM(require("path"));
+var import_cookie_parser = __toESM(require("cookie-parser"));
+var import_compression = __toESM(require("compression"));
+init_diskCleanup();
 
 // src/security/cors.ts
 var import_cors = __toESM(require("cors"));
@@ -151,17 +4691,34 @@ function buildAllowedOrigins() {
   }
   return origins;
 }
+var TRYCLOUDFLARE_ORIGIN_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i;
+function isLocalAppDomain() {
+  const appDomain = (process.env.APP_DOMAIN || "").trim().toLowerCase();
+  return !appDomain || appDomain === "localhost" || appDomain === "127.0.0.1";
+}
+function matchesOriginPattern(origin, pattern) {
+  if (pattern === origin) return true;
+  if (!pattern.includes("*")) return false;
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\\\*/g, "[^./]+");
+  return new RegExp(`^${escaped}$`, "i").test(origin);
+}
 function createCorsMiddleware() {
   const isProd = process.env.NODE_ENV === "production";
+  const allowLocalTunnel = !isProd || isLocalAppDomain();
   const allowedOrigins = buildAllowedOrigins();
   return (0, import_cors.default)({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
       const normalized = origin.replace(/\/+$/, "");
-      if (allowedOrigins.has(normalized)) {
-        return callback(null, true);
+      for (const pattern of allowedOrigins) {
+        if (matchesOriginPattern(normalized, pattern)) {
+          return callback(null, true);
+        }
       }
       if (!isProd && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized)) {
+        return callback(null, true);
+      }
+      if (allowLocalTunnel && TRYCLOUDFLARE_ORIGIN_RE.test(normalized)) {
         return callback(null, true);
       }
       return callback(new Error("Not allowed by CORS"));
@@ -214,159 +4771,7 @@ function isPrivateIP(ip) {
 
 // src/security/securityLogger.ts
 var import_crypto = __toESM(require("crypto"));
-
-// src/models/SecurityEvent.ts
-var import_sequelize2 = require("sequelize");
-
-// src/utils/db.ts
-var import_fs3 = __toESM(require("fs"));
-var import_sequelize = require("sequelize");
-
-// src/utils/logger.ts
-var LOG_LEVEL = process.env.LOG_LEVEL || "info";
-var levels = {
-  error: 0,
-  warn: 1,
-  info: 2,
-  debug: 3
-};
-var currentLevel = levels[LOG_LEVEL] ?? levels.info;
-function shouldLog(level) {
-  return levels[level] <= currentLevel;
-}
-function formatArgs(args) {
-  return args.map((arg) => {
-    if (typeof arg === "object") {
-      try {
-        return JSON.stringify(arg);
-      } catch {
-        return String(arg);
-      }
-    }
-    return String(arg);
-  }).join(" ");
-}
-var logger = {
-  error: (...args) => shouldLog("error") && console.error("[ERROR]", formatArgs(args)),
-  warn: (...args) => shouldLog("warn") && console.warn("[WARN]", formatArgs(args)),
-  info: (...args) => shouldLog("info") && console.log("[INFO]", formatArgs(args)),
-  debug: (...args) => shouldLog("debug") && console.log("[DEBUG]", formatArgs(args))
-};
-
-// src/utils/db.ts
-function requireEnv(name) {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`Missing required environment variable ${name} (MySQL connection).`);
-  }
-  return value;
-}
-var rawDbHost = (process.env.DB_HOST || "127.0.0.1").trim();
-var isLocalHost = rawDbHost === "localhost" || rawDbHost === "127.0.0.1";
-var dbHost = rawDbHost === "localhost" ? "127.0.0.1" : rawDbHost;
-var dbPort = Number(process.env.DB_PORT) || 3306;
-var useSsl = process.env.DB_SSL === "true";
-var socketCandidates = [
-  process.env.DB_SOCKET,
-  ...process.platform === "linux" && isLocalHost ? ["/var/lib/mysql/mysql.sock", "/run/mysqld/mysqld.sock", "/var/run/mysqld/mysqld.sock"] : []
-].filter((p) => Boolean(p && p.trim()));
-var dbSocket = socketCandidates.find((p) => import_fs3.default.existsSync(p));
-var dialectOptions = {};
-if (dbSocket) {
-  dialectOptions.socketPath = dbSocket;
-}
-if (useSsl) {
-  dialectOptions.ssl = { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false" };
-}
-var con = new import_sequelize.Sequelize(
-  requireEnv("DB_NAME"),
-  requireEnv("DB_USERNAME"),
-  process.env.DB_PASSWORD ?? "",
-  {
-    host: dbHost,
-    port: dbPort,
-    dialect: "mysql",
-    dialectOptions: Object.keys(dialectOptions).length > 0 ? dialectOptions : void 0,
-    logging: false,
-    timezone: "+00:00",
-    pool: {
-      max: Number(process.env.DB_POOL_MAX) || 25,
-      min: Number(process.env.DB_POOL_MIN) || 2,
-      acquire: 2e4,
-      idle: 5e3
-    },
-    define: {
-      underscored: true,
-      timestamps: false,
-      freezeTableName: true,
-      charset: "utf8mb4",
-      collate: "utf8mb4_unicode_ci"
-    }
-  }
-);
-var initialized = false;
-async function syncSchema() {
-  const canAlterSchema = process.env.DB_SYNC_ALTER === "true";
-  await con.sync(canAlterSchema ? { alter: true } : {});
-  const queryInterface = con.getQueryInterface();
-  for (const model of Object.values(con.models)) {
-    const tableName = String(model.getTableName());
-    try {
-      const existingColumns = await queryInterface.describeTable(tableName);
-      for (const [attributeName, attribute] of Object.entries(model.getAttributes())) {
-        const columnName = attribute.field || attributeName;
-        if (!existingColumns[columnName]) {
-          await queryInterface.addColumn(tableName, columnName, attribute);
-          logger.info(`[DB] Added missing column: ${tableName}.${columnName}`);
-        }
-      }
-    } catch (err) {
-      logger.error(`[DB] Schema update skipped for ${tableName}: ${err?.message || err}`);
-    }
-  }
-}
-async function initDb() {
-  if (initialized) return;
-  await con.authenticate();
-  await syncSchema();
-  initialized = true;
-  logger.info("Sequelize connected to MySQL database");
-}
-async function closeDb() {
-  if (!initialized) return;
-  await con.close();
-  initialized = false;
-}
-var db_default = { con, Sequelize: import_sequelize.Sequelize, initDb, syncSchema, closeDb };
-
-// src/models/SecurityEvent.ts
-var SecurityEvent = class extends import_sequelize2.Model {
-};
-SecurityEvent.init(
-  {
-    id: { type: import_sequelize2.DataTypes.INTEGER.UNSIGNED, primaryKey: true, autoIncrement: true },
-    event: { type: import_sequelize2.DataTypes.STRING(100), allowNull: false },
-    level: { type: import_sequelize2.DataTypes.ENUM("info", "warn", "error"), allowNull: false, defaultValue: "info" },
-    userId: { type: import_sequelize2.DataTypes.STRING(64), allowNull: true, field: "user_id" },
-    ip: { type: import_sequelize2.DataTypes.STRING(45), allowNull: true },
-    userAgent: { type: import_sequelize2.DataTypes.STRING(512), allowNull: true, field: "user_agent" },
-    details: { type: import_sequelize2.DataTypes.TEXT, allowNull: true },
-    route: { type: import_sequelize2.DataTypes.STRING(255), allowNull: true },
-    createdAt: { type: import_sequelize2.DataTypes.BIGINT, allowNull: false, field: "created_at" }
-  },
-  {
-    sequelize: con,
-    modelName: "SecurityEvent",
-    tableName: "security_events",
-    indexes: [
-      { fields: ["event"] },
-      { fields: ["level"] },
-      { fields: ["created_at"] }
-    ]
-  }
-);
-
-// src/security/securityLogger.ts
+init_SecurityEvent();
 var SENSITIVE_FIELDS = [
   "password",
   "passwordconfirm",
@@ -779,2333 +5184,7 @@ var catchAsync_default = catchAsync;
 // src/services/auth/AuthService.ts
 var import_crypto13 = __toESM(require("crypto"));
 var import_google_auth_library = require("google-auth-library");
-
-// src/repositories/user.ts
-var import_crypto7 = __toESM(require("crypto"));
-var import_sequelize35 = require("sequelize");
-
-// src/models/User.ts
-var import_sequelize3 = require("sequelize");
-var User = class extends import_sequelize3.Model {
-};
-User.init(
-  {
-    id: { type: import_sequelize3.DataTypes.STRING(64), primaryKey: true },
-    email: { type: import_sequelize3.DataTypes.STRING(255), unique: true, allowNull: true },
-    passwordHash: { type: import_sequelize3.DataTypes.STRING(255), allowNull: true },
-    passwordSalt: { type: import_sequelize3.DataTypes.STRING(255), allowNull: true },
-    name: { type: import_sequelize3.DataTypes.STRING(255), allowNull: true },
-    role: { type: import_sequelize3.DataTypes.ENUM("user", "trader", "admin"), allowNull: false, defaultValue: "user" },
-    status: { type: import_sequelize3.DataTypes.ENUM("active", "suspended"), allowNull: false, defaultValue: "active" },
-    lastActiveAt: { type: import_sequelize3.DataTypes.BIGINT, allowNull: true, field: "last_active_at" },
-    trialStartDate: { type: import_sequelize3.DataTypes.BIGINT, allowNull: true, field: "trial_start_date" },
-    trialEndDate: { type: import_sequelize3.DataTypes.BIGINT, allowNull: true, field: "trial_end_date" },
-    createdAt: { type: import_sequelize3.DataTypes.BIGINT, allowNull: true, field: "created_at" },
-    updatedAt: { type: import_sequelize3.DataTypes.BIGINT, allowNull: true, field: "updated_at" }
-  },
-  {
-    sequelize: con,
-    modelName: "User",
-    tableName: "users"
-  }
-);
-
-// src/models/Session.ts
-var import_sequelize4 = require("sequelize");
-var Session = class extends import_sequelize4.Model {
-};
-Session.init(
-  {
-    id: { type: import_sequelize4.DataTypes.STRING(64), primaryKey: true },
-    tokenHash: { type: import_sequelize4.DataTypes.STRING(128), unique: true, allowNull: true },
-    userId: { type: import_sequelize4.DataTypes.STRING(64), allowNull: true },
-    expiresAt: { type: import_sequelize4.DataTypes.BIGINT, allowNull: true },
-    ipAddress: { type: import_sequelize4.DataTypes.STRING(64), allowNull: true },
-    userAgent: { type: import_sequelize4.DataTypes.STRING(512), allowNull: true },
-    fingerprintHash: { type: import_sequelize4.DataTypes.STRING(128), allowNull: true },
-    createdAt: { type: import_sequelize4.DataTypes.BIGINT, allowNull: true },
-    revokedAt: { type: import_sequelize4.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "Session",
-    tableName: "sessions"
-  }
-);
-
-// src/models/AuditLog.ts
-var import_sequelize5 = require("sequelize");
-var AuditLog = class extends import_sequelize5.Model {
-};
-AuditLog.init(
-  {
-    id: { type: import_sequelize5.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize5.DataTypes.STRING(64), allowNull: true },
-    action: { type: import_sequelize5.DataTypes.STRING(128), allowNull: true },
-    resource: { type: import_sequelize5.DataTypes.STRING(128), allowNull: true },
-    resourceId: { type: import_sequelize5.DataTypes.STRING(64), allowNull: true },
-    detailsJson: { type: import_sequelize5.DataTypes.TEXT, allowNull: true },
-    ipAddress: { type: import_sequelize5.DataTypes.STRING(64), allowNull: true },
-    createdAt: { type: import_sequelize5.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "AuditLog",
-    tableName: "audit_logs"
-  }
-);
-
-// src/models/UserSettings.ts
-var import_sequelize6 = require("sequelize");
-var UserSettings = class extends import_sequelize6.Model {
-};
-UserSettings.init(
-  {
-    id: { type: import_sequelize6.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize6.DataTypes.STRING(64), unique: true, allowNull: true },
-    theme: { type: import_sequelize6.DataTypes.STRING(16), allowNull: false, defaultValue: "dark" },
-    decimalPrecision: { type: import_sequelize6.DataTypes.INTEGER, allowNull: false, defaultValue: 2 },
-    currency: { type: import_sequelize6.DataTypes.STRING(16), allowNull: false, defaultValue: "USD" },
-    refreshRateMs: { type: import_sequelize6.DataTypes.INTEGER, allowNull: false, defaultValue: 1e3 },
-    defaultPresetId: { type: import_sequelize6.DataTypes.STRING(64), allowNull: true },
-    defaultCrossExchangeAggregation: { type: import_sequelize6.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    wallMinVolumeDefaultUsd: { type: import_sequelize6.DataTypes.DOUBLE, allowNull: false, defaultValue: 5e5 },
-    wallMinDurationDefaultSec: { type: import_sequelize6.DataTypes.INTEGER, allowNull: false, defaultValue: 15 },
-    wallDistanceDefaultPercent: { type: import_sequelize6.DataTypes.DOUBLE, allowNull: false, defaultValue: 2.5 },
-    enabledExchanges: { type: import_sequelize6.DataTypes.STRING(512), allowNull: false, defaultValue: "BINANCE,BYBIT,MEXC,OKX,GATE,BITGET,KUCOIN,HYPERLIQUID,ASTERDEX,KRAKEN,BINGX,LIGHTER,STOCK_EXCHANGE" },
-    soundEnabled: { type: import_sequelize6.DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
-    telegramBotToken: { type: import_sequelize6.DataTypes.TEXT, allowNull: true },
-    telegramChatId: { type: import_sequelize6.DataTypes.STRING(64), allowNull: true },
-    emailRecipient: { type: import_sequelize6.DataTypes.STRING(255), allowNull: true },
-    webhookUrl: { type: import_sequelize6.DataTypes.TEXT, allowNull: true },
-    finnhubApiKey: { type: import_sequelize6.DataTypes.TEXT, allowNull: true },
-    polygonApiKey: { type: import_sequelize6.DataTypes.TEXT, allowNull: true },
-    updatedAt: { type: import_sequelize6.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "UserSettings",
-    tableName: "user_settings"
-  }
-);
-
-// src/models/Watchlist.ts
-var import_sequelize7 = require("sequelize");
-var Watchlist = class extends import_sequelize7.Model {
-};
-Watchlist.init(
-  {
-    id: { type: import_sequelize7.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize7.DataTypes.STRING(64), allowNull: true },
-    name: { type: import_sequelize7.DataTypes.STRING(255), allowNull: true },
-    createdAt: { type: import_sequelize7.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "Watchlist",
-    tableName: "watchlists"
-  }
-);
-
-// src/models/WatchlistItem.ts
-var import_sequelize8 = require("sequelize");
-var WatchlistItem = class extends import_sequelize8.Model {
-};
-WatchlistItem.init(
-  {
-    id: { type: import_sequelize8.DataTypes.STRING(64), primaryKey: true },
-    watchlistId: { type: import_sequelize8.DataTypes.STRING(64), allowNull: true },
-    symbol: { type: import_sequelize8.DataTypes.STRING(64), allowNull: true },
-    exchange: { type: import_sequelize8.DataTypes.STRING(32), allowNull: true },
-    marketType: { type: import_sequelize8.DataTypes.STRING(32), allowNull: true },
-    notes: { type: import_sequelize8.DataTypes.TEXT, allowNull: true },
-    addedAt: { type: import_sequelize8.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "WatchlistItem",
-    tableName: "watchlist_items",
-    indexes: [
-      {
-        unique: true,
-        fields: ["watchlist_id", "symbol", "exchange", "market_type"]
-      }
-    ]
-  }
-);
-
-// src/models/SavedFilterPreset.ts
-var import_sequelize9 = require("sequelize");
-var SavedFilterPreset = class extends import_sequelize9.Model {
-};
-SavedFilterPreset.init(
-  {
-    id: { type: import_sequelize9.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize9.DataTypes.STRING(64), allowNull: true },
-    name: { type: import_sequelize9.DataTypes.STRING(255), allowNull: true },
-    isDefault: { type: import_sequelize9.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    filtersJson: { type: import_sequelize9.DataTypes.TEXT, allowNull: true },
-    createdAt: { type: import_sequelize9.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "SavedFilterPreset",
-    tableName: "saved_filter_presets"
-  }
-);
-
-// src/models/AlertRule.ts
-var import_sequelize10 = require("sequelize");
-var AlertRule = class extends import_sequelize10.Model {
-};
-AlertRule.init(
-  {
-    id: { type: import_sequelize10.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize10.DataTypes.STRING(64), allowNull: true },
-    name: { type: import_sequelize10.DataTypes.STRING(255), allowNull: true },
-    enabled: { type: import_sequelize10.DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
-    symbols: { type: import_sequelize10.DataTypes.TEXT, allowNull: true },
-    exchanges: { type: import_sequelize10.DataTypes.TEXT, allowNull: true },
-    marketTypes: { type: import_sequelize10.DataTypes.TEXT, allowNull: true },
-    logic: { type: import_sequelize10.DataTypes.STRING(8), allowNull: false, defaultValue: "AND" },
-    conditionsJson: { type: import_sequelize10.DataTypes.TEXT, allowNull: true },
-    cooldownSeconds: { type: import_sequelize10.DataTypes.INTEGER, allowNull: false, defaultValue: 300 },
-    lastTriggeredAt: { type: import_sequelize10.DataTypes.BIGINT, allowNull: true },
-    notifyChannels: { type: import_sequelize10.DataTypes.STRING(255), allowNull: false, defaultValue: "IN_APP" },
-    createdAt: { type: import_sequelize10.DataTypes.BIGINT, allowNull: true },
-    updatedAt: { type: import_sequelize10.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "AlertRule",
-    tableName: "alert_rules"
-  }
-);
-
-// src/models/AlertTrigger.ts
-var import_sequelize11 = require("sequelize");
-var AlertTrigger = class extends import_sequelize11.Model {
-};
-AlertTrigger.init(
-  {
-    id: { type: import_sequelize11.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize11.DataTypes.STRING(64), allowNull: true },
-    ruleId: { type: import_sequelize11.DataTypes.STRING(64), allowNull: true },
-    ruleName: { type: import_sequelize11.DataTypes.STRING(255), allowNull: true },
-    symbol: { type: import_sequelize11.DataTypes.STRING(64), allowNull: true },
-    exchange: { type: import_sequelize11.DataTypes.STRING(32), allowNull: true },
-    marketType: { type: import_sequelize11.DataTypes.STRING(32), allowNull: true },
-    message: { type: import_sequelize11.DataTypes.TEXT, allowNull: true },
-    conditionType: { type: import_sequelize11.DataTypes.STRING(64), allowNull: true },
-    metricValue: { type: import_sequelize11.DataTypes.STRING(255), allowNull: true },
-    triggerPrice: { type: import_sequelize11.DataTypes.DOUBLE, allowNull: true },
-    channel: { type: import_sequelize11.DataTypes.STRING(32), allowNull: false, defaultValue: "IN_APP" },
-    read: { type: import_sequelize11.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    timestamp: { type: import_sequelize11.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "AlertTrigger",
-    tableName: "alert_triggers",
-    indexes: [
-      { fields: ["user_id", "timestamp"] },
-      { fields: ["symbol", "timestamp"] }
-    ]
-  }
-);
-
-// src/models/DetectedWall.ts
-var import_sequelize12 = require("sequelize");
-var DetectedWall = class extends import_sequelize12.Model {
-};
-DetectedWall.init(
-  {
-    id: { type: import_sequelize12.DataTypes.STRING(64), primaryKey: true },
-    symbol: { type: import_sequelize12.DataTypes.STRING(64), allowNull: true },
-    exchange: { type: import_sequelize12.DataTypes.STRING(32), allowNull: true },
-    marketType: { type: import_sequelize12.DataTypes.STRING(32), allowNull: true },
-    side: { type: import_sequelize12.DataTypes.STRING(16), allowNull: true },
-    price: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
-    volumeAmount: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
-    volumeUsd: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
-    referencePrice: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
-    distancePercent: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
-    firstSeenAt: { type: import_sequelize12.DataTypes.BIGINT, allowNull: true },
-    lastSeenAt: { type: import_sequelize12.DataTypes.BIGINT, allowNull: true },
-    durationSeconds: { type: import_sequelize12.DataTypes.INTEGER, allowNull: true },
-    state: { type: import_sequelize12.DataTypes.STRING(32), allowNull: true },
-    initialVolumeUsd: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
-    peakVolumeUsd: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
-    remainingVolumeUsd: { type: import_sequelize12.DataTypes.DOUBLE, allowNull: true },
-    isAggregated: { type: import_sequelize12.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    contributingExchanges: { type: import_sequelize12.DataTypes.STRING(255), allowNull: true },
-    createdAt: { type: import_sequelize12.DataTypes.BIGINT, allowNull: true },
-    updatedAt: { type: import_sequelize12.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "DetectedWall",
-    tableName: "detected_walls",
-    indexes: [
-      { fields: ["symbol"] },
-      { fields: ["exchange"] },
-      { fields: ["state"] }
-    ]
-  }
-);
-
-// src/models/WallHistory.ts
-var import_sequelize13 = require("sequelize");
-var WallHistory = class extends import_sequelize13.Model {
-};
-WallHistory.init(
-  {
-    id: { type: import_sequelize13.DataTypes.STRING(64), primaryKey: true },
-    symbol: { type: import_sequelize13.DataTypes.STRING(64), allowNull: true },
-    exchange: { type: import_sequelize13.DataTypes.STRING(32), allowNull: true },
-    marketType: { type: import_sequelize13.DataTypes.STRING(32), allowNull: true },
-    side: { type: import_sequelize13.DataTypes.STRING(16), allowNull: true },
-    price: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
-    volumeUsd: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
-    referencePrice: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
-    distancePercent: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
-    firstSeenAt: { type: import_sequelize13.DataTypes.BIGINT, allowNull: true },
-    lastSeenAt: { type: import_sequelize13.DataTypes.BIGINT, allowNull: true },
-    durationSeconds: { type: import_sequelize13.DataTypes.INTEGER, allowNull: true },
-    finalState: { type: import_sequelize13.DataTypes.STRING(32), allowNull: true },
-    fillPercentage: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
-    peakVolumeUsd: { type: import_sequelize13.DataTypes.DOUBLE, allowNull: true },
-    isAggregated: { type: import_sequelize13.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    createdAt: { type: import_sequelize13.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "WallHistory",
-    tableName: "wall_history",
-    indexes: [
-      { fields: ["symbol", "exchange", "created_at"] }
-    ]
-  }
-);
-
-// src/models/DailyWallAggregate.ts
-var import_sequelize14 = require("sequelize");
-var DailyWallAggregate = class extends import_sequelize14.Model {
-};
-DailyWallAggregate.init(
-  {
-    id: { type: import_sequelize14.DataTypes.STRING(64), primaryKey: true },
-    date: { type: import_sequelize14.DataTypes.STRING(10), allowNull: true },
-    symbol: { type: import_sequelize14.DataTypes.STRING(64), allowNull: true },
-    exchange: { type: import_sequelize14.DataTypes.STRING(32), allowNull: true },
-    marketType: { type: import_sequelize14.DataTypes.STRING(32), allowNull: true },
-    wallCount: { type: import_sequelize14.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    bidWallCount: { type: import_sequelize14.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    askWallCount: { type: import_sequelize14.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    avgVolumeUsd: { type: import_sequelize14.DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },
-    peakVolumeUsd: { type: import_sequelize14.DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },
-    avgDurationSeconds: { type: import_sequelize14.DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },
-    filledCount: { type: import_sequelize14.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    removedCount: { type: import_sequelize14.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    createdAt: { type: import_sequelize14.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "DailyWallAggregate",
-    tableName: "daily_wall_aggregates",
-    indexes: [
-      {
-        unique: true,
-        fields: ["date", "symbol", "exchange", "market_type"]
-      }
-    ]
-  }
-);
-
-// src/models/BlacklistEntry.ts
-var import_sequelize15 = require("sequelize");
-var BlacklistEntry = class extends import_sequelize15.Model {
-};
-BlacklistEntry.init(
-  {
-    id: { type: import_sequelize15.DataTypes.STRING(64), primaryKey: true },
-    symbol: { type: import_sequelize15.DataTypes.STRING(64), allowNull: true },
-    exchange: { type: import_sequelize15.DataTypes.STRING(32), allowNull: true },
-    category: { type: import_sequelize15.DataTypes.STRING(64), allowNull: true },
-    reason: { type: import_sequelize15.DataTypes.TEXT, allowNull: true },
-    addedAt: { type: import_sequelize15.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "BlacklistEntry",
-    tableName: "blacklist_entries"
-  }
-);
-
-// src/models/Subscription.ts
-var import_sequelize16 = require("sequelize");
-var Subscription = class extends import_sequelize16.Model {
-};
-Subscription.init(
-  {
-    userId: { type: import_sequelize16.DataTypes.STRING(64), primaryKey: true },
-    plan: { type: import_sequelize16.DataTypes.STRING(32), allowNull: false, defaultValue: "FREE" },
-    status: { type: import_sequelize16.DataTypes.STRING(32), allowNull: false, defaultValue: "active" },
-    billingProvider: { type: import_sequelize16.DataTypes.STRING(64), allowNull: false, defaultValue: "manual" },
-    externalCustomerId: { type: import_sequelize16.DataTypes.STRING(255), allowNull: true },
-    externalSubscriptionId: { type: import_sequelize16.DataTypes.STRING(255), allowNull: true },
-    currentPeriodStart: { type: import_sequelize16.DataTypes.BIGINT, allowNull: true },
-    currentPeriodEnd: { type: import_sequelize16.DataTypes.BIGINT, allowNull: true },
-    cancelAtPeriodEnd: { type: import_sequelize16.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    trialEndsAt: { type: import_sequelize16.DataTypes.BIGINT, allowNull: true },
-    createdAt: { type: import_sequelize16.DataTypes.BIGINT, allowNull: true },
-    updatedAt: { type: import_sequelize16.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "Subscription",
-    tableName: "subscriptions"
-  }
-);
-
-// src/models/BillingEvent.ts
-var import_sequelize17 = require("sequelize");
-var BillingEvent = class extends import_sequelize17.Model {
-};
-BillingEvent.init(
-  {
-    id: { type: import_sequelize17.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize17.DataTypes.STRING(64), allowNull: false },
-    eventType: { type: import_sequelize17.DataTypes.STRING(128), allowNull: false },
-    plan: { type: import_sequelize17.DataTypes.STRING(32), allowNull: true },
-    provider: { type: import_sequelize17.DataTypes.STRING(64), allowNull: false },
-    details: { type: import_sequelize17.DataTypes.TEXT, allowNull: true },
-    ipAddress: { type: import_sequelize17.DataTypes.STRING(64), allowNull: true },
-    createdAt: { type: import_sequelize17.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "BillingEvent",
-    tableName: "billing_events",
-    indexes: [
-      { fields: ["user_id", "created_at"] }
-    ]
-  }
-);
-
-// src/models/BillingWebhookEvent.ts
-var import_sequelize18 = require("sequelize");
-var BillingWebhookEvent = class extends import_sequelize18.Model {
-};
-BillingWebhookEvent.init(
-  {
-    eventId: { type: import_sequelize18.DataTypes.STRING(255), primaryKey: true },
-    provider: { type: import_sequelize18.DataTypes.STRING(64), allowNull: false },
-    eventType: { type: import_sequelize18.DataTypes.STRING(128), allowNull: false },
-    payloadHash: { type: import_sequelize18.DataTypes.STRING(128), allowNull: true },
-    processedAt: { type: import_sequelize18.DataTypes.BIGINT, allowNull: true },
-    status: { type: import_sequelize18.DataTypes.STRING(32), allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "BillingWebhookEvent",
-    tableName: "billing_webhook_events"
-  }
-);
-
-// src/models/NotificationDelivery.ts
-var import_sequelize19 = require("sequelize");
-var NotificationDelivery = class extends import_sequelize19.Model {
-};
-NotificationDelivery.init(
-  {
-    id: { type: import_sequelize19.DataTypes.STRING(64), primaryKey: true },
-    alertTriggerId: { type: import_sequelize19.DataTypes.STRING(64), allowNull: true },
-    userId: { type: import_sequelize19.DataTypes.STRING(64), allowNull: false },
-    channel: { type: import_sequelize19.DataTypes.STRING(32), allowNull: false },
-    destination: { type: import_sequelize19.DataTypes.TEXT, allowNull: true },
-    status: { type: import_sequelize19.DataTypes.STRING(32), allowNull: false },
-    attempts: { type: import_sequelize19.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    maxAttempts: { type: import_sequelize19.DataTypes.INTEGER, allowNull: false, defaultValue: 4 },
-    nextAttemptAt: { type: import_sequelize19.DataTypes.BIGINT, allowNull: true },
-    lastAttemptAt: { type: import_sequelize19.DataTypes.BIGINT, allowNull: true },
-    deliveredAt: { type: import_sequelize19.DataTypes.BIGINT, allowNull: true },
-    lastError: { type: import_sequelize19.DataTypes.TEXT, allowNull: true },
-    payload: { type: import_sequelize19.DataTypes.TEXT, allowNull: true },
-    createdAt: { type: import_sequelize19.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "NotificationDelivery",
-    tableName: "notification_deliveries",
-    indexes: [
-      { fields: ["status", "next_attempt_at"] },
-      { fields: ["user_id", "created_at"] }
-    ]
-  }
-);
-
-// src/models/PaymentProof.ts
-var import_sequelize20 = require("sequelize");
-var PaymentProof = class extends import_sequelize20.Model {
-};
-PaymentProof.init(
-  {
-    id: { type: import_sequelize20.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize20.DataTypes.STRING(64), allowNull: false },
-    plan: { type: import_sequelize20.DataTypes.STRING(32), allowNull: false },
-    interval: { type: import_sequelize20.DataTypes.STRING(16), allowNull: false },
-    amountUsd: { type: import_sequelize20.DataTypes.DECIMAL(10, 2), allowNull: false },
-    currency: { type: import_sequelize20.DataTypes.STRING(16), allowNull: false, defaultValue: "USD" },
-    imageData: { type: import_sequelize20.DataTypes.TEXT({ length: "long" }), allowNull: false },
-    mimeType: { type: import_sequelize20.DataTypes.STRING(128), allowNull: false },
-    note: { type: import_sequelize20.DataTypes.TEXT, allowNull: true },
-    status: { type: import_sequelize20.DataTypes.STRING(32), allowNull: false, defaultValue: "pending" },
-    reviewedBy: { type: import_sequelize20.DataTypes.STRING(64), allowNull: true },
-    reviewedAt: { type: import_sequelize20.DataTypes.BIGINT, allowNull: true },
-    createdAt: { type: import_sequelize20.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "PaymentProof",
-    tableName: "payment_proofs",
-    indexes: [{ fields: ["user_id", "created_at"] }]
-  }
-);
-
-// src/models/TelegramLinkToken.ts
-var import_sequelize21 = require("sequelize");
-var TelegramLinkToken = class extends import_sequelize21.Model {
-};
-TelegramLinkToken.init(
-  {
-    id: { type: import_sequelize21.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize21.DataTypes.STRING(64), allowNull: false },
-    tokenHash: { type: import_sequelize21.DataTypes.STRING(128), allowNull: false, unique: true },
-    expiresAt: { type: import_sequelize21.DataTypes.BIGINT, allowNull: false },
-    usedAt: { type: import_sequelize21.DataTypes.BIGINT, allowNull: true },
-    createdAt: { type: import_sequelize21.DataTypes.BIGINT, allowNull: false }
-  },
-  {
-    sequelize: con,
-    modelName: "TelegramLinkToken",
-    tableName: "telegram_link_tokens",
-    indexes: [
-      { fields: ["token_hash"] },
-      { fields: ["user_id"] }
-    ]
-  }
-);
-
-// src/models/UserTelegramLink.ts
-var import_sequelize22 = require("sequelize");
-var UserTelegramLink = class extends import_sequelize22.Model {
-};
-UserTelegramLink.init(
-  {
-    userId: { type: import_sequelize22.DataTypes.STRING(64), primaryKey: true },
-    telegramChatId: { type: import_sequelize22.DataTypes.STRING(64), allowNull: false },
-    telegramUserId: { type: import_sequelize22.DataTypes.STRING(64), allowNull: false, unique: true },
-    telegramUsername: { type: import_sequelize22.DataTypes.STRING(128), allowNull: true },
-    linkedAt: { type: import_sequelize22.DataTypes.BIGINT, allowNull: false },
-    enabled: { type: import_sequelize22.DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
-    updatedAt: { type: import_sequelize22.DataTypes.BIGINT, allowNull: false }
-  },
-  {
-    sequelize: con,
-    modelName: "UserTelegramLink",
-    tableName: "user_telegram_links",
-    indexes: [
-      { fields: ["telegram_chat_id"] },
-      { fields: ["telegram_user_id"] }
-    ]
-  }
-);
-
-// src/models/DeletedAccount.ts
-var import_sequelize23 = require("sequelize");
-var DeletedAccount = class extends import_sequelize23.Model {
-};
-DeletedAccount.init(
-  {
-    id: { type: import_sequelize23.DataTypes.STRING(64), primaryKey: true },
-    email: { type: import_sequelize23.DataTypes.STRING(255), allowNull: false, unique: true },
-    deletedAt: { type: import_sequelize23.DataTypes.BIGINT, allowNull: true, field: "deleted_at" }
-  },
-  {
-    sequelize: con,
-    modelName: "DeletedAccount",
-    tableName: "deleted_accounts"
-  }
-);
-
-// src/models/ExchangeAccount.ts
-var import_sequelize24 = require("sequelize");
-var ExchangeAccount = class extends import_sequelize24.Model {
-};
-ExchangeAccount.init(
-  {
-    id: { type: import_sequelize24.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize24.DataTypes.STRING(64), allowNull: false },
-    exchange: { type: import_sequelize24.DataTypes.STRING(32), allowNull: false },
-    label: { type: import_sequelize24.DataTypes.STRING(255), allowNull: true },
-    mode: { type: import_sequelize24.DataTypes.STRING(16), allowNull: false, defaultValue: "PAPER" },
-    status: { type: import_sequelize24.DataTypes.STRING(32), allowNull: false, defaultValue: "ACTIVE" },
-    apiKeyEnc: { type: import_sequelize24.DataTypes.TEXT, allowNull: false },
-    apiSecretEnc: { type: import_sequelize24.DataTypes.TEXT, allowNull: false },
-    passphraseEnc: { type: import_sequelize24.DataTypes.TEXT, allowNull: true },
-    lastValidatedAt: { type: import_sequelize24.DataTypes.BIGINT, allowNull: true },
-    createdAt: { type: import_sequelize24.DataTypes.BIGINT, allowNull: true },
-    updatedAt: { type: import_sequelize24.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "ExchangeAccount",
-    tableName: "exchange_accounts"
-  }
-);
-
-// src/models/TradingOrder.ts
-var import_sequelize25 = require("sequelize");
-var TradingOrder = class extends import_sequelize25.Model {
-};
-TradingOrder.init(
-  {
-    id: { type: import_sequelize25.DataTypes.STRING(64), primaryKey: true },
-    userId: { type: import_sequelize25.DataTypes.STRING(64), allowNull: false },
-    accountId: { type: import_sequelize25.DataTypes.STRING(64), allowNull: false },
-    exchange: { type: import_sequelize25.DataTypes.STRING(32), allowNull: false },
-    marketType: { type: import_sequelize25.DataTypes.STRING(32), allowNull: false, defaultValue: "SPOT" },
-    symbol: { type: import_sequelize25.DataTypes.STRING(64), allowNull: false },
-    side: { type: import_sequelize25.DataTypes.STRING(16), allowNull: false },
-    type: { type: import_sequelize25.DataTypes.STRING(32), allowNull: false },
-    timeInForce: { type: import_sequelize25.DataTypes.STRING(16), allowNull: false, defaultValue: "GTC" },
-    quantity: { type: import_sequelize25.DataTypes.DOUBLE, allowNull: false },
-    price: { type: import_sequelize25.DataTypes.DOUBLE, allowNull: true },
-    status: { type: import_sequelize25.DataTypes.STRING(32), allowNull: false, defaultValue: "NEW" },
-    mode: { type: import_sequelize25.DataTypes.STRING(16), allowNull: false, defaultValue: "PAPER" },
-    filledQuantity: { type: import_sequelize25.DataTypes.DOUBLE, allowNull: false, defaultValue: 0 },
-    avgFillPrice: { type: import_sequelize25.DataTypes.DOUBLE, allowNull: true },
-    clientOrderId: { type: import_sequelize25.DataTypes.STRING(255), allowNull: true },
-    exchangeOrderId: { type: import_sequelize25.DataTypes.STRING(255), allowNull: true },
-    error: { type: import_sequelize25.DataTypes.TEXT, allowNull: true },
-    createdAt: { type: import_sequelize25.DataTypes.BIGINT, allowNull: true },
-    updatedAt: { type: import_sequelize25.DataTypes.BIGINT, allowNull: true }
-  },
-  {
-    sequelize: con,
-    modelName: "TradingOrder",
-    tableName: "trading_orders"
-  }
-);
-
-// src/models/LoginAttempt.ts
-var import_sequelize26 = require("sequelize");
-var LoginAttempt = class extends import_sequelize26.Model {
-};
-LoginAttempt.init(
-  {
-    id: { type: import_sequelize26.DataTypes.INTEGER.UNSIGNED, primaryKey: true, autoIncrement: true },
-    identifier: { type: import_sequelize26.DataTypes.STRING(255), allowNull: false },
-    ipAddress: { type: import_sequelize26.DataTypes.STRING(45), allowNull: false, field: "ip_address" },
-    success: { type: import_sequelize26.DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
-    attemptedAt: { type: import_sequelize26.DataTypes.BIGINT, allowNull: false, field: "attempted_at" }
-  },
-  {
-    sequelize: con,
-    modelName: "LoginAttempt",
-    tableName: "login_attempts",
-    indexes: [
-      { fields: ["identifier"] },
-      { fields: ["ip_address"] },
-      { fields: ["attempted_at"] },
-      { fields: ["identifier", "ip_address", "attempted_at"] }
-    ]
-  }
-);
-
-// src/models/StoredFile.ts
-var import_sequelize27 = require("sequelize");
-var StoredFile = class extends import_sequelize27.Model {
-};
-StoredFile.init(
-  {
-    id: { type: import_sequelize27.DataTypes.STRING(64), primaryKey: true },
-    tableName: { type: import_sequelize27.DataTypes.STRING(64), allowNull: false, field: "table_name" },
-    rowId: { type: import_sequelize27.DataTypes.STRING(64), allowNull: false, field: "row_id" },
-    colName: { type: import_sequelize27.DataTypes.STRING(64), allowNull: true, field: "col_name" },
-    title: { type: import_sequelize27.DataTypes.STRING(255), allowNull: true },
-    nameOriginal: { type: import_sequelize27.DataTypes.STRING(255), allowNull: false, field: "name_original" },
-    nameUsed: { type: import_sequelize27.DataTypes.STRING(64), allowNull: false, field: "name_used" },
-    name: { type: import_sequelize27.DataTypes.STRING(128), allowNull: false },
-    ext: { type: import_sequelize27.DataTypes.STRING(32), allowNull: false },
-    type: { type: import_sequelize27.DataTypes.STRING(64), allowNull: false },
-    sizesJson: { type: import_sequelize27.DataTypes.TEXT, allowNull: false, field: "sizes_json", defaultValue: "{}" },
-    url: { type: import_sequelize27.DataTypes.STRING(512), allowNull: false },
-    sort: { type: import_sequelize27.DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-    createdAt: { type: import_sequelize27.DataTypes.BIGINT, allowNull: false, field: "created_at" }
-  },
-  {
-    sequelize: con,
-    modelName: "StoredFile",
-    tableName: "stored_files",
-    indexes: [
-      { name: "stored_files_table_row", fields: ["table_name", "row_id"] },
-      { name: "stored_files_row_used", fields: ["row_id", "name_used"] }
-    ],
-    hooks: {
-      beforeDestroy: async (file) => {
-        await deleteStoredFile({
-          tableName: file.tableName,
-          name: file.name,
-          ext: file.ext,
-          type: file.type,
-          nameUsed: file.nameUsed
-        });
-      }
-    }
-  }
-);
-
-// src/models/SiteSetting.ts
-var import_sequelize28 = require("sequelize");
-var SiteSetting = class extends import_sequelize28.Model {
-};
-SiteSetting.init(
-  {
-    id: { type: import_sequelize28.DataTypes.STRING(64), primaryKey: true, defaultValue: "default" },
-    siteName: { type: import_sequelize28.DataTypes.STRING(120), allowNull: false, defaultValue: "MyScreener", field: "site_name" },
-    tagline: { type: import_sequelize28.DataTypes.STRING(255), allowNull: true },
-    supportEmail: { type: import_sequelize28.DataTypes.STRING(255), allowNull: true, field: "support_email" },
-    logoUrl: { type: import_sequelize28.DataTypes.STRING(512), allowNull: true, field: "logo_url" },
-    announcementEnabled: { type: import_sequelize28.DataTypes.TINYINT, allowNull: false, defaultValue: 0, field: "announcement_enabled" },
-    announcementText: { type: import_sequelize28.DataTypes.STRING(500), allowNull: true, field: "announcement_text" },
-    footerText: { type: import_sequelize28.DataTypes.STRING(500), allowNull: true, field: "footer_text" },
-    maintenanceMode: { type: import_sequelize28.DataTypes.TINYINT, allowNull: false, defaultValue: 0, field: "maintenance_mode" },
-    updatedAt: { type: import_sequelize28.DataTypes.BIGINT, allowNull: true, field: "updated_at" }
-  },
-  {
-    sequelize: con,
-    modelName: "SiteSetting",
-    tableName: "site_settings"
-  }
-);
-
-// src/models/HeroSetting.ts
-var import_sequelize29 = require("sequelize");
-var HeroSetting = class extends import_sequelize29.Model {
-};
-HeroSetting.init(
-  {
-    id: { type: import_sequelize29.DataTypes.STRING(64), primaryKey: true, defaultValue: "default" },
-    eyebrow: { type: import_sequelize29.DataTypes.STRING(255), allowNull: true },
-    titleLine1: { type: import_sequelize29.DataTypes.STRING(255), allowNull: true, field: "title_line_1" },
-    titleLine2Prefix: { type: import_sequelize29.DataTypes.STRING(255), allowNull: true, field: "title_line_2_prefix" },
-    titleLine2Accent: { type: import_sequelize29.DataTypes.STRING(255), allowNull: true, field: "title_line_2_accent" },
-    subtitle: { type: import_sequelize29.DataTypes.TEXT, allowNull: true },
-    primaryCtaText: { type: import_sequelize29.DataTypes.STRING(120), allowNull: true, field: "primary_cta_text" },
-    secondaryCtaText: { type: import_sequelize29.DataTypes.STRING(120), allowNull: true, field: "secondary_cta_text" },
-    backgroundImageUrl: { type: import_sequelize29.DataTypes.STRING(512), allowNull: true, field: "background_image_url" },
-    updatedAt: { type: import_sequelize29.DataTypes.BIGINT, allowNull: true, field: "updated_at" }
-  },
-  {
-    sequelize: con,
-    modelName: "HeroSetting",
-    tableName: "hero_settings"
-  }
-);
-
-// src/models/PlanConfig.ts
-var import_sequelize30 = require("sequelize");
-var PlanConfig = class extends import_sequelize30.Model {
-};
-PlanConfig.init(
-  {
-    id: { type: import_sequelize30.DataTypes.STRING(32), primaryKey: true },
-    name: { type: import_sequelize30.DataTypes.STRING(120), allowNull: false },
-    description: { type: import_sequelize30.DataTypes.TEXT, allowNull: false },
-    badge: { type: import_sequelize30.DataTypes.STRING(64), allowNull: true },
-    priceMonthlyUsd: { type: import_sequelize30.DataTypes.DOUBLE, allowNull: false, defaultValue: 0, field: "price_monthly_usd" },
-    priceYearlyUsd: { type: import_sequelize30.DataTypes.DOUBLE, allowNull: false, defaultValue: 0, field: "price_yearly_usd" },
-    popular: { type: import_sequelize30.DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
-    enabled: { type: import_sequelize30.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
-    featuresJson: { type: import_sequelize30.DataTypes.TEXT, allowNull: false, defaultValue: "[]", field: "features_json" },
-    limitsJson: { type: import_sequelize30.DataTypes.TEXT, allowNull: false, defaultValue: "{}", field: "limits_json" },
-    updatedAt: { type: import_sequelize30.DataTypes.BIGINT, allowNull: true, field: "updated_at" }
-  },
-  {
-    sequelize: con,
-    modelName: "PlanConfig",
-    tableName: "plan_configs"
-  }
-);
-
-// src/models/Review.ts
-var import_sequelize31 = require("sequelize");
-var Review = class extends import_sequelize31.Model {
-};
-Review.init(
-  {
-    id: { type: import_sequelize31.DataTypes.STRING(64), primaryKey: true },
-    authorName: { type: import_sequelize31.DataTypes.STRING(120), allowNull: false, field: "author_name" },
-    authorMeta: { type: import_sequelize31.DataTypes.STRING(160), allowNull: false, defaultValue: "Crypto Trader", field: "author_meta" },
-    rating: { type: import_sequelize31.DataTypes.INTEGER, allowNull: false, defaultValue: 5 },
-    title: { type: import_sequelize31.DataTypes.STRING(200), allowNull: false },
-    body: { type: import_sequelize31.DataTypes.TEXT, allowNull: false },
-    visible: { type: import_sequelize31.DataTypes.TINYINT, allowNull: false, defaultValue: 1 },
-    sortOrder: { type: import_sequelize31.DataTypes.INTEGER, allowNull: false, defaultValue: 0, field: "sort_order" },
-    createdAt: { type: import_sequelize31.DataTypes.BIGINT, allowNull: false, field: "created_at" }
-  },
-  {
-    sequelize: con,
-    modelName: "Review",
-    tableName: "reviews"
-  }
-);
-
-// src/models/LandingSection.ts
-var import_sequelize32 = require("sequelize");
-var LandingSection = class extends import_sequelize32.Model {
-};
-LandingSection.init(
-  {
-    id: { type: import_sequelize32.DataTypes.STRING(64), primaryKey: true },
-    title: { type: import_sequelize32.DataTypes.STRING(255), allowNull: true },
-    accentTitle: { type: import_sequelize32.DataTypes.STRING(255), allowNull: true, field: "accent_title" },
-    subtitle: { type: import_sequelize32.DataTypes.TEXT, allowNull: true },
-    itemsJson: { type: import_sequelize32.DataTypes.TEXT, allowNull: false, defaultValue: "[]", field: "items_json" },
-    updatedAt: { type: import_sequelize32.DataTypes.BIGINT, allowNull: true, field: "updated_at" }
-  },
-  {
-    sequelize: con,
-    modelName: "LandingSection",
-    tableName: "landing_sections"
-  }
-);
-
-// src/models/index.ts
-User.hasMany(Session, { foreignKey: "userId", onDelete: "CASCADE" });
-Session.belongsTo(User, { foreignKey: "userId" });
-User.hasOne(UserSettings, { foreignKey: "userId", onDelete: "CASCADE" });
-UserSettings.belongsTo(User, { foreignKey: "userId" });
-User.hasMany(Watchlist, { foreignKey: "userId", onDelete: "CASCADE" });
-Watchlist.belongsTo(User, { foreignKey: "userId" });
-User.hasMany(SavedFilterPreset, { foreignKey: "userId", onDelete: "CASCADE" });
-SavedFilterPreset.belongsTo(User, { foreignKey: "userId" });
-User.hasMany(AlertRule, { foreignKey: "userId", onDelete: "CASCADE" });
-AlertRule.belongsTo(User, { foreignKey: "userId" });
-User.hasMany(AlertTrigger, { foreignKey: "userId", onDelete: "CASCADE" });
-AlertTrigger.belongsTo(User, { foreignKey: "userId" });
-User.hasMany(AuditLog, { foreignKey: "userId", onDelete: "CASCADE" });
-AuditLog.belongsTo(User, { foreignKey: "userId" });
-User.hasOne(Subscription, { foreignKey: "userId", onDelete: "CASCADE" });
-Subscription.belongsTo(User, { foreignKey: "userId" });
-User.hasMany(BillingEvent, { foreignKey: "userId", onDelete: "CASCADE" });
-BillingEvent.belongsTo(User, { foreignKey: "userId" });
-User.hasMany(PaymentProof, { foreignKey: "userId", onDelete: "CASCADE" });
-PaymentProof.belongsTo(User, { foreignKey: "userId" });
-User.hasMany(TelegramLinkToken, { foreignKey: "userId", onDelete: "CASCADE" });
-TelegramLinkToken.belongsTo(User, { foreignKey: "userId" });
-User.hasOne(UserTelegramLink, { foreignKey: "userId", onDelete: "CASCADE" });
-UserTelegramLink.belongsTo(User, { foreignKey: "userId" });
-Watchlist.hasMany(WatchlistItem, { foreignKey: "watchlistId", onDelete: "CASCADE" });
-WatchlistItem.belongsTo(Watchlist, { foreignKey: "watchlistId" });
-AlertRule.hasMany(AlertTrigger, { foreignKey: "ruleId", onDelete: "CASCADE" });
-AlertTrigger.belongsTo(AlertRule, { foreignKey: "ruleId" });
-AlertTrigger.hasMany(NotificationDelivery, { foreignKey: "alertTriggerId", onDelete: "CASCADE" });
-NotificationDelivery.belongsTo(AlertTrigger, { foreignKey: "alertTriggerId" });
-User.hasMany(ExchangeAccount, { foreignKey: "userId", onDelete: "CASCADE" });
-ExchangeAccount.belongsTo(User, { foreignKey: "userId" });
-User.hasMany(TradingOrder, { foreignKey: "userId", onDelete: "CASCADE" });
-TradingOrder.belongsTo(User, { foreignKey: "userId" });
-ExchangeAccount.hasMany(TradingOrder, { foreignKey: "accountId", onDelete: "CASCADE" });
-TradingOrder.belongsTo(ExchangeAccount, { foreignKey: "accountId" });
-var models = {
-  User,
-  Session,
-  AuditLog,
-  UserSettings,
-  Watchlist,
-  WatchlistItem,
-  SavedFilterPreset,
-  AlertRule,
-  AlertTrigger,
-  DetectedWall,
-  WallHistory,
-  DailyWallAggregate,
-  BlacklistEntry,
-  Subscription,
-  BillingEvent,
-  BillingWebhookEvent,
-  NotificationDelivery,
-  PaymentProof,
-  TelegramLinkToken,
-  UserTelegramLink,
-  DeletedAccount,
-  ExchangeAccount,
-  TradingOrder,
-  SecurityEvent,
-  LoginAttempt,
-  StoredFile,
-  SiteSetting,
-  HeroSetting,
-  PlanConfig,
-  Review,
-  LandingSection
-};
-var models_default = {
-  ...db_default,
-  models
-};
-
-// src/repositories/watchlist.ts
-var import_crypto3 = __toESM(require("crypto"));
-var import_sequelize33 = require("sequelize");
-function genId(prefix) {
-  return `${prefix}_${import_crypto3.default.randomBytes(6).toString("hex")}`;
-}
-function toWatchlist(w, items) {
-  return {
-    id: w.id,
-    name: w.name,
-    items: items.map((i) => ({
-      id: i.id,
-      symbol: i.symbol,
-      exchange: i.exchange,
-      marketType: i.marketType,
-      notes: i.notes || void 0,
-      addedAt: Number(i.addedAt)
-    })),
-    createdAt: Number(w.createdAt)
-  };
-}
-var watchlistRepo = {
-  async findByUser(userId) {
-    const wls = await Watchlist.findAll({ where: { userId }, order: [["createdAt", "ASC"]] });
-    if (wls.length === 0) return [];
-    const allItems = await WatchlistItem.findAll({
-      where: { watchlistId: { [import_sequelize33.Op.in]: wls.map((w) => w.id) } },
-      order: [["added_at", "ASC"]]
-    });
-    const itemsByWl = /* @__PURE__ */ new Map();
-    for (const item of allItems) {
-      const list = itemsByWl.get(item.watchlistId) || [];
-      list.push(item);
-      itemsByWl.set(item.watchlistId, list);
-    }
-    return wls.map((wl) => toWatchlist(wl, itemsByWl.get(wl.id) || []));
-  },
-  async findById(watchlistId, userId) {
-    const wl = await Watchlist.findOne({ where: { id: watchlistId, userId } });
-    if (!wl) return null;
-    const items = await WatchlistItem.findAll({
-      where: { watchlistId: wl.id },
-      order: [["added_at", "ASC"]]
-    });
-    return toWatchlist(wl, items);
-  },
-  async create(name, userId) {
-    const id = genId("wl");
-    const createdAt = Date.now();
-    await Watchlist.create({ id, userId, name, createdAt });
-    return { id, name, items: [], createdAt };
-  },
-  async delete(watchlistId, userId) {
-    const owned = await Watchlist.findOne({ where: { id: watchlistId, userId } });
-    if (!owned) return false;
-    await WatchlistItem.destroy({ where: { watchlistId } });
-    const deleted = await Watchlist.destroy({ where: { id: watchlistId, userId } });
-    return deleted > 0;
-  },
-  async addItem(watchlistId, item, userId) {
-    const wl = await Watchlist.findOne({ where: { id: watchlistId, userId } });
-    if (!wl) return null;
-    const id = genId("wli");
-    const addedAt = Date.now();
-    const created = await WatchlistItem.create({
-      id,
-      watchlistId,
-      symbol: item.symbol,
-      exchange: item.exchange,
-      marketType: item.marketType,
-      notes: item.notes,
-      addedAt
-    });
-    return {
-      id: created.id,
-      symbol: created.symbol,
-      exchange: created.exchange,
-      marketType: created.marketType,
-      notes: created.notes || void 0,
-      addedAt: Number(created.addedAt)
-    };
-  },
-  async removeItem(watchlistId, symbol, exchange, marketType, userId) {
-    const wl = await Watchlist.findOne({ where: { id: watchlistId, userId } });
-    if (!wl) return false;
-    const deleted = await WatchlistItem.destroy({
-      where: { watchlistId, symbol, exchange, marketType }
-    });
-    return deleted > 0;
-  }
-};
-var watchlist_default = watchlistRepo;
-
-// src/repositories/alert.ts
-var import_crypto4 = __toESM(require("crypto"));
-var import_sequelize34 = require("sequelize");
-
-// src/utils/appError.ts
-var AppError = class extends Error {
-  constructor(message, statusCode = 500, code = "ERROR", details) {
-    super(message);
-    this.statusCode = statusCode;
-    this.status = String(statusCode).startsWith("4") ? "fail" : "error";
-    this.code = code;
-    this.isOperational = true;
-    this.details = details;
-    Error.captureStackTrace(this, this.constructor);
-  }
-};
-
-// src/repositories/alert.ts
-function genId2(prefix) {
-  return `${prefix}_${import_crypto4.default.randomBytes(6).toString("hex")}`;
-}
-function toAlertRule(r) {
-  return {
-    id: r.id,
-    name: r.name,
-    enabled: Boolean(r.enabled),
-    symbols: JSON.parse(r.symbols || "[]"),
-    exchanges: JSON.parse(r.exchanges || "[]"),
-    marketTypes: JSON.parse(r.marketTypes || "[]"),
-    logic: r.logic || "AND",
-    conditions: JSON.parse(r.conditionsJson || "[]"),
-    cooldownSeconds: Number(r.cooldownSeconds) || 300,
-    lastTriggeredAt: r.lastTriggeredAt ? Number(r.lastTriggeredAt) : void 0,
-    notifyChannels: (r.notifyChannels || "IN_APP").split(","),
-    createdAt: Number(r.createdAt),
-    updatedAt: Number(r.updatedAt)
-  };
-}
-function toAlertTrigger(t) {
-  return {
-    id: t.id,
-    ruleId: t.ruleId,
-    ruleName: t.ruleName,
-    symbol: t.symbol,
-    exchange: t.exchange,
-    marketType: t.marketType,
-    message: t.message,
-    conditionType: t.conditionType,
-    metricValue: t.metricValue,
-    triggerPrice: Number(t.triggerPrice),
-    channel: t.channel || "IN_APP",
-    read: Boolean(t.read),
-    timestamp: Number(t.timestamp)
-  };
-}
-var rulesListeners = /* @__PURE__ */ new Set();
-function notifyRulesChanged() {
-  for (const listener of rulesListeners) listener();
-}
-var alertRepo = {
-  onRulesChange(listener) {
-    rulesListeners.add(listener);
-  },
-  async findAllRules() {
-    const rules = await AlertRule.findAll();
-    return rules.map(toAlertRule);
-  },
-  async findRulesByUser(userId) {
-    const rules = await AlertRule.findAll({
-      where: { userId },
-      order: [["created_at", "DESC"]]
-    });
-    return rules.map(toAlertRule);
-  },
-  async findRuleById(ruleId, userId) {
-    const rule = await AlertRule.findOne({ where: { id: ruleId, userId } });
-    return rule ? toAlertRule(rule) : null;
-  },
-  async saveRule(rule, userId) {
-    const now = Date.now();
-    if (rule.id) {
-      const existingById = await AlertRule.findByPk(rule.id);
-      if (existingById && existingById.userId !== userId) {
-        throw new AppError("Unauthorized to modify alert rule", 403, "FORBIDDEN");
-      }
-      if (existingById) {
-        await AlertRule.update(
-          {
-            name: rule.name,
-            enabled: rule.enabled ? 1 : 0,
-            symbols: JSON.stringify(rule.symbols),
-            exchanges: JSON.stringify(rule.exchanges),
-            marketTypes: JSON.stringify(rule.marketTypes),
-            logic: rule.logic,
-            conditionsJson: JSON.stringify(rule.conditions),
-            cooldownSeconds: rule.cooldownSeconds,
-            notifyChannels: (rule.notifyChannels || ["IN_APP"]).join(","),
-            updatedAt: now
-          },
-          { where: { id: rule.id, userId } }
-        );
-        notifyRulesChanged();
-        return {
-          ...rule,
-          id: rule.id,
-          notifyChannels: rule.notifyChannels || ["IN_APP"],
-          createdAt: Number(existingById.createdAt) || now,
-          updatedAt: now
-        };
-      }
-    }
-    const id = rule.id || genId2("rl");
-    await AlertRule.create({
-      id,
-      userId,
-      name: rule.name,
-      enabled: rule.enabled ? 1 : 0,
-      symbols: JSON.stringify(rule.symbols),
-      exchanges: JSON.stringify(rule.exchanges),
-      marketTypes: JSON.stringify(rule.marketTypes),
-      logic: rule.logic ?? "AND",
-      conditionsJson: JSON.stringify(rule.conditions),
-      cooldownSeconds: rule.cooldownSeconds ?? 300,
-      notifyChannels: (rule.notifyChannels || ["IN_APP"]).join(","),
-      createdAt: now,
-      updatedAt: now
-    });
-    notifyRulesChanged();
-    return {
-      ...rule,
-      id,
-      notifyChannels: rule.notifyChannels || ["IN_APP"],
-      createdAt: now,
-      updatedAt: now
-    };
-  },
-  async updateRuleLastTriggered(ruleId, timestamp) {
-    await AlertRule.update(
-      { lastTriggeredAt: timestamp, updatedAt: Date.now() },
-      { where: { id: ruleId } }
-    );
-  },
-  async deleteRule(ruleId, userId) {
-    const deleted = await AlertRule.destroy({ where: { id: ruleId, userId } });
-    if (deleted > 0) notifyRulesChanged();
-    return deleted > 0;
-  },
-  async saveTrigger(trigger, userId) {
-    const id = genId2("trg");
-    await AlertTrigger.create({
-      id,
-      userId,
-      ruleId: trigger.ruleId,
-      ruleName: trigger.ruleName,
-      symbol: trigger.symbol,
-      exchange: trigger.exchange,
-      marketType: trigger.marketType,
-      message: trigger.message,
-      conditionType: trigger.conditionType,
-      metricValue: String(trigger.metricValue),
-      triggerPrice: trigger.triggerPrice,
-      channel: trigger.channel ?? "IN_APP",
-      timestamp: Date.now()
-    });
-    return { ...trigger, id };
-  },
-  async findTriggers(limit, userId) {
-    const triggers = await AlertTrigger.findAll({
-      where: { [import_sequelize34.Op.or]: [{ userId }, { userId: null }] },
-      order: [["timestamp", "DESC"]],
-      limit
-    });
-    return triggers.map(toAlertTrigger);
-  },
-  async markTriggerRead(triggerId, userId) {
-    if (triggerId) {
-      await AlertTrigger.update(
-        { read: 1 },
-        { where: { id: triggerId, [import_sequelize34.Op.or]: [{ userId }, { userId: null }] } }
-      );
-    } else {
-      await AlertTrigger.update(
-        { read: 1 },
-        { where: { [import_sequelize34.Op.or]: [{ userId }, { userId: null }] } }
-      );
-    }
-  },
-  async clearTriggers(userId) {
-    await AlertTrigger.destroy({
-      where: { [import_sequelize34.Op.or]: [{ userId }, { userId: null }] }
-    });
-  }
-};
-var alert_default = alertRepo;
-
-// src/repositories/subscription.ts
-var import_crypto5 = __toESM(require("crypto"));
-function toSubscription(s) {
-  const now = Date.now();
-  return {
-    userId: s.userId,
-    plan: s.plan || "FREE",
-    status: s.status || "active",
-    billingProvider: s.billingProvider || "manual",
-    externalCustomerId: s.externalCustomerId || void 0,
-    externalSubscriptionId: s.externalSubscriptionId || void 0,
-    currentPeriodStart: Number(s.currentPeriodStart) || now,
-    currentPeriodEnd: Number(s.currentPeriodEnd) || now + 30 * 24 * 60 * 60 * 1e3,
-    cancelAtPeriodEnd: Boolean(s.cancelAtPeriodEnd),
-    trialEndsAt: s.trialEndsAt ? Number(s.trialEndsAt) : void 0,
-    createdAt: Number(s.createdAt) || now,
-    updatedAt: Number(s.updatedAt) || now
-  };
-}
-function toBillingEvent(e) {
-  return {
-    id: e.id,
-    userId: e.userId,
-    eventType: e.eventType,
-    plan: e.plan || void 0,
-    provider: e.provider,
-    details: e.details ? JSON.parse(e.details) : void 0,
-    ipAddress: e.ipAddress || void 0,
-    createdAt: Number(e.createdAt)
-  };
-}
-async function upsertRow(data) {
-  const existing = await Subscription.findByPk(data.userId);
-  const now = Date.now();
-  const payload = { ...data, updatedAt: now };
-  if (existing) {
-    await Subscription.update(payload, { where: { userId: data.userId } });
-  } else {
-    await Subscription.create({ ...payload, createdAt: data.createdAt || now });
-  }
-}
-var subscriptionRepo = {
-  async getByUser(userId) {
-    const sub = await Subscription.findByPk(userId);
-    if (!sub) {
-      const now = Date.now();
-      const defaultSub = {
-        userId,
-        plan: "FREE",
-        status: "active",
-        billingProvider: "manual",
-        currentPeriodStart: now,
-        currentPeriodEnd: now + 365 * 24 * 60 * 60 * 1e3,
-        cancelAtPeriodEnd: false,
-        createdAt: now,
-        updatedAt: now
-      };
-      await upsertRow(defaultSub);
-      return defaultSub;
-    }
-    return toSubscription(sub);
-  },
-  async save(sub) {
-    await upsertRow(sub);
-  },
-  async updatePlan(userId, plan, status = "active", provider = "stripe", externalSubId, externalCustId) {
-    const existing = await this.getByUser(userId);
-    const updated = {
-      ...existing,
-      plan,
-      status,
-      billingProvider: provider,
-      externalSubscriptionId: externalSubId || existing.externalSubscriptionId,
-      externalCustomerId: externalCustId || existing.externalCustomerId,
-      updatedAt: Date.now()
-    };
-    await upsertRow(updated);
-    return updated;
-  },
-  async update(userId, updates) {
-    const existing = await this.getByUser(userId);
-    const updated = {
-      ...existing,
-      ...updates,
-      userId,
-      updatedAt: Date.now()
-    };
-    await upsertRow(updated);
-    return updated;
-  },
-  async recordBillingEvent(event) {
-    const id = `bevt_${import_crypto5.default.randomUUID().substring(0, 12)}`;
-    const created = await BillingEvent.create({
-      id,
-      userId: event.userId,
-      eventType: event.eventType,
-      plan: event.plan,
-      provider: event.provider,
-      details: event.details ? JSON.stringify(event.details) : void 0,
-      ipAddress: event.ipAddress,
-      createdAt: Date.now()
-    });
-    return { ...event, id, createdAt: Number(created.createdAt) };
-  },
-  async getBillingEvents(userId, limit = 50) {
-    const events = await BillingEvent.findAll({
-      where: { userId },
-      order: [["created_at", "DESC"]],
-      limit
-    });
-    return events.map(toBillingEvent);
-  },
-  async isWebhookProcessed(eventId) {
-    const ev = await BillingWebhookEvent.findByPk(eventId);
-    return ev !== null;
-  },
-  async recordWebhook(eventId, provider, eventType, payloadHash, status = "PROCESSED") {
-    await BillingWebhookEvent.create({
-      eventId,
-      provider,
-      eventType,
-      payloadHash,
-      status,
-      processedAt: Date.now()
-    });
-  }
-};
-var subscription_default = subscriptionRepo;
-
-// src/repositories/telegram.ts
-var import_crypto6 = __toESM(require("crypto"));
-function toTelegramLink(l) {
-  return {
-    userId: l.userId,
-    telegramChatId: l.telegramChatId,
-    telegramUserId: l.telegramUserId,
-    telegramUsername: l.telegramUsername || void 0,
-    linkedAt: Number(l.linkedAt),
-    enabled: Boolean(l.enabled)
-  };
-}
-var telegramRepo = {
-  async createLinkToken(userId, tokenHash, ttlMs = 10 * 60 * 1e3) {
-    const id = `tgl_${import_crypto6.default.randomBytes(6).toString("hex")}`;
-    const expiresAt = Date.now() + ttlMs;
-    await TelegramLinkToken.create({
-      id,
-      userId,
-      tokenHash,
-      expiresAt,
-      createdAt: Date.now()
-    });
-    return { id, expiresAt };
-  },
-  async findTokenByHash(tokenHash) {
-    const token = await TelegramLinkToken.findOne({ where: { tokenHash } });
-    if (!token) return null;
-    return {
-      id: token.id,
-      userId: token.userId,
-      tokenHash: token.tokenHash,
-      expiresAt: Number(token.expiresAt),
-      usedAt: token.usedAt ? Number(token.usedAt) : null,
-      createdAt: Number(token.createdAt)
-    };
-  },
-  async markTokenUsed(tokenId) {
-    await TelegramLinkToken.update({ usedAt: Date.now() }, { where: { id: tokenId } });
-  },
-  async findByUser(userId) {
-    const link = await UserTelegramLink.findByPk(userId);
-    return link ? toTelegramLink(link) : null;
-  },
-  async findByTelegramUserId(telegramUserId) {
-    const link = await UserTelegramLink.findOne({ where: { telegramUserId } });
-    return link ? toTelegramLink(link) : null;
-  },
-  async findByChatId(chatId) {
-    const link = await UserTelegramLink.findOne({ where: { telegramChatId: chatId } });
-    return link ? toTelegramLink(link) : null;
-  },
-  async saveLink(link) {
-    const now = Date.now();
-    const existing = await UserTelegramLink.findByPk(link.userId);
-    let saved;
-    if (existing) {
-      await UserTelegramLink.update({ ...link, updatedAt: now }, {
-        where: { userId: link.userId }
-      });
-      saved = await UserTelegramLink.findByPk(link.userId);
-    } else {
-      saved = await UserTelegramLink.create({ ...link, linkedAt: now, updatedAt: now });
-    }
-    await UserSettings.update(
-      { telegramChatId: String(link.telegramChatId), updatedAt: now },
-      { where: { userId: link.userId } }
-    );
-    return toTelegramLink(saved);
-  },
-  async disconnect(userId) {
-    await UserTelegramLink.destroy({ where: { userId } });
-    await UserSettings.update({ telegramChatId: null }, { where: { userId } });
-  }
-};
-var telegram_default = telegramRepo;
-
-// src/repositories/user.ts
-var DEFAULT_EXCHANGES = "BINANCE,BYBIT,MEXC,OKX,GATE,BITGET,KUCOIN,HYPERLIQUID,ASTERDEX,KRAKEN,BINGX,LIGHTER,STOCK_EXCHANGE";
-function genId3(prefix, bytes = 6) {
-  return `${prefix}_${import_crypto7.default.randomBytes(bytes).toString("hex")}`;
-}
-function toUserProfile(u) {
-  return {
-    id: u.id,
-    email: u.email,
-    name: u.name,
-    role: (u.role || "USER").toUpperCase(),
-    status: u.status === "suspended" ? "suspended" : "active",
-    lastActiveAt: u.lastActiveAt ? Number(u.lastActiveAt) : void 0,
-    createdAt: Number(u.createdAt),
-    trialStartDate: u.trialStartDate ? Number(u.trialStartDate) : void 0,
-    trialEndDate: u.trialEndDate ? Number(u.trialEndDate) : void 0
-  };
-}
-function toUserSettings(s) {
-  return {
-    theme: s.theme || "dark",
-    decimalPrecision: Number(s.decimalPrecision) || 2,
-    currency: s.currency || "USD",
-    refreshRateMs: Number(s.refreshRateMs) || 1e3,
-    defaultPresetId: s.defaultPresetId || void 0,
-    defaultCrossExchangeAggregation: Boolean(s.defaultCrossExchangeAggregation),
-    wallMinVolumeDefaultUsd: Number(s.wallMinVolumeDefaultUsd) || 5e5,
-    wallMinDurationDefaultSec: Number(s.wallMinDurationDefaultSec) || 15,
-    wallDistanceDefaultPercent: Number(s.wallDistanceDefaultPercent) || 2.5,
-    enabledExchanges: (s.enabledExchanges || DEFAULT_EXCHANGES).split(","),
-    soundEnabled: Boolean(s.soundEnabled),
-    telegramBotToken: s.telegramBotToken || void 0,
-    telegramChatId: s.telegramChatId || void 0,
-    emailRecipient: s.emailRecipient || void 0,
-    webhookUrl: s.webhookUrl || void 0,
-    finnhubApiKey: s.finnhubApiKey || void 0,
-    polygonApiKey: s.polygonApiKey || void 0
-  };
-}
-function toAuditLogEntry(a) {
-  return {
-    id: a.id,
-    userId: a.userId,
-    action: a.action,
-    resource: a.resource,
-    resourceId: a.resourceId || void 0,
-    details: a.detailsJson ? JSON.parse(a.detailsJson) : void 0,
-    ipAddress: a.ipAddress || void 0,
-    createdAt: Number(a.createdAt)
-  };
-}
-var userRepo = {
-  async createUser(user) {
-    const id = genId3("usr");
-    const now = Date.now();
-    const role = user.role || "USER";
-    const storedRole = String(role).toLowerCase();
-    const trialStart = user.trialStartDate || now;
-    const trialEnd = user.trialEndDate || now + 24 * 60 * 60 * 1e3;
-    await con.transaction(async (transaction) => {
-      await User.create(
-        {
-          id,
-          email: user.email,
-          passwordHash: user.passwordHash,
-          passwordSalt: user.passwordSalt,
-          name: user.name,
-          role: storedRole,
-          createdAt: now,
-          trialStartDate: trialStart,
-          trialEndDate: trialEnd
-        },
-        { transaction }
-      );
-      await UserSettings.create(
-        {
-          id: `set_${id}`,
-          userId: id,
-          theme: "dark",
-          decimalPrecision: 2,
-          currency: "USD",
-          refreshRateMs: 1e3,
-          defaultCrossExchangeAggregation: 0,
-          wallMinVolumeDefaultUsd: 5e5,
-          wallMinDurationDefaultSec: 15,
-          wallDistanceDefaultPercent: 2.5,
-          enabledExchanges: DEFAULT_EXCHANGES,
-          soundEnabled: 1,
-          updatedAt: now
-        },
-        { transaction }
-      );
-      await Watchlist.create(
-        {
-          id: genId3("wl"),
-          userId: id,
-          name: "My Favorites",
-          createdAt: now
-        },
-        { transaction }
-      );
-    });
-    return { id, email: user.email, name: user.name, role, createdAt: now };
-  },
-  async findByEmail(email) {
-    const user = await User.findOne({ where: { email: email.toLowerCase().trim() } });
-    if (!user) return null;
-    return {
-      ...toUserProfile(user),
-      passwordHash: user.passwordHash,
-      passwordSalt: user.passwordSalt
-    };
-  },
-  async findById(id) {
-    const user = await User.findByPk(id);
-    return user ? toUserProfile(user) : null;
-  },
-  async findAll() {
-    const users = await User.findAll({
-      where: { email: { [import_sequelize35.Op.not]: null } },
-      attributes: ["id", "email", "name", "role", "status", "lastActiveAt", "createdAt", "trialStartDate", "trialEndDate"],
-      order: [["createdAt", "DESC"]]
-    });
-    return users.map(toUserProfile);
-  },
-  async findAllWithDetails() {
-    const [rows] = await con.query(`
-      SELECT
-        u.id, u.email, u.name, u.role, u.created_at,
-        COALESCE(s.plan, 'FREE') as plan,
-        COALESCE(s.status, 'active') as sub_status,
-        (SELECT count(*) FROM alert_rules r WHERE r.user_id = u.id AND r.enabled = 1) as active_alerts,
-        (SELECT count(*) FROM watchlist_items wi JOIN watchlists w ON wi.watchlist_id = w.id WHERE w.user_id = u.id) as wl_items
-      FROM users u
-      LEFT JOIN subscriptions s ON u.id = s.user_id
-      ORDER BY u.created_at DESC
-    `);
-    return rows.map((r) => ({
-      id: r.id,
-      email: r.email,
-      name: r.name,
-      role: r.role,
-      plan: r.plan || "FREE",
-      subscriptionStatus: r.sub_status || "active",
-      createdAt: Number(r.created_at),
-      activeAlertsCount: Number(r.active_alerts) || 0,
-      watchlistItemsCount: Number(r.wl_items) || 0
-    }));
-  },
-  async updateRole(userId, newRole) {
-    await User.update(
-      { role: String(newRole).toLowerCase(), updatedAt: Date.now() },
-      { where: { id: userId } }
-    );
-  },
-  async updateStatus(userId, status) {
-    await User.update(
-      { status, updatedAt: Date.now() },
-      { where: { id: userId } }
-    );
-    if (status === "suspended") {
-      await Session.destroy({ where: { userId } });
-    }
-  },
-  async touchLastActive(userId, now = Date.now()) {
-    await User.update({ lastActiveAt: now }, { where: { id: userId } });
-  },
-  async updatePassword(userId, passwordHash, passwordSalt) {
-    await User.update({ passwordHash, passwordSalt, updatedAt: Date.now() }, { where: { id: userId } });
-  },
-  async getSettings(userId) {
-    const settings = await UserSettings.findOne({ where: { userId } });
-    if (!settings) {
-      return {
-        theme: "dark",
-        decimalPrecision: 2,
-        currency: "USD",
-        refreshRateMs: 1e3,
-        defaultCrossExchangeAggregation: false,
-        wallMinVolumeDefaultUsd: 5e5,
-        wallMinDurationDefaultSec: 15,
-        wallDistanceDefaultPercent: 2.5,
-        enabledExchanges: DEFAULT_EXCHANGES.split(","),
-        soundEnabled: true
-      };
-    }
-    return toUserSettings(settings);
-  },
-  async updateSettings(settings, userId) {
-    const current = await this.getSettings(userId);
-    const updated = { ...current, ...settings };
-    const payload = {
-      id: `set_${userId}`,
-      userId,
-      theme: updated.theme,
-      decimalPrecision: updated.decimalPrecision,
-      currency: updated.currency,
-      refreshRateMs: updated.refreshRateMs,
-      defaultPresetId: updated.defaultPresetId || null,
-      defaultCrossExchangeAggregation: updated.defaultCrossExchangeAggregation ? 1 : 0,
-      wallMinVolumeDefaultUsd: updated.wallMinVolumeDefaultUsd,
-      wallMinDurationDefaultSec: updated.wallMinDurationDefaultSec,
-      wallDistanceDefaultPercent: updated.wallDistanceDefaultPercent,
-      enabledExchanges: updated.enabledExchanges.join(","),
-      soundEnabled: updated.soundEnabled ? 1 : 0,
-      telegramBotToken: updated.telegramBotToken || null,
-      telegramChatId: updated.telegramChatId || null,
-      emailRecipient: updated.emailRecipient || null,
-      webhookUrl: updated.webhookUrl || null,
-      finnhubApiKey: updated.finnhubApiKey || null,
-      polygonApiKey: updated.polygonApiKey || null,
-      updatedAt: Date.now()
-    };
-    const existing = await UserSettings.findOne({ where: { userId } });
-    if (existing) {
-      await UserSettings.update(payload, { where: { userId } });
-    } else {
-      await UserSettings.create(payload);
-    }
-  },
-  async clearTelegramChatId(userId) {
-    await UserSettings.update({ telegramChatId: null }, { where: { userId } });
-  },
-  async addAuditLog(entry) {
-    await AuditLog.create({
-      id: genId3("aud"),
-      userId: entry.userId,
-      action: entry.action,
-      resource: entry.resource,
-      resourceId: entry.resourceId,
-      detailsJson: entry.details ? JSON.stringify(entry.details) : void 0,
-      ipAddress: entry.ipAddress,
-      createdAt: Date.now()
-    });
-  },
-  async getAuditLogs(limit = 100, userId) {
-    const where = {};
-    if (userId) where.userId = userId;
-    const logs = await AuditLog.findAll({ where, order: [["created_at", "DESC"]], limit });
-    return logs.map(toAuditLogEntry);
-  },
-  async getFilterPresets(userId) {
-    const presets = await SavedFilterPreset.findAll({
-      where: { userId },
-      order: [["createdAt", "ASC"]]
-    });
-    return presets.map((p) => ({
-      id: p.id,
-      name: p.name || "",
-      isDefault: Boolean(p.isDefault),
-      filters: JSON.parse(p.filtersJson || "{}"),
-      createdAt: Number(p.createdAt)
-    }));
-  },
-  async saveFilterPreset(preset, userId) {
-    const id = preset.id || genId3("pst");
-    const createdAt = Date.now();
-    if (preset.isDefault) {
-      await SavedFilterPreset.update({ isDefault: 0 }, { where: { userId, isDefault: 1 } });
-    }
-    await SavedFilterPreset.create({
-      id,
-      userId,
-      name: preset.name,
-      isDefault: preset.isDefault ? 1 : 0,
-      filtersJson: JSON.stringify(preset.filters),
-      createdAt
-    });
-    return { id, ...preset, createdAt };
-  },
-  async deleteFilterPreset(presetId, userId) {
-    const deleted = await SavedFilterPreset.destroy({ where: { id: presetId, userId } });
-    return deleted > 0;
-  },
-  async isEmailPermanentlyDeleted(email) {
-    try {
-      const row = await DeletedAccount.findOne({ where: { email: email.toLowerCase().trim() } });
-      return Boolean(row);
-    } catch {
-      return false;
-    }
-  },
-  async markEmailPermanentlyDeleted(email, transaction) {
-    const normalized = email.toLowerCase().trim();
-    const existing = await DeletedAccount.findOne({ where: { email: normalized }, transaction });
-    if (existing) return;
-    await DeletedAccount.create(
-      {
-        id: genId3("del", 8),
-        email: normalized,
-        deletedAt: Date.now()
-      },
-      { transaction }
-    );
-  },
-  async exportUserData(userId) {
-    const user = await User.findByPk(userId);
-    if (!user) throw new Error(`User not found: ${userId}`);
-    const settings = await UserSettings.findOne({ where: { userId } });
-    const watchlists = await watchlistRepo.findByUser(userId);
-    const alertRules = await alertRepo.findRulesByUser(userId);
-    const alertTriggers = await alertRepo.findTriggers(1e3, userId);
-    const subscription = await subscriptionRepo.getByUser(userId);
-    const billingEvents = await subscriptionRepo.getBillingEvents(userId, 1e3);
-    const auditLogs = await this.getAuditLogs(1e3, userId);
-    const telegramLink = await telegramRepo.findByUser(userId);
-    const exchangeAccounts = (await ExchangeAccount.findAll({
-      where: { userId },
-      attributes: ["id", "exchange", "label", "mode", "status", "createdAt"]
-    })).map((a) => ({
-      id: a.id,
-      exchange: a.exchange,
-      label: a.label || void 0,
-      mode: a.mode,
-      status: a.status,
-      createdAt: Number(a.createdAt)
-    }));
-    const tradingOrders = (await TradingOrder.findAll({
-      where: { userId },
-      order: [["createdAt", "DESC"]],
-      limit: 1e3
-    })).map((o) => ({
-      id: o.id,
-      accountId: o.accountId,
-      exchange: o.exchange,
-      marketType: o.marketType,
-      symbol: o.symbol,
-      side: o.side,
-      type: o.type,
-      quantity: Number(o.quantity),
-      price: o.price != null ? Number(o.price) : void 0,
-      status: o.status,
-      mode: o.mode,
-      filledQuantity: Number(o.filledQuantity),
-      avgFillPrice: o.avgFillPrice != null ? Number(o.avgFillPrice) : void 0,
-      createdAt: Number(o.createdAt)
-    }));
-    return {
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        createdAt: user.createdAt
-      },
-      settings: settings || null,
-      watchlists,
-      alertRules,
-      alertTriggers,
-      subscription,
-      billingEvents,
-      auditLogs,
-      telegramLink,
-      exchangeAccounts,
-      tradingOrders
-    };
-  },
-  async deleteUserAccount(userId, options) {
-    const user = await User.findByPk(userId);
-    if (!user) throw new Error(`User not found: ${userId}`);
-    const blockEmail = options?.blockEmailReRegistration !== false;
-    const transaction = await con.transaction();
-    try {
-      const watchlists = await Watchlist.findAll({ where: { userId }, transaction });
-      if (watchlists.length > 0) {
-        await WatchlistItem.destroy({
-          where: { watchlistId: { [import_sequelize35.Op.in]: watchlists.map((w) => w.id) } },
-          transaction
-        });
-        await Watchlist.destroy({ where: { userId }, transaction });
-      }
-      const rules = await AlertRule.findAll({ where: { userId }, transaction });
-      if (rules.length > 0) {
-        await AlertTrigger.destroy({
-          where: { ruleId: { [import_sequelize35.Op.in]: rules.map((r) => r.id) } },
-          transaction
-        });
-        await AlertRule.destroy({ where: { userId }, transaction });
-      }
-      await AlertTrigger.destroy({ where: { userId }, transaction });
-      await Subscription.destroy({ where: { userId }, transaction });
-      await BillingEvent.destroy({ where: { userId }, transaction });
-      await NotificationDelivery.destroy({ where: { userId }, transaction });
-      await UserTelegramLink.destroy({ where: { userId }, transaction });
-      await TelegramLinkToken.destroy({ where: { userId }, transaction });
-      await PaymentProof.destroy({ where: { userId }, transaction });
-      await TradingOrder.destroy({ where: { userId }, transaction });
-      await ExchangeAccount.destroy({ where: { userId }, transaction });
-      await UserSettings.destroy({ where: { userId }, transaction });
-      await SavedFilterPreset.destroy({ where: { userId }, transaction });
-      await AuditLog.destroy({ where: { userId }, transaction });
-      await Session.destroy({ where: { userId }, transaction });
-      if (blockEmail && user.email) {
-        await this.markEmailPermanentlyDeleted(user.email, transaction);
-      }
-      await User.destroy({ where: { id: userId }, transaction });
-      await transaction.commit();
-    } catch (error) {
-      await transaction.rollback();
-      throw error;
-    }
-  }
-};
-var user_default = userRepo;
-
-// src/repositories/session.ts
-var import_crypto8 = __toESM(require("crypto"));
-var import_sequelize36 = require("sequelize");
-var sessionRepo = {
-  async create(userId, tokenHash, expiresAt, ipAddress, userAgent, fingerprintHash) {
-    const id = `sess_${import_crypto8.default.randomBytes(8).toString("hex")}`;
-    await Session.create({
-      id,
-      tokenHash,
-      userId,
-      expiresAt,
-      ipAddress,
-      userAgent,
-      fingerprintHash,
-      createdAt: Date.now()
-    });
-  },
-  async findByTokenHash(tokenHash) {
-    const session = await Session.findOne({
-      where: { tokenHash },
-      include: [{ model: User, as: "User", required: true }]
-    });
-    if (!session) return null;
-    const user = session.User;
-    return {
-      session: {
-        id: session.id,
-        tokenHash: session.tokenHash,
-        userId: session.userId,
-        expiresAt: Number(session.expiresAt),
-        revokedAt: session.revokedAt ? Number(session.revokedAt) : null,
-        ipAddress: session.ipAddress,
-        userAgent: session.userAgent,
-        fingerprintHash: session.fingerprintHash
-      },
-      user: toUserProfile(user)
-    };
-  },
-  async revoke(tokenHash) {
-    await Session.update({ revokedAt: Date.now() }, { where: { tokenHash } });
-  },
-  async revokeAllByUser(userId) {
-    await Session.update({ revokedAt: Date.now() }, { where: { userId, revokedAt: null } });
-  },
-  async cleanupExpired() {
-    await Session.destroy({
-      where: {
-        [import_sequelize36.Op.or]: [{ expiresAt: { [import_sequelize36.Op.lt]: Date.now() } }, { revokedAt: { [import_sequelize36.Op.ne]: null } }]
-      }
-    });
-  },
-  async countActive(userId) {
-    return Session.count({ where: { userId, revokedAt: null } });
-  },
-  async revokeOldest(userId) {
-    const sessions = await Session.findAll({
-      where: { userId, revokedAt: null },
-      order: [["createdAt", "ASC"]],
-      limit: 1
-    });
-    if (sessions.length > 0) {
-      await this.revoke(sessions[0].tokenHash);
-    }
-  }
-};
-var session_default = sessionRepo;
-
-// src/repositories/blacklist.ts
-var import_crypto9 = __toESM(require("crypto"));
-var listeners = /* @__PURE__ */ new Set();
-function toBlacklistEntry(b) {
-  return {
-    id: b.id,
-    symbol: b.symbol || void 0,
-    exchange: b.exchange || void 0,
-    category: b.category || void 0,
-    reason: b.reason,
-    addedAt: Number(b.addedAt)
-  };
-}
-var blacklistRepo = {
-  onChange(listener) {
-    listeners.add(listener);
-  },
-  async findAll() {
-    const entries = await BlacklistEntry.findAll({ order: [["added_at", "DESC"]] });
-    return entries.map(toBlacklistEntry);
-  },
-  async create(entry) {
-    const id = `blk_${import_crypto9.default.randomBytes(6).toString("hex")}`;
-    const created = await BlacklistEntry.create({
-      id,
-      ...entry,
-      addedAt: Date.now()
-    });
-    for (const listener of listeners) listener();
-    return { id, ...entry, addedAt: Number(created.addedAt) };
-  },
-  async delete(id) {
-    await BlacklistEntry.destroy({ where: { id } });
-    for (const listener of listeners) listener();
-  }
-};
-var blacklist_default = blacklistRepo;
-
-// src/repositories/wall.ts
-var import_sequelize37 = require("sequelize");
-function toHistoricalWall(w) {
-  return {
-    id: w.id,
-    symbol: w.symbol,
-    exchange: w.exchange,
-    marketType: w.marketType,
-    side: w.side,
-    price: Number(w.price),
-    volumeAmount: 0,
-    volumeUsd: Number(w.volumeUsd),
-    referencePrice: Number(w.referencePrice),
-    distancePercent: Number(w.distancePercent),
-    firstSeenAt: Number(w.firstSeenAt),
-    lastSeenAt: Number(w.lastSeenAt),
-    durationSeconds: Number(w.durationSeconds),
-    state: w.finalState || "CONFIRMED",
-    initialVolumeUsd: Number(w.volumeUsd),
-    peakVolumeUsd: Number(w.peakVolumeUsd) || Number(w.volumeUsd),
-    remainingVolumeUsd: 0,
-    isAggregated: Boolean(w.isAggregated),
-    createdAt: Number(w.createdAt),
-    updatedAt: Number(w.createdAt),
-    fillPercentage: w.fillPercentage ? Number(w.fillPercentage) : void 0
-  };
-}
-function toDailyAggregate(a) {
-  return {
-    id: a.id,
-    date: a.date,
-    symbol: a.symbol,
-    exchange: a.exchange,
-    marketType: a.marketType,
-    wallCount: Number(a.wallCount),
-    bidWallCount: Number(a.bidWallCount),
-    askWallCount: Number(a.askWallCount),
-    avgVolumeUsd: Number(a.avgVolumeUsd),
-    peakVolumeUsd: Number(a.peakVolumeUsd),
-    avgDurationSeconds: Number(a.avgDurationSeconds),
-    filledCount: Number(a.filledCount),
-    removedCount: Number(a.removedCount)
-  };
-}
-var wallRepo = {
-  async saveWall(wall) {
-    const now = Date.now();
-    await DetectedWall.upsert({
-      ...wall,
-      createdAt: wall.createdAt ?? now,
-      updatedAt: now
-    });
-  },
-  async recordHistoricalOutcome(wall, finalState, fillPercentage = 0) {
-    const historyId = `wh_${wall.id}`;
-    const data = {
-      id: historyId,
-      symbol: wall.symbol,
-      exchange: wall.exchange,
-      marketType: wall.marketType,
-      side: wall.side,
-      price: wall.price,
-      volumeUsd: wall.volumeUsd,
-      referencePrice: wall.referencePrice,
-      distancePercent: wall.distancePercent,
-      firstSeenAt: wall.firstSeenAt,
-      lastSeenAt: wall.lastSeenAt,
-      durationSeconds: wall.durationSeconds,
-      finalState,
-      fillPercentage,
-      peakVolumeUsd: wall.peakVolumeUsd,
-      isAggregated: wall.isAggregated ? 1 : 0,
-      createdAt: Date.now()
-    };
-    const existing = await WallHistory.findByPk(historyId);
-    if (existing) {
-      await WallHistory.update(data, { where: { id: historyId } });
-    } else {
-      await WallHistory.create(data);
-    }
-    await this.updateDailyAggregate(wall, finalState);
-  },
-  async updateDailyAggregate(wall, finalState) {
-    const dateStr = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-    const exchange = wall.isAggregated ? "AGGREGATED" : wall.exchange;
-    const existing = await DailyWallAggregate.findOne({
-      where: { date: dateStr, symbol: wall.symbol, exchange, marketType: wall.marketType }
-    });
-    if (!existing) {
-      await DailyWallAggregate.create({
-        id: `agg_${dateStr}_${wall.symbol}_${exchange}_${wall.marketType}`,
-        date: dateStr,
-        symbol: wall.symbol,
-        exchange,
-        marketType: wall.marketType,
-        wallCount: 1,
-        bidWallCount: wall.side === "BID" ? 1 : 0,
-        askWallCount: wall.side === "ASK" ? 1 : 0,
-        avgVolumeUsd: wall.volumeUsd,
-        peakVolumeUsd: wall.peakVolumeUsd,
-        avgDurationSeconds: wall.durationSeconds,
-        filledCount: finalState === "FILLED" ? 1 : 0,
-        removedCount: finalState === "REMOVED" ? 1 : 0,
-        createdAt: Date.now()
-      });
-    } else {
-      const currentCount = existing.wallCount;
-      const newCount = currentCount + 1;
-      const newAvgVol = (existing.avgVolumeUsd * currentCount + wall.volumeUsd) / newCount;
-      const newPeak = Math.max(existing.peakVolumeUsd, wall.peakVolumeUsd);
-      const newAvgDur = (existing.avgDurationSeconds * currentCount + wall.durationSeconds) / newCount;
-      await DailyWallAggregate.update(
-        {
-          wallCount: newCount,
-          bidWallCount: existing.bidWallCount + (wall.side === "BID" ? 1 : 0),
-          askWallCount: existing.askWallCount + (wall.side === "ASK" ? 1 : 0),
-          avgVolumeUsd: newAvgVol,
-          peakVolumeUsd: newPeak,
-          avgDurationSeconds: newAvgDur,
-          filledCount: existing.filledCount + (finalState === "FILLED" ? 1 : 0),
-          removedCount: existing.removedCount + (finalState === "REMOVED" ? 1 : 0)
-        },
-        { where: { id: existing.id } }
-      );
-    }
-  },
-  async findHistory(symbol, exchange, limit = 100) {
-    const where = {};
-    if (symbol) where.symbol = symbol;
-    if (exchange) where.exchange = exchange;
-    const records = await WallHistory.findAll({
-      where,
-      order: [["createdAt", "DESC"]],
-      limit
-    });
-    return records.map(toHistoricalWall);
-  },
-  async findDailyAggregates(days = 30) {
-    const aggregates = await DailyWallAggregate.findAll({
-      order: [["date", "DESC"]],
-      limit: days * 20
-    });
-    return aggregates.map(toDailyAggregate);
-  },
-  async cleanOldHistory(retentionDays = 90) {
-    const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1e3;
-    await DetectedWall.destroy({ where: { updatedAt: { [import_sequelize37.Op.lt]: cutoff } } });
-    return WallHistory.destroy({ where: { createdAt: { [import_sequelize37.Op.lt]: cutoff } } });
-  }
-};
-var wall_default = wallRepo;
-
-// src/repositories/paymentProof.ts
-var import_crypto10 = __toESM(require("crypto"));
-function toPaymentProof(p) {
-  return {
-    id: p.id,
-    userId: p.userId,
-    plan: p.plan,
-    interval: p.interval || "monthly",
-    amountUsd: Number(p.amountUsd),
-    currency: p.currency || "USD",
-    imageData: p.imageData,
-    mimeType: p.mimeType,
-    note: p.note || void 0,
-    status: p.status || "pending",
-    reviewedBy: p.reviewedBy || void 0,
-    reviewedAt: p.reviewedAt ? Number(p.reviewedAt) : void 0,
-    createdAt: Number(p.createdAt)
-  };
-}
-var paymentProofRepo = {
-  async create(data) {
-    const id = `proof_${import_crypto10.default.randomUUID().substring(0, 12)}`;
-    const created = await PaymentProof.create({
-      id,
-      userId: data.userId,
-      plan: data.plan,
-      interval: data.interval,
-      amountUsd: data.amountUsd,
-      currency: data.currency || "USD",
-      imageData: data.imageData,
-      mimeType: data.mimeType,
-      note: data.note || null,
-      status: "pending",
-      createdAt: Date.now()
-    });
-    return toPaymentProof(created);
-  },
-  async findByUser(userId, limit = 10) {
-    const proofs = await PaymentProof.findAll({
-      where: { userId },
-      order: [["created_at", "DESC"]],
-      limit
-    });
-    return proofs.map(toPaymentProof);
-  },
-  async findAll(limit = 200) {
-    const proofs = await PaymentProof.findAll({
-      order: [["created_at", "DESC"]],
-      limit
-    });
-    return proofs.map(toPaymentProof);
-  },
-  async findById(id) {
-    const proof = await PaymentProof.findByPk(id);
-    return proof ? toPaymentProof(proof) : null;
-  },
-  async updateStatus(id, status, reviewedBy, expectedStatus) {
-    const where = { id };
-    if (expectedStatus) where.status = expectedStatus;
-    const [affectedCount] = await PaymentProof.update(
-      { status, reviewedBy: reviewedBy || null, reviewedAt: Date.now() },
-      { where }
-    );
-    if (!affectedCount) return null;
-    return this.findById(id);
-  }
-};
-var paymentProof_default = paymentProofRepo;
-
-// src/repositories/notification.ts
-var import_crypto11 = __toESM(require("crypto"));
-var import_sequelize38 = require("sequelize");
-function toNotificationDelivery(n) {
-  return {
-    id: n.id,
-    alertTriggerId: n.alertTriggerId || void 0,
-    userId: n.userId,
-    channel: n.channel,
-    destination: n.destination || "",
-    status: n.status,
-    attempts: Number(n.attempts),
-    maxAttempts: Number(n.maxAttempts),
-    nextAttemptAt: n.nextAttemptAt ? Number(n.nextAttemptAt) : void 0,
-    lastAttemptAt: n.lastAttemptAt ? Number(n.lastAttemptAt) : void 0,
-    deliveredAt: n.deliveredAt ? Number(n.deliveredAt) : void 0,
-    lastError: n.lastError || void 0,
-    payload: n.payload ? JSON.parse(n.payload) : void 0,
-    createdAt: Number(n.createdAt)
-  };
-}
-var notificationRepo = {
-  async record(delivery) {
-    const id = delivery.id || `notif_${import_crypto11.default.randomUUID().substring(0, 16)}`;
-    const now = delivery.createdAt || Date.now();
-    const existing = await NotificationDelivery.findByPk(id);
-    if (existing) {
-      await NotificationDelivery.update(
-        {
-          status: delivery.status || "pending",
-          attempts: delivery.attempts ?? existing.attempts,
-          nextAttemptAt: delivery.nextAttemptAt ?? existing.nextAttemptAt,
-          lastAttemptAt: delivery.lastAttemptAt ?? existing.lastAttemptAt,
-          deliveredAt: delivery.deliveredAt ?? existing.deliveredAt,
-          lastError: delivery.lastError ?? existing.lastError
-        },
-        { where: { id } }
-      );
-    } else {
-      await NotificationDelivery.create({
-        id,
-        userId: delivery.userId,
-        channel: delivery.channel,
-        alertTriggerId: delivery.alertTriggerId,
-        destination: delivery.destination,
-        status: delivery.status || "pending",
-        maxAttempts: delivery.maxAttempts || 4,
-        nextAttemptAt: delivery.nextAttemptAt,
-        lastAttemptAt: delivery.lastAttemptAt,
-        deliveredAt: delivery.deliveredAt,
-        lastError: delivery.lastError,
-        payload: delivery.payload ? JSON.stringify(delivery.payload) : void 0,
-        createdAt: now,
-        attempts: 0
-      });
-    }
-    return {
-      id,
-      userId: delivery.userId,
-      channel: delivery.channel,
-      destination: delivery.destination || "",
-      status: delivery.status || "pending",
-      attempts: existing ? existing.attempts : 0,
-      maxAttempts: delivery.maxAttempts || 4,
-      createdAt: now,
-      ...delivery
-    };
-  },
-  async create(delivery) {
-    const id = `notif_${import_crypto11.default.randomUUID().substring(0, 16)}`;
-    const now = Date.now();
-    await NotificationDelivery.create({
-      id,
-      userId: delivery.userId,
-      channel: delivery.channel,
-      alertTriggerId: delivery.alertTriggerId,
-      destination: delivery.destination,
-      status: delivery.status || "pending",
-      maxAttempts: delivery.maxAttempts || 4,
-      nextAttemptAt: delivery.nextAttemptAt || now,
-      lastAttemptAt: delivery.lastAttemptAt,
-      deliveredAt: delivery.deliveredAt,
-      lastError: delivery.lastError,
-      payload: delivery.payload ? JSON.stringify(delivery.payload) : void 0,
-      createdAt: now,
-      attempts: 0
-    });
-    return {
-      ...delivery,
-      id,
-      attempts: 0,
-      maxAttempts: delivery.maxAttempts || 4,
-      createdAt: now
-    };
-  },
-  async findPending(limit = 25) {
-    const deliveries = await NotificationDelivery.findAll({
-      where: {
-        status: { [import_sequelize38.Op.in]: ["pending", "sending"] },
-        nextAttemptAt: { [import_sequelize38.Op.or]: [{ [import_sequelize38.Op.lte]: Date.now() }, null] }
-      },
-      order: [["created_at", "ASC"]],
-      limit
-    });
-    return deliveries.map(toNotificationDelivery);
-  },
-  async update(id, updates) {
-    await NotificationDelivery.update(updates, { where: { id } });
-  },
-  async findById(id) {
-    const n = await NotificationDelivery.findByPk(id);
-    return n ? toNotificationDelivery(n) : null;
-  },
-  async findByStatus(status, limit = 100) {
-    const where = status ? { status } : {};
-    const deliveries = await NotificationDelivery.findAll({
-      where,
-      order: [["created_at", "DESC"]],
-      limit
-    });
-    return deliveries.map(toNotificationDelivery);
-  },
-  async findFailed(limit = 100) {
-    return this.findByStatus("failed", limit);
-  },
-  async countRecent24h(userId) {
-    const cutoff = Date.now() - 24 * 60 * 60 * 1e3;
-    return NotificationDelivery.count({
-      where: { userId, createdAt: { [import_sequelize38.Op.gte]: cutoff } }
-    });
-  }
-};
-var notification_default = notificationRepo;
-
-// src/repositories/ExchangeAccountRepository.ts
-var ExchangeAccountRepository = class {
-  async findByUser(userId) {
-    return ExchangeAccount.findAll({ where: { userId }, order: [["createdAt", "DESC"]] });
-  }
-  async findById(id) {
-    return ExchangeAccount.findByPk(id);
-  }
-  async findOwned(id, userId) {
-    return ExchangeAccount.findOne({ where: { id, userId } });
-  }
-  async countByUser(userId) {
-    return ExchangeAccount.count({ where: { userId } });
-  }
-  async create(data) {
-    const now = Date.now();
-    return ExchangeAccount.create({ ...data, createdAt: now, updatedAt: now });
-  }
-  async update(id, userId, data) {
-    await ExchangeAccount.update({ ...data, updatedAt: Date.now() }, { where: { id, userId } });
-  }
-  async delete(id, userId) {
-    const deleted = await ExchangeAccount.destroy({ where: { id, userId } });
-    return deleted > 0;
-  }
-};
-
-// src/repositories/TradingOrderRepository.ts
-var import_sequelize39 = require("sequelize");
-var TradingOrderRepository = class {
-  async findByUser(userId, options = {}) {
-    const where = { userId };
-    if (options.accountId) where.accountId = options.accountId;
-    if (options.status) where.status = options.status;
-    return TradingOrder.findAll({
-      where,
-      order: [["createdAt", "DESC"]],
-      limit: options.limit ?? 100
-    });
-  }
-  async findById(id) {
-    return TradingOrder.findByPk(id);
-  }
-  async findOwned(id, userId) {
-    return TradingOrder.findOne({ where: { id, userId } });
-  }
-  async findOpen(mode, limit = 100) {
-    const where = { status: { [import_sequelize39.Op.in]: ["NEW", "PARTIALLY_FILLED"] } };
-    if (mode) where.mode = mode;
-    return TradingOrder.findAll({
-      where,
-      order: [["createdAt", "DESC"]],
-      limit
-    });
-  }
-  async countToday(userId) {
-    const startOfDay = /* @__PURE__ */ new Date();
-    startOfDay.setUTCHours(0, 0, 0, 0);
-    return TradingOrder.count({ where: { userId, createdAt: { [import_sequelize39.Op.gte]: startOfDay.getTime() } } });
-  }
-  async findToday(userId) {
-    const startOfDay = /* @__PURE__ */ new Date();
-    startOfDay.setUTCHours(0, 0, 0, 0);
-    return TradingOrder.findAll({ where: { userId, createdAt: { [import_sequelize39.Op.gte]: startOfDay.getTime() } } });
-  }
-  async create(data) {
-    const now = Date.now();
-    return TradingOrder.create({ ...data, createdAt: now, updatedAt: now });
-  }
-  async update(id, userId, data) {
-    await TradingOrder.update({ ...data, updatedAt: Date.now() }, { where: { id, userId } });
-  }
-};
-
-// src/repositories/index.ts
-var repositories_default = {
-  user: user_default,
-  session: session_default,
-  alert: alert_default,
-  watchlist: watchlist_default,
-  blacklist: blacklist_default,
-  telegram: telegram_default,
-  wall: wall_default,
-  subscription: subscription_default,
-  paymentProof: paymentProof_default,
-  notification: notification_default,
-  exchangeAccount: new ExchangeAccountRepository(),
-  tradingOrder: new TradingOrderRepository()
-};
+init_repositories();
 
 // src/services/auth/JWTService.ts
 var import_jsonwebtoken = __toESM(require("jsonwebtoken"));
@@ -3170,6 +5249,7 @@ var JWTServiceImpl = class {
 };
 
 // src/services/auth/LockoutService.ts
+init_LoginAttempt();
 var LockoutService = class _LockoutService {
   constructor() {
     this.attempts = /* @__PURE__ */ new Map();
@@ -3551,7 +5631,11 @@ var AuthService = class _AuthService {
   }
 };
 
+// src/controllers/auth.ts
+init_repositories();
+
 // src/middleware/authenticate.ts
+init_repositories();
 var lastActiveTouchCache = /* @__PURE__ */ new Map();
 function extractToken(req) {
   const authHeader = req.headers.authorization;
@@ -3888,1300 +5972,9 @@ var authController = {
 };
 var auth_default = authController;
 
-// src/services/market-data/TechnicalIndicators.ts
-function calculateSMA(closes, period) {
-  if (!closes || closes.length < period || period <= 0) return void 0;
-  const slice = closes.slice(-period);
-  const sum = slice.reduce((acc, v) => acc + v, 0);
-  return +(sum / period).toFixed(4);
-}
-function calculateRSI(closes, period = 14) {
-  if (!closes || closes.length < period + 1) return void 0;
-  let gains = 0;
-  let losses = 0;
-  for (let i = 1; i <= period; i++) {
-    const diff = closes[i] - closes[i - 1];
-    if (diff >= 0) gains += diff;
-    else losses += Math.abs(diff);
-  }
-  let avgGain = gains / period;
-  let avgLoss = losses / period;
-  for (let i = period + 1; i < closes.length; i++) {
-    const diff = closes[i] - closes[i - 1];
-    const gain = diff >= 0 ? diff : 0;
-    const loss = diff < 0 ? Math.abs(diff) : 0;
-    avgGain = (avgGain * (period - 1) + gain) / period;
-    avgLoss = (avgLoss * (period - 1) + loss) / period;
-  }
-  if (avgLoss === 0) return 100;
-  const rs = avgGain / avgLoss;
-  const rsi = 100 - 100 / (1 + rs);
-  return +rsi.toFixed(1);
-}
-function calculateATR(candles, period = 14) {
-  if (!candles || candles.length < period + 1) return void 0;
-  const trueRanges = [];
-  for (let i = 1; i < candles.length; i++) {
-    const high = candles[i].high;
-    const low = candles[i].low;
-    const prevClose = candles[i - 1].close;
-    const tr = Math.max(
-      high - low,
-      Math.abs(high - prevClose),
-      Math.abs(low - prevClose)
-    );
-    trueRanges.push(tr);
-  }
-  if (trueRanges.length < period) return void 0;
-  let atr = trueRanges.slice(0, period).reduce((acc, v) => acc + v, 0) / period;
-  for (let i = period; i < trueRanges.length; i++) {
-    atr = (atr * (period - 1) + trueRanges[i]) / period;
-  }
-  return +atr.toFixed(4);
-}
-function calculateBollingerBands(closes, period = 20, multiplier = 2) {
-  if (!closes || closes.length < period) return void 0;
-  const slice = closes.slice(-period);
-  const sma = slice.reduce((acc, v) => acc + v, 0) / period;
-  const variance = slice.reduce((acc, v) => acc + Math.pow(v - sma, 2), 0) / period;
-  const stdDev = Math.sqrt(variance);
-  const upper = +(sma + multiplier * stdDev).toFixed(4);
-  const lower = +(sma - multiplier * stdDev).toFixed(4);
-  const middle = +sma.toFixed(4);
-  const widthPercent = middle > 0 ? +((upper - lower) / middle * 100).toFixed(2) : 0;
-  return { upper, middle, lower, widthPercent };
-}
-function calculateMACD(closes, fastPeriod = 12, slowPeriod = 26, signalPeriod = 9) {
-  if (!closes || closes.length < slowPeriod + signalPeriod) return void 0;
-  const macdLine = [];
-  const kFast = 2 / (fastPeriod + 1);
-  const kSlow = 2 / (slowPeriod + 1);
-  let emaFast = closes.slice(0, fastPeriod).reduce((acc, v) => acc + v, 0) / fastPeriod;
-  let emaSlow = closes.slice(0, slowPeriod).reduce((acc, v) => acc + v, 0) / slowPeriod;
-  for (let i = fastPeriod; i < slowPeriod; i++) {
-    emaFast = closes[i] * kFast + emaFast * (1 - kFast);
-  }
-  macdLine.push(emaFast - emaSlow);
-  for (let i = slowPeriod; i < closes.length; i++) {
-    emaFast = closes[i] * kFast + emaFast * (1 - kFast);
-    emaSlow = closes[i] * kSlow + emaSlow * (1 - kSlow);
-    macdLine.push(emaFast - emaSlow);
-  }
-  if (macdLine.length < signalPeriod) return void 0;
-  const kSignal = 2 / (signalPeriod + 1);
-  let signal = macdLine.slice(0, signalPeriod).reduce((acc, v) => acc + v, 0) / signalPeriod;
-  for (let i = signalPeriod; i < macdLine.length; i++) {
-    signal = macdLine[i] * kSignal + signal * (1 - kSignal);
-  }
-  const latestMacd = macdLine[macdLine.length - 1];
-  const histogram = latestMacd - signal;
-  return {
-    value: +latestMacd.toFixed(4),
-    signal: +signal.toFixed(4),
-    histogram: +histogram.toFixed(4)
-  };
-}
-
-// src/services/market-data/CandleEngine.ts
-var CandleEngine = class _CandleEngine {
-  constructor() {
-    this.candleStore = /* @__PURE__ */ new Map();
-    this.timeframeCandleCache = /* @__PURE__ */ new Map();
-    this.priceHistoryStore = /* @__PURE__ */ new Map();
-    this.lastVolumeUsdMap = /* @__PURE__ */ new Map();
-    this.inFlightFetches = /* @__PURE__ */ new Map();
-    this.binanceAlphaSymbols = /* @__PURE__ */ new Map();
-  }
-  registerBinanceAlphaSymbol(symbol, alphaTradeSymbol) {
-    this.binanceAlphaSymbols.set(symbol.toUpperCase(), alphaTradeSymbol);
-  }
-  static getInstance() {
-    if (!_CandleEngine.instance) {
-      _CandleEngine.instance = new _CandleEngine();
-    }
-    return _CandleEngine.instance;
-  }
-  getKey(exchange, marketType, symbol) {
-    return `${exchange}:${marketType}:${symbol.toUpperCase()}`;
-  }
-  getTimeframeTtlMs(tf) {
-    if (tf === "1m") return 25e3;
-    if (tf === "5m" || tf === "15m" || tf === "30m") return 6e4;
-    if (tf === "1h") return 12e4;
-    return 3e5;
-  }
-  getTimeframeStepMs(tf) {
-    switch (tf) {
-      case "1m":
-        return 6e4;
-      case "5m":
-        return 5 * 6e4;
-      case "15m":
-        return 15 * 6e4;
-      case "30m":
-        return 30 * 6e4;
-      case "4h":
-        return 4 * 60 * 6e4;
-      case "1d":
-        return 24 * 60 * 6e4;
-      default:
-        return 60 * 6e4;
-    }
-  }
-  normalizeFetchTimeframe(timeframe) {
-    const tf = timeframe.toLowerCase();
-    if (tf === "1m" || tf === "5m" || tf === "15m" || tf === "30m" || tf === "1h" || tf === "4h" || tf === "1d") {
-      return tf;
-    }
-    return "1h";
-  }
-  async fetchExchangeKlines(exchange, marketType, symbol, tf) {
-    const upperSym = symbol.toUpperCase();
-    const limit = 150;
-    if (exchange === "BINANCE") {
-      const alphaSym = marketType === "SPOT" ? this.binanceAlphaSymbols.get(upperSym) : void 0;
-      if (alphaSym) {
-        const url2 = `https://www.binance.com/bapi/defi/v1/public/alpha-trade/klines?symbol=${encodeURIComponent(alphaSym)}&interval=${tf}&limit=${limit}`;
-        const res2 = await fetch(url2, { signal: AbortSignal.timeout(5e3) });
-        if (res2.ok) {
-          const json = await res2.json();
-          const raw = Array.isArray(json?.data) ? json.data : [];
-          return raw.map((k) => ({
-            time: Number(k[0]),
-            open: parseFloat(k[1]),
-            high: parseFloat(k[2]),
-            low: parseFloat(k[3]),
-            close: parseFloat(k[4]),
-            volume: parseFloat(k[5])
-          }));
-        }
-        return [];
-      }
-      const baseUrl = marketType === "FUTURES" ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines";
-      const url = `${baseUrl}?symbol=${encodeURIComponent(upperSym)}&interval=${tf}&limit=${limit}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
-      if (res.ok) {
-        const raw = await res.json();
-        if (Array.isArray(raw)) {
-          return raw.map((k) => ({
-            time: Number(k[0]),
-            open: parseFloat(k[1]),
-            high: parseFloat(k[2]),
-            low: parseFloat(k[3]),
-            close: parseFloat(k[4]),
-            volume: parseFloat(k[5])
-          }));
-        }
-      }
-      return [];
-    }
-    if (exchange === "BYBIT") {
-      const bybitMap = { "1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": "D" };
-      const interval = bybitMap[tf] || "60";
-      const category = marketType === "FUTURES" ? "linear" : "spot";
-      const url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.retCode === 0 && Array.isArray(json.result?.list)) {
-          return [...json.result.list].reverse().map((k) => ({
-            time: parseInt(k[0], 10),
-            open: parseFloat(k[1]),
-            high: parseFloat(k[2]),
-            low: parseFloat(k[3]),
-            close: parseFloat(k[4]),
-            volume: parseFloat(k[5])
-          }));
-        }
-      }
-      return [];
-    }
-    if (exchange === "OKX") {
-      const okxMap = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H", "1d": "1D" };
-      const bar = okxMap[tf] || "1H";
-      let instId;
-      if (upperSym.endsWith("-SWAP")) {
-        instId = upperSym;
-      } else if (upperSym.includes("-")) {
-        instId = marketType === "FUTURES" ? `${upperSym}-SWAP` : upperSym;
-      } else {
-        const base = upperSym.endsWith("USDT") ? upperSym.slice(0, -4) : upperSym;
-        instId = marketType === "FUTURES" ? `${base}-USDT-SWAP` : `${base}-USDT`;
-      }
-      const url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=${bar}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.code === "0" && Array.isArray(json.data)) {
-          return [...json.data].reverse().map((k) => ({
-            time: parseInt(k[0], 10),
-            open: parseFloat(k[1]),
-            high: parseFloat(k[2]),
-            low: parseFloat(k[3]),
-            close: parseFloat(k[4]),
-            volume: parseFloat(k[5])
-          }));
-        }
-      }
-      return [];
-    }
-    if (exchange === "MEXC") {
-      if (marketType === "FUTURES") {
-        const mexcFutMap = { "1m": "Min1", "5m": "Min5", "15m": "Min15", "30m": "Min30", "1h": "Min60", "4h": "Hour4", "1d": "Day1" };
-        const interval2 = mexcFutMap[tf] || "Min60";
-        const pair = upperSym.includes("_") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}_USDT` : upperSym;
-        const url2 = `https://contract.mexc.com/api/v1/contract/kline/${encodeURIComponent(pair)}?interval=${interval2}`;
-        const res2 = await fetch(url2, { signal: AbortSignal.timeout(5e3) });
-        if (res2.ok) {
-          const json = await res2.json();
-          const d = json?.data;
-          if (json?.success && d && Array.isArray(d.time) && d.time.length > 0) {
-            const len = Math.min(d.time.length, d.open?.length ?? 0, d.close?.length ?? 0);
-            const start = Math.max(0, len - limit);
-            const parsed = [];
-            for (let i = start; i < len; i++) {
-              parsed.push({
-                time: Number(d.time[i]) * 1e3,
-                open: Number(d.open[i]),
-                high: Number(d.high[i]),
-                low: Number(d.low[i]),
-                close: Number(d.close[i]),
-                volume: Number(d.vol?.[i] ?? 0)
-              });
-            }
-            return parsed;
-          }
-        }
-        return [];
-      }
-      const mexcSpotMap = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "60m", "4h": "4h", "1d": "1d" };
-      const interval = mexcSpotMap[tf] || "60m";
-      const url = `https://api.mexc.com/api/v3/klines?symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
-      if (res.ok) {
-        const raw = await res.json();
-        if (Array.isArray(raw)) {
-          return raw.map((k) => ({
-            time: Number(k[0]),
-            open: parseFloat(k[1]),
-            high: parseFloat(k[2]),
-            low: parseFloat(k[3]),
-            close: parseFloat(k[4]),
-            volume: parseFloat(k[5])
-          }));
-        }
-      }
-      return [];
-    }
-    if (exchange === "GATE") {
-      const pair = upperSym.includes("_") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}_USDT` : upperSym;
-      const url = marketType === "FUTURES" ? `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${encodeURIComponent(pair)}&interval=${tf}&limit=100` : `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
-      if (res.ok) {
-        const raw = await res.json();
-        if (Array.isArray(raw)) {
-          return raw.map(
-            (k) => marketType === "FUTURES" ? {
-              time: Number(k.t) * 1e3,
-              open: parseFloat(k.o),
-              high: parseFloat(k.h),
-              low: parseFloat(k.l),
-              close: parseFloat(k.c),
-              volume: parseFloat(k.v || 0)
-            } : {
-              time: Number(k[0]) * 1e3,
-              volume: parseFloat(k[1]),
-              close: parseFloat(k[2]),
-              high: parseFloat(k[3]),
-              low: parseFloat(k[4]),
-              open: parseFloat(k[5])
-            }
-          );
-        }
-      }
-      return [];
-    }
-    if (exchange === "BITGET") {
-      const bitgetFutMap = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H", "1d": "1D" };
-      const bitgetSpotMap = { "1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "4h": "4h", "1d": "1day" };
-      const url = marketType === "FUTURES" ? `https://api.bitget.com/api/v2/mix/market/candles?symbol=${encodeURIComponent(upperSym)}&productType=USDT-FUTURES&granularity=${bitgetFutMap[tf] || "1H"}&limit=100` : `https://api.bitget.com/api/v2/spot/market/candles?symbol=${encodeURIComponent(upperSym)}&granularity=${bitgetSpotMap[tf] || "1h"}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.code === "00000" && Array.isArray(json.data)) {
-          return json.data.map((k) => ({
-            time: parseInt(k[0], 10),
-            open: parseFloat(k[1]),
-            high: parseFloat(k[2]),
-            low: parseFloat(k[3]),
-            close: parseFloat(k[4]),
-            volume: parseFloat(k[5])
-          })).sort((a, b) => a.time - b.time);
-        }
-      }
-      return [];
-    }
-    if (exchange === "KUCOIN") {
-      const kucoinMap = { "1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1hour", "4h": "4hour", "1d": "1day" };
-      const pair = upperSym.includes("-") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}-USDT` : upperSym;
-      const url = `https://api.kucoin.com/api/v1/market/candles?type=${kucoinMap[tf] || "1hour"}&symbol=${encodeURIComponent(pair)}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.code === "200000" && Array.isArray(json.data)) {
-          return [...json.data].slice(0, 100).reverse().map((k) => ({
-            time: parseInt(k[0], 10) * 1e3,
-            open: parseFloat(k[1]),
-            close: parseFloat(k[2]),
-            high: parseFloat(k[3]),
-            low: parseFloat(k[4]),
-            volume: parseFloat(k[5])
-          }));
-        }
-      }
-      return [];
-    }
-    if (exchange === "HYPERLIQUID") {
-      const coin = upperSym.replace(/(USDT|USDC|USD|-PERP)$/, "");
-      const endTime = Date.now();
-      const startTime = endTime - 120 * this.getTimeframeStepMs(tf);
-      const res = await fetch("https://api.hyperliquid.xyz/info", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "candleSnapshot",
-          req: { coin, interval: tf, startTime, endTime }
-        }),
-        signal: AbortSignal.timeout(5e3)
-      });
-      if (res.ok) {
-        const raw = await res.json();
-        if (Array.isArray(raw)) {
-          return raw.map((k) => ({
-            time: Number(k.t),
-            open: parseFloat(k.o),
-            high: parseFloat(k.h),
-            low: parseFloat(k.l),
-            close: parseFloat(k.c),
-            volume: parseFloat(k.v || 0)
-          }));
-        }
-      }
-      return [];
-    }
-    if (exchange === "KRAKEN") {
-      const krakenMap = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440 };
-      const pair = upperSym.replace(/^BTC/, "XBT");
-      const res = await fetch(
-        `https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(pair)}&interval=${krakenMap[tf] || 60}`,
-        { signal: AbortSignal.timeout(5e3) }
-      );
-      if (res.ok) {
-        const json = await res.json();
-        const series = json?.result ? Object.values(json.result).find((v) => Array.isArray(v)) : [];
-        if (Array.isArray(series)) {
-          return series.slice(-120).map((k) => ({
-            time: Number(k[0]) * 1e3,
-            open: parseFloat(k[1]),
-            high: parseFloat(k[2]),
-            low: parseFloat(k[3]),
-            close: parseFloat(k[4]),
-            volume: parseFloat(k[6] || "0")
-          }));
-        }
-      }
-      return [];
-    }
-    if (exchange === "BINGX") {
-      const pair = upperSym.includes("-") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}-USDT` : upperSym;
-      const url = marketType === "FUTURES" ? `https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100` : `https://open-api.bingx.com/openApi/spot/v2/market/kline?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
-      if (res.ok) {
-        const json = await res.json();
-        const list = Array.isArray(json?.data) ? json.data : [];
-        if (list.length > 0) {
-          return list.map(
-            (k) => Array.isArray(k) ? {
-              time: Number(k[0]),
-              open: parseFloat(k[1]),
-              high: parseFloat(k[2]),
-              low: parseFloat(k[3]),
-              close: parseFloat(k[4]),
-              volume: parseFloat(k[5] || "0")
-            } : {
-              time: Number(k.time),
-              open: parseFloat(k.open),
-              high: parseFloat(k.high),
-              low: parseFloat(k.low),
-              close: parseFloat(k.close),
-              volume: parseFloat(k.volume || "0")
-            }
-          ).sort((a, b) => a.time - b.time);
-        }
-      }
-      return [];
-    }
-    return [];
-  }
-  async fetchCandlesForTimeframe(exchange, marketType, symbol, timeframe = "1h") {
-    const baseKey = this.getKey(exchange, marketType, symbol);
-    const tf = this.normalizeFetchTimeframe(timeframe);
-    const cacheKey = `${baseKey}:${tf}`;
-    const cached = this.timeframeCandleCache.get(cacheKey);
-    const ttl = this.getTimeframeTtlMs(tf);
-    if (cached && cached.candles.length >= 2 && Date.now() - cached.fetchedAt < ttl) {
-      return cached.candles;
-    }
-    const existingPromise = this.inFlightFetches.get(cacheKey);
-    if (existingPromise) {
-      return existingPromise;
-    }
-    const promise = (async () => {
-      try {
-        const parsed = await this.fetchExchangeKlines(exchange, marketType, symbol, tf);
-        if (parsed.length > 0) {
-          if (this.timeframeCandleCache.size > 2e3) {
-            const oldestKey = this.timeframeCandleCache.keys().next().value;
-            if (oldestKey) this.timeframeCandleCache.delete(oldestKey);
-          }
-          this.timeframeCandleCache.set(cacheKey, { candles: parsed, fetchedAt: Date.now() });
-          if (tf === "1h") {
-            this.candleStore.set(baseKey, parsed);
-          }
-          return parsed;
-        }
-      } catch (err) {
-        console.warn(`[CandleEngine] Could not fetch ${tf} candles for ${baseKey}:`, err.message);
-      } finally {
-        this.inFlightFetches.delete(cacheKey);
-      }
-      return cached?.candles || [];
-    })();
-    this.inFlightFetches.set(cacheKey, promise);
-    return promise;
-  }
-  async loadInitialCandles(exchange, marketType, symbol) {
-    const key = this.getKey(exchange, marketType, symbol);
-    const existing = this.candleStore.get(key);
-    if (existing && existing.length >= 10) return;
-    await this.fetchCandlesForTimeframe(exchange, marketType, symbol, "1h");
-  }
-  async getCandlesForTimeframeAsync(exchange, marketType, symbol, timeframe = "1h", count = 60) {
-    const tf = timeframe.toLowerCase();
-    if (tf === "5s" || tf === "15s" || tf === "30s") {
-      return this.getCandlesForTimeframe(exchange, marketType, symbol, tf, count);
-    }
-    const fetched = await this.fetchCandlesForTimeframe(exchange, marketType, symbol, tf);
-    if (fetched.length > 0) {
-      return fetched.slice(-count);
-    }
-    return this.getCandlesForTimeframe(exchange, marketType, symbol, tf, count);
-  }
-  recordPriceUpdate(exchange, marketType, symbol, price, volume = 0, timestamp = Date.now(), volumeUsd, openInterest) {
-    const key = this.getKey(exchange, marketType, symbol);
-    let history = this.priceHistoryStore.get(key);
-    if (!history) {
-      history = [];
-      this.priceHistoryStore.set(key, history);
-    }
-    let tickVolDelta = 0;
-    if (volumeUsd !== void 0 && Number.isFinite(volumeUsd) && volumeUsd > 0) {
-      const prevVol = this.lastVolumeUsdMap.get(key);
-      if (prevVol !== void 0 && volumeUsd > prevVol) {
-        tickVolDelta = volumeUsd - prevVol;
-      }
-      this.lastVolumeUsdMap.set(key, volumeUsd);
-    }
-    const lastPt = history[history.length - 1];
-    if (!lastPt || timestamp - lastPt.time >= 1e3) {
-      history.push({ time: timestamp, price, volumeUsd, volDelta: tickVolDelta, openInterest });
-    } else {
-      lastPt.price = price;
-      if (volumeUsd !== void 0) lastPt.volumeUsd = volumeUsd;
-      if (tickVolDelta > 0) lastPt.volDelta = (lastPt.volDelta ?? 0) + tickVolDelta;
-      if (openInterest !== void 0) lastPt.openInterest = openInterest;
-    }
-    const cutoff = timestamp - 24 * 60 * 60 * 1e3;
-    if (history.length > 900 || history.length > 0 && history[0].time < cutoff) {
-      const recentCutoff = timestamp - 10 * 60 * 1e3;
-      const midCutoff = timestamp - 2 * 60 * 60 * 1e3;
-      const compacted = [];
-      let lastBucket = -1;
-      for (let i = 0; i < history.length; i++) {
-        const pt = history[i];
-        if (pt.time < cutoff) continue;
-        if (pt.time >= recentCutoff) {
-          compacted.push(pt);
-        } else {
-          const step = pt.time >= midCutoff ? 6e4 : 3e5;
-          const bucket = Math.floor(pt.time / step);
-          if (bucket !== lastBucket) {
-            compacted.push({ ...pt });
-            lastBucket = bucket;
-          } else {
-            const tail = compacted[compacted.length - 1];
-            tail.price = pt.price;
-            tail.time = pt.time;
-            if (pt.volumeUsd !== void 0) tail.volumeUsd = pt.volumeUsd;
-            if (pt.volDelta) tail.volDelta = (tail.volDelta ?? 0) + pt.volDelta;
-            if (pt.openInterest !== void 0) tail.openInterest = pt.openInterest;
-          }
-        }
-      }
-      this.priceHistoryStore.set(key, compacted);
-    }
-    const candles = this.candleStore.get(key);
-    if (!candles) {
-      return;
-    }
-    const intervalMs = 60 * 60 * 1e3;
-    const candleBucket = Math.floor(timestamp / intervalMs) * intervalMs;
-    const lastCandle = candles[candles.length - 1];
-    if (lastCandle && lastCandle.time === candleBucket) {
-      lastCandle.high = Math.max(lastCandle.high, price);
-      lastCandle.low = Math.min(lastCandle.low, price);
-      lastCandle.close = price;
-      lastCandle.volume = (lastCandle.volume || 0) + volume;
-    } else if (!lastCandle || timestamp > lastCandle.time) {
-      candles.push({
-        time: candleBucket,
-        open: lastCandle ? lastCandle.close : price,
-        high: price,
-        low: price,
-        close: price,
-        volume
-      });
-      if (candles.length > 250) candles.shift();
-    }
-  }
-  getCandles(exchange, marketType, symbol, count = 60) {
-    const key = this.getKey(exchange, marketType, symbol);
-    const candles = this.candleStore.get(key);
-    if (!candles || candles.length === 0) {
-      this.loadInitialCandles(exchange, marketType, symbol);
-      return this.buildCandlesFromHistory(key, 60 * 60 * 1e3, count);
-    }
-    return candles.slice(-count);
-  }
-  getCandlesForTimeframe(exchange, marketType, symbol, timeframe = "1h", count = 60) {
-    const key = this.getKey(exchange, marketType, symbol);
-    const tf = timeframe.toLowerCase();
-    const subHourMs = {
-      "5s": 5 * 1e3,
-      "15s": 15 * 1e3,
-      "30s": 30 * 1e3,
-      "1m": 60 * 1e3,
-      "5m": 5 * 60 * 1e3,
-      "15m": 15 * 60 * 1e3,
-      "30m": 30 * 60 * 1e3
-    };
-    if (subHourMs[tf]) {
-      const fromHistory = this.buildCandlesFromHistory(key, subHourMs[tf], count);
-      if (fromHistory.length >= 2) return fromHistory;
-      return this.getCandles(exchange, marketType, symbol, count);
-    }
-    const base = this.getCandles(exchange, marketType, symbol, 250);
-    if (tf === "1h" || base.length === 0) {
-      return base.slice(-count);
-    }
-    const bucketMs = tf === "4h" ? 4 * 60 * 60 * 1e3 : tf === "1d" ? 24 * 60 * 60 * 1e3 : 60 * 60 * 1e3;
-    const aggregated = [];
-    for (const c of base) {
-      const bucket = Math.floor(c.time / bucketMs) * bucketMs;
-      const last = aggregated[aggregated.length - 1];
-      if (last && last.time === bucket) {
-        last.high = Math.max(last.high, c.high);
-        last.low = Math.min(last.low, c.low);
-        last.close = c.close;
-        last.volume += c.volume;
-      } else {
-        aggregated.push({
-          time: bucket,
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-          volume: c.volume
-        });
-      }
-    }
-    return aggregated.slice(-count);
-  }
-  buildCandlesFromHistory(key, intervalMs, count) {
-    const history = this.priceHistoryStore.get(key);
-    if (!history || history.length === 0) return [];
-    const result = [];
-    for (const pt of history) {
-      const bucket = Math.floor(pt.time / intervalMs) * intervalMs;
-      const last = result[result.length - 1];
-      if (last && last.time === bucket) {
-        last.high = Math.max(last.high, pt.price);
-        last.low = Math.min(last.low, pt.price);
-        last.close = pt.price;
-      } else {
-        result.push({
-          time: bucket,
-          open: last ? last.close : pt.price,
-          high: pt.price,
-          low: pt.price,
-          close: pt.price,
-          volume: 0
-        });
-      }
-    }
-    return result.slice(-count);
-  }
-  get24hHighLow(exchange, marketType, symbol) {
-    const key = this.getKey(exchange, marketType, symbol);
-    const history = this.priceHistoryStore.get(key);
-    if (!history || history.length === 0) return null;
-    let high = -Infinity;
-    let low = Infinity;
-    for (const p of history) {
-      if (p.price > high) high = p.price;
-      if (p.price < low) low = p.price;
-    }
-    if (!isFinite(high) || !isFinite(low)) return null;
-    return { high, low };
-  }
-  computeIndicators(exchange, marketType, symbol, currentPrice) {
-    const key = this.getKey(exchange, marketType, symbol);
-    const candles = this.candleStore.get(key);
-    if (!candles || candles.length === 0) {
-      return {};
-    }
-    const closes = candles.map((c) => c.close);
-    if (closes.length > 0) {
-      closes[closes.length - 1] = currentPrice;
-    }
-    const rsi = calculateRSI(closes, 14);
-    const atr = calculateATR(candles, 14);
-    const bb = calculateBollingerBands(closes, 20, 2);
-    const macd = calculateMACD(closes, 12, 26, 9);
-    const ma20 = calculateSMA(closes, 20);
-    const ma50 = calculateSMA(closes, 50);
-    const ma200 = calculateSMA(closes, 200);
-    const ma20Distance = ma20 !== void 0 && ma20 > 0 ? +((currentPrice - ma20) / ma20 * 100).toFixed(2) : void 0;
-    const ma50Distance = ma50 !== void 0 && ma50 > 0 ? +((currentPrice - ma50) / ma50 * 100).toFixed(2) : void 0;
-    const ma200Distance = ma200 !== void 0 && ma200 > 0 ? +((currentPrice - ma200) / ma200 * 100).toFixed(2) : void 0;
-    return {
-      rsi,
-      atr,
-      bbWidth: bb?.widthPercent,
-      ma20Distance,
-      ma50Distance,
-      ma200Distance,
-      macd
-    };
-  }
-  computeTimeframeChanges(exchange, marketType, symbol, currentPrice, change24h) {
-    const key = this.getKey(exchange, marketType, symbol);
-    const history = this.priceHistoryStore.get(key);
-    const now = Date.now();
-    const getExactChange = (ms) => {
-      if (history && history.length >= 2) {
-        const targetTime = now - ms;
-        const oldest = history[0];
-        const span = now - oldest.time;
-        const minRequiredSpan = Math.min(ms * 0.2, 5e3);
-        if (span >= minRequiredSpan) {
-          let closest = history[0];
-          let minDiff = Math.abs(closest.time - targetTime);
-          for (let i = 1; i < history.length; i++) {
-            const diff = Math.abs(history[i].time - targetTime);
-            if (diff < minDiff) {
-              minDiff = diff;
-              closest = history[i];
-            }
-          }
-          if (closest && closest.price > 0) {
-            return +((currentPrice - closest.price) / closest.price * 100).toFixed(2);
-          }
-        }
-      }
-      if (ms >= 60 * 60 * 1e3) {
-        const candles = this.candleStore.get(key);
-        if (candles && candles.length >= 2) {
-          const targetTime = now - ms;
-          let closest = candles[0];
-          let minDiff = Math.abs(closest.time - targetTime);
-          for (let i = 1; i < candles.length; i++) {
-            const diff = Math.abs(candles[i].time - targetTime);
-            if (diff < minDiff) {
-              minDiff = diff;
-              closest = candles[i];
-            }
-          }
-          if (closest && closest.open > 0) {
-            return +((currentPrice - closest.open) / closest.open * 100).toFixed(2);
-          }
-        }
-      }
-      return void 0;
-    };
-    return {
-      "5s": getExactChange(5 * 1e3),
-      "15s": getExactChange(15 * 1e3),
-      "30s": getExactChange(30 * 1e3),
-      "1m": getExactChange(60 * 1e3),
-      "5m": getExactChange(5 * 60 * 1e3),
-      "15m": getExactChange(15 * 60 * 1e3),
-      "30m": getExactChange(30 * 60 * 1e3),
-      "1h": getExactChange(60 * 60 * 1e3),
-      "4h": getExactChange(4 * 60 * 60 * 1e3),
-      "1d": +change24h.toFixed(2)
-    };
-  }
-  computeVolumesByTimeframe(exchange, marketType, symbol, volume24hUsd) {
-    if (!Number.isFinite(volume24hUsd) || volume24hUsd <= 0) {
-      return {};
-    }
-    const dayMs = 24 * 60 * 60 * 1e3;
-    const scale = (ms) => Math.round(volume24hUsd * ms / dayMs);
-    const key = this.getKey(exchange, marketType, symbol);
-    const history = this.priceHistoryStore.get(key);
-    const now = Date.now();
-    const getRollingVol = (ms) => {
-      if (history && history.length >= 2) {
-        const oldest = history[0];
-        const span = now - oldest.time;
-        if (span >= Math.min(ms * 0.5, 3e4)) {
-          const cutoff = now - ms;
-          let sum = 0;
-          for (let i = history.length - 1; i >= 0; i--) {
-            const pt = history[i];
-            if (pt.time < cutoff) break;
-            if (pt.volDelta && pt.volDelta > 0) sum += pt.volDelta;
-          }
-          if (sum > 0) {
-            const covered = Math.min(span, ms);
-            const extrapolated = covered < ms ? sum * ms / covered : sum;
-            return Math.round(extrapolated);
-          }
-        }
-      }
-      return scale(ms);
-    };
-    return {
-      "5s": getRollingVol(5 * 1e3),
-      "15s": getRollingVol(15 * 1e3),
-      "30s": getRollingVol(30 * 1e3),
-      "1m": getRollingVol(60 * 1e3),
-      "5m": getRollingVol(5 * 60 * 1e3),
-      "15m": getRollingVol(15 * 60 * 1e3),
-      "30m": getRollingVol(30 * 60 * 1e3),
-      "1h": getRollingVol(60 * 60 * 1e3),
-      "4h": getRollingVol(4 * 60 * 60 * 1e3),
-      "1d": Math.round(volume24hUsd)
-    };
-  }
-  computeOiChangesByTimeframe(exchange, marketType, symbol, currentOi) {
-    if (currentOi === void 0 || !Number.isFinite(currentOi) || currentOi <= 0) {
-      return void 0;
-    }
-    const key = this.getKey(exchange, marketType, symbol);
-    const history = this.priceHistoryStore.get(key);
-    if (!history || history.length < 2) return void 0;
-    const now = Date.now();
-    const getOiChange = (ms) => {
-      const targetTime = now - ms;
-      let closest = null;
-      let minDiff = Infinity;
-      for (let i = 0; i < history.length; i++) {
-        const pt = history[i];
-        if (pt.openInterest === void 0 || pt.openInterest <= 0) continue;
-        const diff = Math.abs(pt.time - targetTime);
-        if (diff < minDiff) {
-          minDiff = diff;
-          closest = pt;
-        }
-      }
-      if (!closest || !closest.openInterest || closest.openInterest <= 0) return void 0;
-      if (now - closest.time < ms * 0.5) return void 0;
-      return +((currentOi - closest.openInterest) / closest.openInterest * 100).toFixed(2);
-    };
-    return {
-      "5s": getOiChange(5 * 1e3),
-      "15s": getOiChange(15 * 1e3),
-      "30s": getOiChange(30 * 1e3),
-      "1m": getOiChange(60 * 1e3),
-      "5m": getOiChange(5 * 60 * 1e3),
-      "15m": getOiChange(15 * 60 * 1e3),
-      "30m": getOiChange(30 * 60 * 1e3),
-      "1h": getOiChange(60 * 60 * 1e3),
-      "4h": getOiChange(4 * 60 * 60 * 1e3),
-      "1d": getOiChange(24 * 60 * 60 * 1e3)
-    };
-  }
-  getSparkline(exchange, marketType, symbol) {
-    const key = this.getKey(exchange, marketType, symbol);
-    const candles = this.candleStore.get(key);
-    if (candles && candles.length >= 4) {
-      const slice = candles.slice(-16);
-      return slice.map((c) => c.close);
-    }
-    const history = this.priceHistoryStore.get(key);
-    if (history && history.length >= 3) {
-      const maxPts = 16;
-      if (history.length <= maxPts) return history.map((p) => p.price);
-      const step = (history.length - 1) / (maxPts - 1);
-      const out = [];
-      for (let i = 0; i < maxPts; i++) {
-        out.push(history[Math.round(i * step)].price);
-      }
-      return out;
-    }
-    return void 0;
-  }
-};
-
-// src/config/index.ts
-function readEnv(name) {
-  return process.env[name];
-}
-function readInt(name, fallback) {
-  const raw = readEnv(name);
-  if (!raw) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-var config = {
-  env: readEnv("NODE_ENV") || "development",
-  port: readInt("PORT", 3002),
-  cache: {
-    tickerTtlSeconds: readInt("TICKER_TTL_SECONDS", 120),
-    orderBookTtlSeconds: readInt("ORDERBOOK_TTL_SECONDS", 120),
-    tradeTtlSeconds: readInt("TRADE_TTL_SECONDS", 60)
-  }
-};
-
-// src/utils/symbolParser.ts
-var KNOWN_QUOTES = [
-  "USDT",
-  "USDC",
-  "FDUSD",
-  "TUSD",
-  "BUSD",
-  "USDE",
-  "USD1",
-  "PYUSD",
-  "EURC",
-  "USD",
-  "DAI",
-  "BTC",
-  "ETH",
-  "BNB",
-  "SOL",
-  "EUR",
-  "TRY",
-  "GBP",
-  "JPY",
-  "BRL",
-  "ARS"
-];
-function parseSymbolPair(raw) {
-  const cleaned = raw.toUpperCase().replace(/-SWAP$/i, "").replace(/-PERP$/i, "").replace(/PERP$/i, "").trim();
-  const delimMatch = cleaned.match(/^([A-Z0-9]+)[-_/ ]([A-Z0-9]+)$/);
-  if (delimMatch) {
-    const baseAsset = delimMatch[1];
-    const quoteAsset = delimMatch[2];
-    return {
-      symbol: `${baseAsset}${quoteAsset}`,
-      baseAsset,
-      quoteAsset
-    };
-  }
-  for (const quote of KNOWN_QUOTES) {
-    if (cleaned.length > quote.length && cleaned.endsWith(quote)) {
-      const baseAsset = cleaned.slice(0, -quote.length);
-      return {
-        symbol: cleaned,
-        baseAsset,
-        quoteAsset: quote
-      };
-    }
-  }
-  return {
-    symbol: cleaned,
-    baseAsset: cleaned,
-    quoteAsset: "USDT"
-  };
-}
-function computeSpreadPercent(bid, ask) {
-  if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0 || ask < bid) {
-    return void 0;
-  }
-  return +((ask - bid) / bid * 100).toFixed(4);
-}
-
-// src/services/market-data/MarketStateService.ts
-var MarketStateService = class _MarketStateService {
-  constructor() {
-    this.tickerKeys = /* @__PURE__ */ new Set();
-    this.orderBookKeys = /* @__PURE__ */ new Set();
-    this.tradeKeys = /* @__PURE__ */ new Set();
-    this.tickersCache = /* @__PURE__ */ new Map();
-    this.orderBooksCache = /* @__PURE__ */ new Map();
-    this.tradesCache = /* @__PURE__ */ new Map();
-    this.blacklistCache = [];
-    this.blacklistLoadedAt = 0;
-    this.blacklistRefreshInFlight = null;
-    this.BLACKLIST_TTL_MS = 5e3;
-    this.candleEngine = CandleEngine.getInstance();
-    blacklist_default.onChange(() => this.invalidateBlacklistCache());
-  }
-  static getInstance() {
-    if (!_MarketStateService.instance) {
-      _MarketStateService.instance = new _MarketStateService();
-    }
-    return _MarketStateService.instance;
-  }
-  getKey(exchange, marketType, symbol) {
-    return `${exchange}:${marketType}:${symbol.toUpperCase()}`;
-  }
-  async updateTicker(ticker) {
-    if (await this.isBlacklisted(ticker.symbol, ticker.exchange, ticker.category)) {
-      return;
-    }
-    const key = this.getKey(ticker.exchange, ticker.marketType, ticker.symbol);
-    if (ticker.category === "CRYPTO") {
-      const parsed = parseSymbolPair(ticker.symbol);
-      ticker.baseAsset = parsed.baseAsset;
-      ticker.quoteAsset = parsed.quoteAsset;
-    }
-    this.candleEngine.recordPriceUpdate(
-      ticker.exchange,
-      ticker.marketType,
-      ticker.symbol,
-      ticker.lastPrice,
-      ticker.volume24h,
-      ticker.timestamp,
-      ticker.volumeUsd,
-      ticker.openInterest
-    );
-    if (ticker.spreadPercent === void 0) {
-      const ob = this.orderBooksCache.get(key);
-      if (ob && ob.spreadPercent > 0) {
-        ticker.spreadPercent = ob.spreadPercent;
-      }
-    }
-    if (!ticker.volumesByTimeframe) {
-      ticker.volumesByTimeframe = this.candleEngine.computeVolumesByTimeframe(
-        ticker.exchange,
-        ticker.marketType,
-        ticker.symbol,
-        ticker.volumeUsd
-      );
-    }
-    if (ticker.openInterest !== void 0 && !ticker.oiChangesByTimeframe) {
-      ticker.oiChangesByTimeframe = this.candleEngine.computeOiChangesByTimeframe(
-        ticker.exchange,
-        ticker.marketType,
-        ticker.symbol,
-        ticker.openInterest
-      );
-    }
-    if (!ticker.sparkline) {
-      ticker.sparkline = this.candleEngine.getSparkline(
-        ticker.exchange,
-        ticker.marketType,
-        ticker.symbol
-      );
-    }
-    this.tickerKeys.add(key);
-    this.tickersCache.set(key, ticker);
-  }
-  async updateOrderBook(orderBook) {
-    if (await this.isBlacklisted(orderBook.symbol, orderBook.exchange)) {
-      return;
-    }
-    const key = this.getKey(orderBook.exchange, orderBook.marketType, orderBook.symbol);
-    this.orderBookKeys.add(key);
-    this.orderBooksCache.set(key, orderBook);
-  }
-  async addTrade(trade) {
-    if (await this.isBlacklisted(trade.symbol, trade.exchange)) {
-      return;
-    }
-    const key = this.getKey(trade.exchange, trade.marketType, trade.symbol);
-    this.tradeKeys.add(key);
-    let list = this.tradesCache.get(key);
-    if (!list) {
-      list = [];
-      this.tradesCache.set(key, list);
-    }
-    list.unshift(trade);
-    if (list.length > 300) list.length = 300;
-  }
-  invalidateBlacklistCache() {
-    this.blacklistLoadedAt = 0;
-  }
-  async getCachedBlacklist() {
-    const now = Date.now();
-    if (now - this.blacklistLoadedAt < this.BLACKLIST_TTL_MS) {
-      return this.blacklistCache;
-    }
-    if (!this.blacklistRefreshInFlight) {
-      this.blacklistRefreshInFlight = blacklist_default.findAll().then((rows) => {
-        this.blacklistCache = rows;
-        this.blacklistLoadedAt = Date.now();
-        return rows;
-      }).finally(() => {
-        this.blacklistRefreshInFlight = null;
-      });
-    }
-    return this.blacklistRefreshInFlight;
-  }
-  async isBlacklisted(symbol, exchange, category) {
-    const blacklist = await this.getCachedBlacklist();
-    if (blacklist.length === 0) return false;
-    return this.matchesBlacklist(blacklist, symbol, exchange, category);
-  }
-  matchesBlacklist(blacklist, symbol, exchange, category) {
-    for (const b of blacklist) {
-      if (b.symbol && symbol) {
-        if (b.symbol.toUpperCase() === symbol.toUpperCase() && (!b.exchange || b.exchange === exchange)) {
-          return true;
-        }
-        continue;
-      }
-      if (b.exchange && !b.symbol && b.exchange === exchange) {
-        return true;
-      }
-      if (b.category && !b.symbol && category && b.category === category) {
-        return true;
-      }
-    }
-    return false;
-  }
-  freshnessThresholds(category) {
-    if (category === "STOCKS") return { staleMs: 35e3, deadMs: 9e4 };
-    return { staleMs: 6e3, deadMs: 3e4 };
-  }
-  enrichFreshness(t) {
-    const age = Date.now() - t.timestamp;
-    const { staleMs, deadMs } = this.freshnessThresholds(t.category);
-    let dataFreshness = "LIVE";
-    let isLive = true;
-    if (age > deadMs) {
-      dataFreshness = "DISCONNECTED";
-      isLive = false;
-    } else if (age > staleMs) {
-      dataFreshness = "STALE";
-      isLive = false;
-    }
-    return { ...t, dataFreshness, isLive };
-  }
-  async getAllTickers() {
-    if (this.tickersCache.size === 0) return [];
-    const now = Date.now();
-    const ttlMs = config.cache.tickerTtlSeconds * 1e3;
-    const result = [];
-    for (const [key, t] of this.tickersCache.entries()) {
-      if (now - t.timestamp > ttlMs) {
-        this.tickersCache.delete(key);
-        this.tickerKeys.delete(key);
-        continue;
-      }
-      result.push(this.enrichFreshness(t));
-    }
-    return result;
-  }
-  async getTicker(exchange, marketType, symbol) {
-    const key = this.getKey(exchange, marketType, symbol);
-    const cached = this.tickersCache.get(key);
-    if (!cached) {
-      this.tickerKeys.delete(key);
-      return void 0;
-    }
-    return this.enrichFreshness(cached);
-  }
-  async getOrderBook(exchange, marketType, symbol) {
-    const key = this.getKey(exchange, marketType, symbol);
-    const cached = this.orderBooksCache.get(key);
-    if (!cached) {
-      this.orderBookKeys.delete(key);
-      return void 0;
-    }
-    return cached;
-  }
-  async getTrades(exchange, marketType, symbol) {
-    const key = this.getKey(exchange, marketType, symbol);
-    const cached = this.tradesCache.get(key);
-    if (!cached) {
-      this.tradeKeys.delete(key);
-      return [];
-    }
-    return cached;
-  }
-  getCandles(exchange, marketType, symbol, count = 60, timeframe = "1h") {
-    return this.candleEngine.getCandlesForTimeframe(exchange, marketType, symbol, timeframe, count);
-  }
-  async getCandlesAsync(exchange, marketType, symbol, count = 60, timeframe = "1h") {
-    return this.candleEngine.getCandlesForTimeframeAsync(exchange, marketType, symbol, timeframe, count);
-  }
-  async filterTickers(filters) {
-    const allTickers = await this.getAllTickers();
-    let list = allTickers;
-    if (filters.hideBlacklisted) {
-      const blacklist = await blacklist_default.findAll();
-      if (blacklist.length > 0) {
-        list = list.filter((t) => !this.matchesBlacklist(blacklist, t.symbol, t.exchange, t.category));
-      }
-    }
-    if (filters.searchQuery) {
-      const q = filters.searchQuery.toUpperCase().trim();
-      list = list.filter((t) => t.symbol.includes(q) || t.baseAsset.includes(q));
-    }
-    if (filters.category && filters.category !== "ALL") {
-      list = list.filter((t) => t.category === filters.category);
-    }
-    const normalizeBase = (t) => {
-      let raw = (t.baseAsset || t.symbol || "").toUpperCase().trim();
-      raw = raw.replace(/(-USDT-SWAP|-USD-SWAP|-SWAP|-PERP|_PERP|PERP|_USDT|-USDT|_USDC|-USDC|-USD|_USD|USDT|USDC|FDUSD|USD1)$/i, "") || raw;
-      raw = raw.replace(/^(1000000|100000|10000|1000|100|1M)(?=[A-Z]{2,})/, "");
-      if (raw === "XBT") raw = "BTC";
-      return raw;
-    };
-    if (filters.requiredVenues && filters.requiredVenues.length > 0) {
-      const requiredKeys = new Set(filters.requiredVenues.map((v) => `${v.exchange}:${v.marketType}`));
-      const matchMode = filters.venueMatchMode ?? "ALL";
-      if (matchMode === "ALL" && filters.requiredVenues.length > 1) {
-        const basesByVenue = /* @__PURE__ */ new Map();
-        for (const v of filters.requiredVenues) {
-          basesByVenue.set(`${v.exchange}:${v.marketType}`, /* @__PURE__ */ new Set());
-        }
-        for (const t of list) {
-          const bucket = basesByVenue.get(`${t.exchange}:${t.marketType}`);
-          if (bucket) bucket.add(normalizeBase(t));
-        }
-        const sets = Array.from(basesByVenue.values());
-        const commonBases = /* @__PURE__ */ new Set();
-        if (sets.length > 0) {
-          const [first, ...rest] = sets;
-          first.forEach((base) => {
-            if (rest.every((s) => s.has(base))) commonBases.add(base);
-          });
-        }
-        list = list.filter(
-          (t) => requiredKeys.has(`${t.exchange}:${t.marketType}`) && commonBases.has(normalizeBase(t))
-        );
-      } else {
-        list = list.filter((t) => requiredKeys.has(`${t.exchange}:${t.marketType}`));
-      }
-      if (filters.marketType && filters.marketType !== "ALL") {
-        list = list.filter((t) => t.marketType === filters.marketType);
-      }
-    } else {
-      if (filters.marketType && filters.marketType !== "ALL") {
-        list = list.filter((t) => t.marketType === filters.marketType);
-      }
-      if (filters.exchanges && filters.exchanges.length > 0) {
-        list = list.filter((t) => filters.exchanges.includes(t.exchange));
-      }
-    }
-    if (filters.excludedExchanges && filters.excludedExchanges.length > 0) {
-      const excludedExSet = new Set(filters.excludedExchanges);
-      const excludedBaseAssets = /* @__PURE__ */ new Set();
-      for (const t of allTickers) {
-        if (excludedExSet.has(t.exchange)) {
-          excludedBaseAssets.add(normalizeBase(t));
-        }
-      }
-      list = list.filter((t) => !excludedExSet.has(t.exchange) && !excludedBaseAssets.has(normalizeBase(t)));
-    }
-    if (filters.quoteAssets && filters.quoteAssets.length > 0) {
-      const quoteSet = new Set(filters.quoteAssets.map((q) => q.toUpperCase()));
-      list = list.filter((t) => quoteSet.has((t.quoteAsset || "").toUpperCase()));
-    }
-    if (filters.symbols && filters.symbols.length > 0) {
-      const symbolSet = new Set(filters.symbols.map((s) => s.toUpperCase()));
-      list = list.filter((t) => symbolSet.has(t.symbol.toUpperCase()));
-    }
-    if (filters.excludedSymbols && filters.excludedSymbols.length > 0) {
-      const excludedSymSet = new Set(filters.excludedSymbols.map((s) => s.toUpperCase()));
-      list = list.filter((t) => !excludedSymSet.has(t.symbol.toUpperCase()) && !excludedSymSet.has(t.baseAsset.toUpperCase()));
-    }
-    if (filters.priceMin !== void 0) {
-      list = list.filter((t) => t.lastPrice >= filters.priceMin);
-    }
-    if (filters.priceMax !== void 0) {
-      list = list.filter((t) => t.lastPrice <= filters.priceMax);
-    }
-    const changeTf = filters.changeTimeframe || filters.timeframe || "1d";
-    if (filters.changeMin !== void 0 || filters.changeMax !== void 0) {
-      const dir = filters.changeDirection ?? "ANY";
-      const hasNegativeBound = filters.changeMin !== void 0 && filters.changeMin < 0 || filters.changeMax !== void 0 && filters.changeMax < 0;
-      list = list.filter((t) => {
-        const ch = t.changesByTimeframe && t.changesByTimeframe[changeTf] !== void 0 ? t.changesByTimeframe[changeTf] : t.percentageChange;
-        if (dir === "UP") {
-          if (ch <= 0) return false;
-          if (filters.changeMin !== void 0 && ch < filters.changeMin) return false;
-          if (filters.changeMax !== void 0 && ch > filters.changeMax) return false;
-          return true;
-        }
-        if (dir === "DOWN") {
-          if (ch >= 0) return false;
-          const mag = hasNegativeBound ? ch : Math.abs(ch);
-          if (filters.changeMin !== void 0 && mag < filters.changeMin) return false;
-          if (filters.changeMax !== void 0 && mag > filters.changeMax) return false;
-          return true;
-        }
-        const val = hasNegativeBound ? ch : Math.abs(ch);
-        if (filters.changeMin !== void 0 && val < filters.changeMin) return false;
-        if (filters.changeMax !== void 0 && val > filters.changeMax) return false;
-        return true;
-      });
-    }
-    const volTf = filters.volumeTimeframe || "1d";
-    if (filters.volumeMinUsd !== void 0) {
-      list = list.filter((t) => {
-        const vol = t.volumesByTimeframe && t.volumesByTimeframe[volTf] !== void 0 ? t.volumesByTimeframe[volTf] : t.volumeUsd;
-        return vol >= filters.volumeMinUsd;
-      });
-    }
-    if (filters.volumeMaxUsd !== void 0) {
-      list = list.filter((t) => {
-        const vol = t.volumesByTimeframe && t.volumesByTimeframe[volTf] !== void 0 ? t.volumesByTimeframe[volTf] : t.volumeUsd;
-        return vol <= filters.volumeMaxUsd;
-      });
-    }
-    if (filters.spreadMin !== void 0) {
-      list = list.filter((t) => t.spreadPercent !== void 0 && t.spreadPercent >= filters.spreadMin);
-    }
-    if (filters.spreadMax !== void 0) {
-      list = list.filter((t) => t.spreadPercent !== void 0 && t.spreadPercent <= filters.spreadMax);
-    }
-    if (filters.fundingRateMin !== void 0) {
-      list = list.filter((t) => t.fundingRate !== void 0 && t.fundingRate * 100 >= filters.fundingRateMin);
-    }
-    if (filters.fundingRateMax !== void 0) {
-      list = list.filter((t) => t.fundingRate !== void 0 && t.fundingRate * 100 <= filters.fundingRateMax);
-    }
-    const oiTf = filters.oiChangeTimeframe || "1h";
-    if (filters.oiChangeMin !== void 0) {
-      list = list.filter((t) => t.oiChangesByTimeframe?.[oiTf] !== void 0 && t.oiChangesByTimeframe[oiTf] >= filters.oiChangeMin);
-    }
-    if (filters.oiChangeMax !== void 0) {
-      list = list.filter((t) => t.oiChangesByTimeframe?.[oiTf] !== void 0 && t.oiChangesByTimeframe[oiTf] <= filters.oiChangeMax);
-    }
-    const sortField = filters.sortBy || "volumeUsd";
-    const order = filters.sortOrder === "asc" ? 1 : -1;
-    list.sort((a, b) => {
-      let vA = a[sortField];
-      let vB = b[sortField];
-      if (sortField === "percentageChange" && filters.timeframe && a.changesByTimeframe && b.changesByTimeframe) {
-        vA = a.changesByTimeframe[filters.timeframe] ?? a.percentageChange;
-        vB = b.changesByTimeframe[filters.timeframe] ?? b.percentageChange;
-      }
-      if (vA === void 0 || vA === null) return 1;
-      if (vB === void 0 || vB === null) return -1;
-      if (typeof vA === "string") return order * vA.localeCompare(vB);
-      return order * (vA - vB);
-    });
-    return list;
-  }
-};
+// src/services/market.ts
+init_repositories();
+init_MarketStateService();
 
 // src/services/market-data/WhaleTracerService.ts
 var HL_INFO_URL = "https://api.hyperliquid.xyz/info";
@@ -5196,19 +5989,32 @@ var WhaleTracerService = class _WhaleTracerService {
     return _WhaleTracerService.instance;
   }
   async getWhaleTrades(symbol, minVolumeUsd = 1e4) {
-    const coin = normalizeCoin(symbol);
+    const baseCoin = normalizeCoin(symbol).replace(/^(1000000|100000|10000|1000|100|1M)(?=[A-Z]{2,})/, "");
+    const candidates = baseCoin.startsWith("K") ? [baseCoin] : [baseCoin, `k${baseCoin}`];
+    let coin = baseCoin;
     try {
-      const res = await fetch(HL_INFO_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "recentTrades", coin }),
-        signal: AbortSignal.timeout(6e3)
-      });
-      if (!res.ok) {
-        return { coin, trades: [], note: `On-chain feed returned HTTP ${res.status} for ${coin}` };
+      let raw = [];
+      let lastStatus = 200;
+      for (const candidate of candidates) {
+        const res = await fetch(HL_INFO_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "recentTrades", coin: candidate }),
+          signal: AbortSignal.timeout(6e3)
+        });
+        lastStatus = res.status;
+        if (!res.ok) continue;
+        const parsed = await res.json();
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          raw = parsed;
+          coin = candidate;
+          break;
+        }
       }
-      const raw = await res.json();
-      if (!Array.isArray(raw) || raw.length === 0) {
+      if (raw.length === 0 && lastStatus !== 200) {
+        return { coin, trades: [], note: `On-chain feed returned HTTP ${lastStatus} for ${coin}` };
+      }
+      if (raw.length === 0) {
         return {
           coin,
           trades: [],
@@ -5349,6 +6155,7 @@ var WhaleTracerService = class _WhaleTracerService {
 };
 
 // src/services/market-data/ExchangeFlowService.ts
+init_MarketStateService();
 var KNOWN_EXCHANGE_WALLETS = {
   "0x28c6c06298d514db089934071355e5743bf21d60": { exchange: "BINANCE", label: "Binance 14", venueType: "CEX" },
   "0x21a31ee1afc51d94c2efccaa2092ad1028285549": { exchange: "BINANCE", label: "Binance 15", venueType: "CEX" },
@@ -5415,8 +6222,10 @@ var TOKEN_BY_ADDR = new Map(
 var ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 var PUBLIC_ETH_RPCS = [
   "https://ethereum-rpc.publicnode.com",
+  "https://eth.drpc.org",
   "https://eth.llamarpc.com",
-  "https://1rpc.io/eth"
+  "https://1rpc.io/eth",
+  "https://rpc.ankr.com/eth"
 ];
 function classifyExchangeFlow(fromAddress, toAddress) {
   const fromWallet = KNOWN_EXCHANGE_WALLETS[fromAddress.toLowerCase()];
@@ -5503,7 +6312,11 @@ var ExchangeFlowService = class _ExchangeFlowService {
   }
   async rpcCall(method, params) {
     let lastErr = null;
-    for (const rpcUrl of PUBLIC_ETH_RPCS) {
+    const orderedRpcs = [
+      this.activeRpc,
+      ...PUBLIC_ETH_RPCS.filter((u) => u !== this.activeRpc)
+    ];
+    for (const rpcUrl of orderedRpcs) {
       try {
         const res = await fetch(rpcUrl, {
           method: "POST",
@@ -5530,69 +6343,88 @@ var ExchangeFlowService = class _ExchangeFlowService {
     }
     throw lastErr || new Error("All public Ethereum RPC endpoints failed");
   }
+  async fetchTokenLogs(fromBlock, toBlock, addresses) {
+    const query = (start, end) => this.rpcCall("eth_getLogs", [
+      {
+        fromBlock: `0x${start.toString(16)}`,
+        toBlock: `0x${end.toString(16)}`,
+        address: addresses,
+        topics: [ERC20_TRANSFER_TOPIC]
+      }
+    ]);
+    try {
+      const res = await query(fromBlock, toBlock);
+      return Array.isArray(res.result) ? res.result : [];
+    } catch {
+      const smallerFrom = Math.max(fromBlock, toBlock - 3);
+      try {
+        const res = await query(smallerFrom, toBlock);
+        return Array.isArray(res.result) ? res.result : [];
+      } catch {
+        return [];
+      }
+    }
+  }
   async refreshFromChain() {
     try {
       const { result: blockHex } = await this.rpcCall("eth_blockNumber", []);
       const latest = parseInt(blockHex, 16);
       if (!Number.isFinite(latest) || latest <= 0) return;
-      const scanSpan = 18;
+      const scanSpan = 8;
       const fromBlock = Math.max(1, latest - scanSpan);
-      const fromHex = `0x${fromBlock.toString(16)}`;
       const toHex = `0x${latest.toString(16)}`;
+      const stableAddresses = TRACKED_ERC20_TOKENS.filter((t) => t.isStablecoin).map((t) => t.address);
+      const otherAddresses = TRACKED_ERC20_TOKENS.filter((t) => !t.isStablecoin).map((t) => t.address);
       const now = Date.now();
-      const [logsRes, latestBlockRes, priceMap] = await Promise.all([
-        this.rpcCall("eth_getLogs", [
-          {
-            fromBlock: fromHex,
-            toBlock: toHex,
-            address: TRACKED_ERC20_TOKENS.map((t) => t.address),
-            topics: [ERC20_TRANSFER_TOPIC]
-          }
-        ]).catch(() => null),
+      const [stableLogs, otherLogs, block0, block1, priceMap] = await Promise.all([
+        this.fetchTokenLogs(fromBlock, latest, stableAddresses),
+        this.fetchTokenLogs(fromBlock, latest, otherAddresses),
         this.rpcCall("eth_getBlockByNumber", [toHex, true]).catch(() => null),
+        latest > 1 ? this.rpcCall("eth_getBlockByNumber", [`0x${(latest - 1).toString(16)}`, true]).catch(() => null) : Promise.resolve(null),
         this.buildPriceMap()
       ]);
-      if (logsRes && Array.isArray(logsRes.result)) {
-        for (const log of logsRes.result) {
-          const token = TOKEN_BY_ADDR.get(String(log.address || "").toLowerCase());
-          if (!token || !Array.isArray(log.topics) || log.topics.length < 3) continue;
-          const fromAddr = topicToAddress(log.topics[1]);
-          const toAddr = topicToAddress(log.topics[2]);
-          const classified = classifyExchangeFlow(fromAddr, toAddr);
-          if (!classified) continue;
-          const amount = decodeUint256ToNumber(log.data, token.decimals);
-          if (!Number.isFinite(amount) || amount <= 0) continue;
-          const price = this.getUsdPrice(priceMap, token.symbol, token.fallbackUsd);
-          const amountUsd = amount * price;
-          if (amountUsd < 25e3) continue;
-          const blockNumber = parseInt(log.blockNumber || toHex, 16) || latest;
-          const approxTs = now - Math.max(0, latest - blockNumber) * 12e3;
-          const id = `${log.transactionHash}:${log.logIndex || "0"}`;
-          this.cache.set(id, {
-            id,
-            txHash: log.transactionHash,
-            chain: "ETHEREUM",
-            blockNumber,
-            timestamp: approxTs,
-            asset: token.symbol,
-            isStablecoin: token.isStablecoin,
-            amount: +amount.toFixed(4),
-            amountUsd: Math.round(amountUsd),
-            direction: classified.direction,
-            venueType: classified.venueType,
-            fromAddress: fromAddr,
-            toAddress: toAddr,
-            fromLabel: classified.fromLabel,
-            toLabel: classified.toLabel,
-            exchangeName: classified.exchangeName,
-            explorerUrl: `https://etherscan.io/tx/${log.transactionHash}`
-          });
-        }
+      const allLogs = [...stableLogs, ...otherLogs];
+      for (const log of allLogs) {
+        const token = TOKEN_BY_ADDR.get(String(log.address || "").toLowerCase());
+        if (!token || !Array.isArray(log.topics) || log.topics.length < 3) continue;
+        const fromAddr = topicToAddress(log.topics[1]);
+        const toAddr = topicToAddress(log.topics[2]);
+        const classified = classifyExchangeFlow(fromAddr, toAddr);
+        if (!classified) continue;
+        const amount = decodeUint256ToNumber(log.data, token.decimals);
+        if (!Number.isFinite(amount) || amount <= 0) continue;
+        const price = this.getUsdPrice(priceMap, token.symbol, token.fallbackUsd);
+        const amountUsd = amount * price;
+        if (amountUsd < 25e3) continue;
+        const blockNumber = parseInt(log.blockNumber || toHex, 16) || latest;
+        const approxTs = now - Math.max(0, latest - blockNumber) * 12e3;
+        const id = `${log.transactionHash}:${log.logIndex || "0"}`;
+        this.cache.set(id, {
+          id,
+          txHash: log.transactionHash,
+          chain: "ETHEREUM",
+          blockNumber,
+          timestamp: approxTs,
+          asset: token.symbol,
+          isStablecoin: token.isStablecoin,
+          amount: +amount.toFixed(4),
+          amountUsd: Math.round(amountUsd),
+          direction: classified.direction,
+          venueType: classified.venueType,
+          fromAddress: fromAddr,
+          toAddress: toAddr,
+          fromLabel: classified.fromLabel,
+          toLabel: classified.toLabel,
+          exchangeName: classified.exchangeName,
+          explorerUrl: `https://etherscan.io/tx/${log.transactionHash}`
+        });
       }
-      if (latestBlockRes && latestBlockRes.result?.transactions) {
-        const blk = latestBlockRes.result;
+      const ethPrice = this.getUsdPrice(priceMap, "ETH", 2500);
+      for (const blockRes of [block0, block1]) {
+        if (!blockRes?.result?.transactions) continue;
+        const blk = blockRes.result;
+        const blkNum = parseInt(blk.number || toHex, 16) || latest;
         const blockTs = (parseInt(blk.timestamp || "0x0", 16) || Math.floor(now / 1e3)) * 1e3;
-        const ethPrice = this.getUsdPrice(priceMap, "ETH", 2500);
         for (const tx of blk.transactions) {
           if (!tx?.from || !tx?.to || !tx?.value || tx.value === "0x0") continue;
           const classified = classifyExchangeFlow(tx.from, tx.to);
@@ -5605,7 +6437,7 @@ var ExchangeFlowService = class _ExchangeFlowService {
             id,
             txHash: tx.hash,
             chain: "ETHEREUM",
-            blockNumber: latest,
+            blockNumber: blkNum,
             timestamp: blockTs,
             asset: "ETH",
             isStablecoin: false,
@@ -5687,6 +6519,11 @@ var ExchangeFlowService = class _ExchangeFlowService {
     };
   }
 };
+
+// src/services/wall-engine/WallEngine.ts
+init_repositories();
+init_db();
+init_MarketStateService();
 
 // src/services/wall-engine/SpoofingDetector.ts
 var SpoofingDetector = class _SpoofingDetector {
@@ -5885,8 +6722,8 @@ var WallEngine = class _WallEngine {
     this.marketState = MarketStateService.getInstance();
     this.spoofingDetector = SpoofingDetector.getInstance();
     this.config = {
-      minVolumeUsd: 5e5,
-      minDurationSeconds: 15,
+      minVolumeUsd: 25e4,
+      minDurationSeconds: 5,
       maxDistancePercent: 2.5,
       crossExchangeAggregation: false,
       orderBookDepthLimit: 50,
@@ -5905,8 +6742,8 @@ var WallEngine = class _WallEngine {
   }
   async initialize() {
     this.config = {
-      minVolumeUsd: 5e5,
-      minDurationSeconds: 15,
+      minVolumeUsd: 25e4,
+      minDurationSeconds: 5,
       maxDistancePercent: 2.5,
       crossExchangeAggregation: false,
       // Mandatory default false
@@ -5928,7 +6765,7 @@ var WallEngine = class _WallEngine {
     if (!this.config.dynamicThreshold || !ticker.volumeUsd || ticker.volumeUsd <= 0) {
       return this.config.minVolumeUsd;
     }
-    return Math.round(Math.max(15e4, Math.min(2e6, ticker.volumeUsd * 12e-4)));
+    return Math.round(Math.max(5e4, Math.min(2e6, ticker.volumeUsd * 1e-3)));
   }
   toCanonicalSymbol(symbol) {
     const upper = symbol.toUpperCase().trim();
@@ -6032,7 +6869,8 @@ var WallEngine = class _WallEngine {
         if (existing.state === "FORMING" && existing.durationSeconds >= this.config.minDurationSeconds) {
           existing.state = "CONFIRMED";
           this.emitWallEvent(existing, "CONFIRMED");
-          await wall_default.saveWall(existing);
+          if (isDbReady()) await wall_default.saveWall(existing).catch(() => {
+          });
         }
       } else {
         const newWall = {
@@ -6059,8 +6897,9 @@ var WallEngine = class _WallEngine {
         };
         this.activeWalls.set(key, newWall);
         this.emitWallEvent(newWall, "FORMING");
-        if (newWall.state === "CONFIRMED") {
-          await wall_default.saveWall(newWall);
+        if (newWall.state === "CONFIRMED" && isDbReady()) {
+          await wall_default.saveWall(newWall).catch(() => {
+          });
         }
       }
     }
@@ -6175,8 +7014,9 @@ var WallEngine = class _WallEngine {
           wall.state = finalState;
           wall.updatedAt = now;
           this.emitWallEvent(wall, finalState);
-          if (wasConfirmed || this.config.minDurationSeconds === 0) {
-            await wall_default.recordHistoricalOutcome(wall, finalState, fillPercent);
+          if ((wasConfirmed || this.config.minDurationSeconds === 0) && isDbReady()) {
+            await wall_default.recordHistoricalOutcome(wall, finalState, fillPercent).catch(() => {
+            });
           }
           this.activeWalls.delete(key);
         }
@@ -6239,6 +7079,4467 @@ var WallEngine = class _WallEngine {
   }
 };
 
+// src/services/connectors/BinanceConnector.ts
+var import_ws = __toESM(require("ws"));
+init_CandleEngine();
+
+// src/services/connectors/ExchangeConnector.ts
+var BaseExchangeConnector = class {
+  constructor() {
+    this.tickerHandlers = [];
+    this.orderBookHandlers = [];
+    this.tradeHandlers = [];
+    this.statusHandlers = [];
+    this.status = {
+      exchange: "BINANCE",
+      name: "",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: 0,
+      isProductionReady: false
+    };
+  }
+  onTicker(handler) {
+    this.tickerHandlers.push(handler);
+  }
+  onOrderBook(handler) {
+    this.orderBookHandlers.push(handler);
+  }
+  onTrade(handler) {
+    this.tradeHandlers.push(handler);
+  }
+  onStatusChange(handler) {
+    this.statusHandlers.push(handler);
+  }
+  getStatus() {
+    return { ...this.status };
+  }
+  updateStatus(partial) {
+    this.status = { ...this.status, ...partial };
+    this.statusHandlers.forEach((h) => h(this.getStatus()));
+  }
+  logError(message, error) {
+    console.error(`[${this.exchangeId}] ${message}`, error || "");
+  }
+  emitTicker(ticker) {
+    this.tickerHandlers.forEach((h) => h(ticker));
+  }
+  emitOrderBook(orderBook) {
+    this.orderBookHandlers.forEach((h) => h(orderBook));
+  }
+  emitTrade(trade) {
+    this.tradeHandlers.forEach((h) => h(trade));
+  }
+};
+
+// src/services/connectors/BinanceConnector.ts
+init_symbolParser();
+var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "BINANCE";
+    this.name = "Binance";
+    this.isProductionReady = true;
+    this.spotWs = null;
+    this.futuresWs = null;
+    this.spotSubscribedSymbols = new Set(_BinanceConnector.DEFAULT_SYMBOLS);
+    this.futuresSubscribedSymbols = new Set(_BinanceConnector.DEFAULT_SYMBOLS);
+    this.reconnectAttempts = 0;
+    this.maxReconnectDelay = 3e4;
+    this.isConnecting = false;
+    this.pingInterval = null;
+    this.pollingInterval = null;
+    this.klineRefreshInterval = null;
+    this.disposed = false;
+    this.futuresMarkPrices = /* @__PURE__ */ new Map();
+    this.futuresOpenInterestUsd = /* @__PURE__ */ new Map();
+    this.oiInterval = null;
+    this.oiBackoffUntil = 0;
+    // ---- Shared Binance Futures REST limiter -------------------------------------------------
+    // Binance allows 2400 weight/min per IP; exceeding it yields 429 and, if ignored, a 418 IP ban.
+    // Everything hitting fapi.binance.com goes through fapiFetch(): a token bucket (~1200 weight/min,
+    // half the cap) plus a global pause that honours Retry-After on 429/418.
+    this.fapiTokens = 120;
+    this.fapiLastRefill = Date.now();
+    this.fapiBlockedUntil = 0;
+    this.futuresBookTickers = /* @__PURE__ */ new Map();
+    this.spotSymbols = /* @__PURE__ */ new Set();
+    this.latestFuturesItems = /* @__PURE__ */ new Map();
+    this.latestSpotItems = /* @__PURE__ */ new Map();
+    this.backfillRunning = false;
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "BINANCE",
+      name: "Binance (Spot & Futures)",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: this.spotSubscribedSymbols.size + this.futuresSubscribedSymbols.size,
+      isProductionReady: true
+    };
+  }
+  static {
+    this.DEFAULT_SYMBOLS = [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT",
+      "BNBUSDT",
+      "XRPUSDT",
+      "DOGEUSDT",
+      "ADAUSDT",
+      "AVAXUSDT",
+      "LINKUSDT",
+      "SUIUSDT",
+      "TRXUSDT",
+      "DOTUSDT",
+      "NEARUSDT",
+      "APTUSDT",
+      "ARBUSDT",
+      "OPUSDT",
+      "LTCUSDT",
+      "UNIUSDT",
+      "ATOMUSDT",
+      "FILUSDT",
+      "INJUSDT",
+      "WIFUSDT",
+      "FETUSDT",
+      "RENDERUSDT",
+      "TAOUSDT",
+      "AAVEUSDT",
+      "ENAUSDT",
+      "TIAUSDT",
+      "SEIUSDT",
+      "JUPUSDT"
+    ];
+  }
+  async fapiFetch(url, timeoutMs = 8e3, weight = 1) {
+    const FAPI_RATE_PER_SEC = 20;
+    const FAPI_BURST = 120;
+    for (; ; ) {
+      if (this.disposed) return null;
+      const now = Date.now();
+      if (now < this.fapiBlockedUntil) return null;
+      this.fapiTokens = Math.min(FAPI_BURST, this.fapiTokens + (now - this.fapiLastRefill) / 1e3 * FAPI_RATE_PER_SEC);
+      this.fapiLastRefill = now;
+      if (this.fapiTokens >= weight) {
+        this.fapiTokens -= weight;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, Math.ceil((weight - this.fapiTokens) / FAPI_RATE_PER_SEC * 1e3) + 5));
+    }
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+      if (res.status === 429 || res.status === 418) {
+        const retryAfter = parseInt(res.headers.get("retry-after") || "", 10);
+        const waitMs = Number.isFinite(retryAfter) ? retryAfter * 1e3 : res.status === 418 ? 5 * 6e4 : 6e4;
+        this.fapiBlockedUntil = Date.now() + waitMs;
+        this.oiBackoffUntil = this.fapiBlockedUntil;
+        console.warn(`[BinanceConnector] Futures REST ${res.status}: pausing REST for ${Math.round(waitMs / 1e3)}s (WebSocket data continues)`);
+        return null;
+      }
+      const used = parseInt(res.headers.get("x-mbx-used-weight-1m") || "", 10);
+      if (Number.isFinite(used) && used > 1800) {
+        this.fapiBlockedUntil = Math.max(this.fapiBlockedUntil, Date.now() + 15e3);
+      }
+      return res;
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * Binance has no bulk open-interest endpoint, so poll per symbol (weight 1 each) in small
+   * concurrent batches, ordered by 24h volume. ~500 symbols per cycle stays far below the 2400/min cap.
+   */
+  startOpenInterestPoller() {
+    if (this.oiInterval) clearInterval(this.oiInterval);
+    let running = false;
+    const cycle = async () => {
+      if (running || this.disposed || Date.now() < this.oiBackoffUntil) return;
+      running = true;
+      try {
+        const symbols = Array.from(this.latestFuturesItems.entries()).filter(([s]) => s.endsWith("USDT") || s.endsWith("USDC")).sort((a, b) => parseFloat(b[1].quoteVolume || "0") - parseFloat(a[1].quoteVolume || "0")).map(([s]) => s).slice(0, 250);
+        const BATCH = 6;
+        for (let i = 0; i < symbols.length && !this.disposed; i += BATCH) {
+          if (Date.now() < this.oiBackoffUntil) break;
+          await Promise.all(
+            symbols.slice(i, i + BATCH).map(async (sym) => {
+              try {
+                const res = await this.fapiFetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${sym}`, 4e3, 1);
+                if (!res) return;
+                if (!res.ok) return;
+                const j = await res.json();
+                const contracts = parseFloat(j.openInterest);
+                const mark = this.futuresMarkPrices.get(sym)?.markPrice ?? parseFloat(this.latestFuturesItems.get(sym)?.lastPrice || "0");
+                if (Number.isFinite(contracts) && mark > 0) this.futuresOpenInterestUsd.set(sym, contracts * mark);
+              } catch {
+              }
+            })
+          );
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      } finally {
+        running = false;
+      }
+    };
+    void cycle();
+    this.oiInterval = setInterval(() => void cycle(), 12e4);
+    if (this.oiInterval.unref) this.oiInterval.unref();
+  }
+  async connect() {
+    if (this.isConnecting || this.status.connected) return;
+    this.disposed = false;
+    this.isConnecting = true;
+    this.updateStatus({ status: "RECONNECTING" });
+    try {
+      await this.fetchInitialRestData();
+      this.initSpotWebSocket();
+      this.initFuturesWebSocket();
+      this.startHeartbeat();
+      this.startRestPoller();
+      this.startOpenInterestPoller();
+      this.isConnecting = false;
+    } catch (err) {
+      console.error("[BinanceConnector] Connection error:", err.message);
+      this.isConnecting = false;
+      this.updateStatus({ status: "ERROR", error: err.message });
+      this.scheduleReconnect();
+    }
+  }
+  async disconnect() {
+    this.disposed = true;
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    if (this.pollingInterval) clearInterval(this.pollingInterval);
+    if (this.klineRefreshInterval) clearInterval(this.klineRefreshInterval);
+    if (this.oiInterval) clearInterval(this.oiInterval);
+    if (this.spotWs) {
+      this.spotWs.removeAllListeners();
+      this.spotWs.close();
+      this.spotWs = null;
+    }
+    if (this.futuresWs) {
+      this.futuresWs.removeAllListeners();
+      this.futuresWs.close();
+      this.futuresWs = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, marketType) {
+    const targetSet = marketType === "SPOT" ? this.spotSubscribedSymbols : this.futuresSubscribedSymbols;
+    let changed = false;
+    for (const sym of symbols) {
+      const upper = sym.toUpperCase();
+      if (!targetSet.has(upper)) {
+        targetSet.add(upper);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.updateStatus({
+        subscribedSymbolsCount: this.spotSubscribedSymbols.size + this.futuresSubscribedSymbols.size
+      });
+      if (this.status.connected) {
+        if (marketType === "SPOT") this.reconnectSpotWs();
+        else this.reconnectFuturesWs();
+      }
+    }
+  }
+  unsubscribeSymbols(symbols, marketType) {
+    const targetSet = marketType === "SPOT" ? this.spotSubscribedSymbols : this.futuresSubscribedSymbols;
+    for (const sym of symbols) {
+      targetSet.delete(sym.toUpperCase());
+    }
+    this.updateStatus({
+      subscribedSymbolsCount: this.spotSubscribedSymbols.size + this.futuresSubscribedSymbols.size
+    });
+  }
+  async fetchInitialRestData() {
+    try {
+      const fetchWithTimeout = async (url, ms = 3500, weight = 1) => {
+        if (url.includes("fapi.binance.com")) return this.fapiFetch(url, ms, weight);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), ms);
+        try {
+          const res = await fetch(url, { signal: controller.signal });
+          clearTimeout(timeoutId);
+          return res;
+        } catch (e) {
+          clearTimeout(timeoutId);
+          return null;
+        }
+      };
+      let activeCount = 0;
+      const spotBackfillCandidates = [];
+      const spotRes = await fetchWithTimeout("https://api.binance.com/api/v3/ticker/24hr", 1e4);
+      if (spotRes && spotRes.ok) {
+        const data = await spotRes.json();
+        for (const item of data) {
+          const lastPrice = parseFloat(item.lastPrice || "0");
+          const quoteVol = parseFloat(item.quoteVolume || "0");
+          const baseVol = parseFloat(item.volume || "0");
+          if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.spotSubscribedSymbols.has(item.symbol))) {
+            const sym = String(item.symbol).toUpperCase();
+            this.spotSymbols.add(sym);
+            this.latestSpotItems.set(sym, item);
+            if (sym.endsWith("USDT") && quoteVol > 0) {
+              spotBackfillCandidates.push({ symbol: sym, vol: quoteVol });
+            }
+            const ticker = this.normalizeBinance24hr(item, "SPOT");
+            this.emitTicker(ticker);
+            activeCount++;
+          }
+        }
+      }
+      const fapiPremiumRes = await fetchWithTimeout("https://fapi.binance.com/fapi/v1/premiumIndex", 1e4, 10);
+      if (fapiPremiumRes && fapiPremiumRes.ok) {
+        const premiumData = await fapiPremiumRes.json();
+        for (const p of premiumData) {
+          this.futuresMarkPrices.set(p.symbol, {
+            markPrice: parseFloat(p.markPrice),
+            fundingRate: parseFloat(p.lastFundingRate),
+            nextFundingTime: p.nextFundingTime
+          });
+        }
+      }
+      const fapiBookRes = await fetchWithTimeout("https://fapi.binance.com/fapi/v1/ticker/bookTicker", 1e4, 5);
+      if (fapiBookRes && fapiBookRes.ok) {
+        const bookData = await fapiBookRes.json();
+        for (const b of bookData) {
+          const bid = parseFloat(b.bidPrice || "0");
+          const ask = parseFloat(b.askPrice || "0");
+          if (bid > 0 && ask > 0) {
+            this.futuresBookTickers.set(b.symbol, { bid, ask });
+          }
+        }
+      }
+      const futuresBackfillCandidates = [];
+      const futuresRes = await fetchWithTimeout("https://fapi.binance.com/fapi/v1/ticker/24hr", 1e4, 40);
+      if (futuresRes && futuresRes.ok) {
+        const fData = await futuresRes.json();
+        for (const item of fData) {
+          const lastPrice = parseFloat(item.lastPrice || "0");
+          const quoteVol = parseFloat(item.quoteVolume || "0");
+          const baseVol = parseFloat(item.volume || "0");
+          if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(item.symbol))) {
+            const sym = String(item.symbol).toUpperCase();
+            this.latestFuturesItems.set(sym, item);
+            futuresBackfillCandidates.push({ symbol: sym, vol: quoteVol });
+            const ticker = this.normalizeBinance24hr(item, "FUTURES");
+            this.emitTicker(ticker);
+            activeCount++;
+          }
+        }
+      }
+      const alphaCount = await this.fetchBinanceAlphaTokens();
+      activeCount += alphaCount;
+      if (activeCount > 0) {
+        this.updateStatus({ subscribedSymbolsCount: activeCount });
+      }
+      const sortedFutures = futuresBackfillCandidates.sort((a, b) => b.vol - a.vol).map((c) => c.symbol);
+      const sortedSpot = spotBackfillCandidates.sort((a, b) => b.vol - a.vol).slice(0, 250).map((c) => c.symbol);
+      void this.runInitialKlineBackfill(sortedFutures, sortedSpot);
+    } catch (err) {
+      console.warn("[BinanceConnector] Initial REST fetch notice:", err.message);
+    }
+  }
+  initSpotWebSocket() {
+    const streams = ["!ticker@arr"];
+    for (const symbol of this.spotSubscribedSymbols) {
+      const s = symbol.toLowerCase();
+      streams.push(`${s}@depth20@100ms`);
+      streams.push(`${s}@trade`);
+    }
+    if (streams.length === 0) return;
+    const url = `wss://stream.binance.com:9443/stream?streams=${streams.join("/")}`;
+    const startTime = Date.now();
+    try {
+      this.spotWs = new import_ws.default(url);
+      this.spotWs.on("open", () => {
+        const latency = Date.now() - startTime;
+        this.reconnectAttempts = 0;
+        this.updateStatus({ connected: true, status: "CONNECTED", pingMs: latency, lastMessageAt: Date.now() });
+        console.log(`[BinanceConnector] Spot WebSocket connected (${streams.length} streams, ping: ${latency}ms)`);
+      });
+      this.spotWs.on("message", (rawData) => {
+        try {
+          const msg = JSON.parse(rawData.toString());
+          this.handleSpotMessage(msg);
+          this.updateStatus({ lastMessageAt: Date.now() });
+        } catch (err) {
+        }
+      });
+      this.spotWs.on("error", (err) => {
+        console.error("[BinanceConnector] Spot WS Error:", err.message);
+        this.updateStatus({ status: "ERROR", error: err.message });
+      });
+      this.spotWs.on("close", () => {
+        console.warn("[BinanceConnector] Spot WS closed");
+        this.updateStatus({ connected: false, status: "DISCONNECTED" });
+        this.scheduleReconnect();
+      });
+    } catch (e) {
+      console.error("[BinanceConnector] Could not create Spot WebSocket:", e.message);
+    }
+  }
+  initFuturesWebSocket() {
+    const streams = ["!ticker@arr", "!markPrice@arr@1s", "!bookTicker"];
+    for (const symbol of this.futuresSubscribedSymbols) {
+      const s = symbol.toLowerCase();
+      streams.push(`${s}@depth20@100ms`);
+      streams.push(`${s}@aggTrade`);
+    }
+    if (streams.length === 0) return;
+    const url = `wss://fstream.binance.com/stream?streams=${streams.join("/")}`;
+    try {
+      this.futuresWs = new import_ws.default(url);
+      this.futuresWs.on("open", () => {
+        console.log(`[BinanceConnector] Futures WebSocket connected (${streams.length} streams)`);
+      });
+      this.futuresWs.on("message", (rawData) => {
+        try {
+          const msg = JSON.parse(rawData.toString());
+          this.handleFuturesMessage(msg);
+          this.updateStatus({ lastMessageAt: Date.now() });
+        } catch (err) {
+        }
+      });
+      this.futuresWs.on("error", (err) => {
+        console.error("[BinanceConnector] Futures WS Error:", err.message);
+      });
+      this.futuresWs.on("close", () => {
+        console.warn("[BinanceConnector] Futures WS closed");
+        setTimeout(() => this.reconnectFuturesWs(), 3e3);
+      });
+    } catch (e) {
+      console.error("[BinanceConnector] Could not create Futures WS:", e.message);
+    }
+  }
+  handleSpotMessage(msg) {
+    if (!msg || !msg.stream || !msg.data) return;
+    const stream = msg.stream;
+    const data = msg.data;
+    if (stream === "!ticker@arr" && Array.isArray(data)) {
+      for (let i = 0; i < data.length; i++) {
+        const raw = data[i];
+        const quoteVol = parseFloat(raw.q || "0");
+        const baseVol = parseFloat(raw.v || "0");
+        const lastPrice = parseFloat(raw.c || "0");
+        if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.spotSubscribedSymbols.has(raw.s))) {
+          this.spotSymbols.add(String(raw.s).toUpperCase());
+          this.emitTicker(this.normalizeWsTicker(raw, "SPOT"));
+        }
+      }
+    } else if (stream.endsWith("@ticker")) {
+      const ticker = this.normalizeWsTicker(data, "SPOT");
+      this.emitTicker(ticker);
+    } else if (stream.endsWith("@depth20@100ms")) {
+      const symbol = stream.split("@")[0].toUpperCase();
+      const orderBook = this.normalizeWsDepth(symbol, data, "SPOT");
+      this.emitOrderBook(orderBook);
+    } else if (stream.endsWith("@trade")) {
+      const trade = this.normalizeWsTrade(data, "SPOT");
+      this.emitTrade(trade);
+    }
+  }
+  handleFuturesMessage(msg) {
+    if (!msg || !msg.stream || !msg.data) return;
+    const stream = msg.stream;
+    const data = msg.data;
+    if (stream === "!bookTicker" && data && data.s) {
+      const bid = parseFloat(data.b || "0");
+      const ask = parseFloat(data.a || "0");
+      if (bid > 0 && ask > 0) {
+        this.futuresBookTickers.set(data.s, { bid, ask });
+      }
+    } else if (stream === "!markPrice@arr@1s" && Array.isArray(data)) {
+      for (let i = 0; i < data.length; i++) {
+        const d = data[i];
+        this.futuresMarkPrices.set(d.s, {
+          markPrice: parseFloat(d.p),
+          fundingRate: parseFloat(d.r),
+          nextFundingTime: d.T
+        });
+      }
+    } else if (stream === "!ticker@arr" && Array.isArray(data)) {
+      for (let i = 0; i < data.length; i++) {
+        const raw = data[i];
+        const quoteVol = parseFloat(raw.q || "0");
+        const baseVol = parseFloat(raw.v || "0");
+        const lastPrice = parseFloat(raw.c || "0");
+        if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(raw.s))) {
+          this.emitTicker(this.normalizeWsTicker(raw, "FUTURES"));
+        }
+      }
+    } else if (stream.endsWith("@markPrice@1s")) {
+      this.futuresMarkPrices.set(data.s, {
+        markPrice: parseFloat(data.p),
+        fundingRate: parseFloat(data.r),
+        nextFundingTime: data.T
+      });
+    } else if (stream.endsWith("@ticker")) {
+      const ticker = this.normalizeWsTicker(data, "FUTURES");
+      this.emitTicker(ticker);
+    } else if (stream.endsWith("@depth20@100ms")) {
+      const symbol = stream.split("@")[0].toUpperCase();
+      const orderBook = this.normalizeWsDepth(symbol, data, "FUTURES");
+      this.emitOrderBook(orderBook);
+    } else if (stream.endsWith("@aggTrade")) {
+      const trade = this.normalizeWsTrade(data, "FUTURES");
+      this.emitTrade(trade);
+    }
+  }
+  normalizeBinance24hr(raw, marketType) {
+    const parsed = parseSymbolPair(raw.symbol);
+    const symbol = raw.symbol;
+    const baseAsset = parsed.baseAsset;
+    const quoteAsset = parsed.quoteAsset;
+    const lastPrice = parseFloat(raw.lastPrice || raw.c || "0");
+    const priceChangePercent = parseFloat(raw.priceChangePercent || raw.P || "0");
+    const volumeBase = parseFloat(raw.volume || raw.v || "0");
+    const volumeQuote = parseFloat(raw.quoteVolume || raw.q || "0");
+    const high24h = parseFloat(raw.highPrice || raw.h || "0");
+    const low24h = parseFloat(raw.lowPrice || raw.l || "0");
+    let spreadPercent = computeSpreadPercent(parseFloat(raw.bidPrice || raw.b || "0"), parseFloat(raw.askPrice || raw.a || "0"));
+    if (spreadPercent === void 0 && marketType === "FUTURES") {
+      const bt = this.futuresBookTickers.get(symbol);
+      if (bt) spreadPercent = computeSpreadPercent(bt.bid, bt.ask);
+    }
+    const markData = this.futuresMarkPrices.get(symbol);
+    const markPrice = marketType === "FUTURES" ? markData ? markData.markPrice : lastPrice : void 0;
+    const fundingRate = marketType === "FUTURES" ? markData ? markData.fundingRate : void 0 : void 0;
+    const nextFundingTime = marketType === "FUTURES" ? markData ? markData.nextFundingTime : Date.now() + 4 * 3600 * 1e3 : void 0;
+    const timestamp = Date.now();
+    const openInterest = marketType === "FUTURES" ? this.futuresOpenInterestUsd.get(symbol) : void 0;
+    this.candleEngine.recordPriceUpdate("BINANCE", marketType, symbol, lastPrice, volumeBase, timestamp, volumeQuote, openInterest);
+    const indicators = this.candleEngine.computeIndicators("BINANCE", marketType, symbol, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINANCE", marketType, symbol, lastPrice, priceChangePercent);
+    return {
+      symbol,
+      baseAsset,
+      quoteAsset,
+      exchange: "BINANCE",
+      marketType,
+      category: "CRYPTO",
+      lastPrice,
+      markPrice,
+      percentageChange: priceChangePercent,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd: volumeQuote,
+      volume24h: volumeBase,
+      high24h,
+      low24h,
+      spreadPercent,
+      fundingRate,
+      nextFundingTime,
+      openInterest,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+  }
+  normalizeWsTicker(raw, marketType) {
+    const parsed = parseSymbolPair(raw.s);
+    const symbol = raw.s;
+    const baseAsset = parsed.baseAsset;
+    const quoteAsset = parsed.quoteAsset;
+    const lastPrice = parseFloat(raw.c);
+    const priceChangePercent = parseFloat(raw.P);
+    const volumeBase = parseFloat(raw.v);
+    const volumeQuote = parseFloat(raw.q);
+    const high24h = parseFloat(raw.h);
+    const low24h = parseFloat(raw.l);
+    let spreadPercent = computeSpreadPercent(parseFloat(raw.b || "0"), parseFloat(raw.a || "0"));
+    if (spreadPercent === void 0 && marketType === "FUTURES") {
+      const bt = this.futuresBookTickers.get(symbol);
+      if (bt) spreadPercent = computeSpreadPercent(bt.bid, bt.ask);
+    }
+    const markData = this.futuresMarkPrices.get(symbol);
+    const markPrice = marketType === "FUTURES" ? markData ? markData.markPrice : lastPrice : void 0;
+    const fundingRate = marketType === "FUTURES" ? markData ? markData.fundingRate : void 0 : void 0;
+    const nextFundingTime = marketType === "FUTURES" ? markData ? markData.nextFundingTime : void 0 : void 0;
+    const timestamp = raw.E || Date.now();
+    const openInterest = marketType === "FUTURES" ? this.futuresOpenInterestUsd.get(symbol) : void 0;
+    this.candleEngine.recordPriceUpdate("BINANCE", marketType, symbol, lastPrice, volumeBase, timestamp, volumeQuote, openInterest);
+    const indicators = this.candleEngine.computeIndicators("BINANCE", marketType, symbol, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINANCE", marketType, symbol, lastPrice, priceChangePercent);
+    return {
+      symbol,
+      baseAsset,
+      quoteAsset,
+      exchange: "BINANCE",
+      marketType,
+      category: "CRYPTO",
+      lastPrice,
+      markPrice,
+      percentageChange: priceChangePercent,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd: volumeQuote,
+      volume24h: volumeBase,
+      high24h,
+      low24h,
+      spreadPercent,
+      fundingRate,
+      nextFundingTime,
+      openInterest,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+  }
+  normalizeWsDepth(symbol, raw, marketType) {
+    const bids = (raw.bids || raw.b || []).map((b) => {
+      const price = parseFloat(b[0]);
+      const amount = parseFloat(b[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0 && l.price > 0);
+    const asks = (raw.asks || raw.a || []).map((a) => {
+      const price = parseFloat(a[0]);
+      const amount = parseFloat(a[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0 && l.price > 0);
+    bids.sort((a, b) => b.price - a.price);
+    asks.sort((a, b) => a.price - b.price);
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(4) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
+    return {
+      symbol,
+      exchange: "BINANCE",
+      marketType,
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: raw.E || Date.now(),
+      lastUpdateId: raw.lastUpdateId || raw.u
+    };
+  }
+  normalizeWsTrade(raw, marketType) {
+    const price = parseFloat(raw.p);
+    const amount = parseFloat(raw.q);
+    return {
+      id: String(raw.t || raw.a || Date.now()),
+      symbol: raw.s,
+      exchange: "BINANCE",
+      marketType,
+      price,
+      amount,
+      usdVolume: price * amount,
+      side: raw.m ? "SELL" : "BUY",
+      timestamp: raw.T || raw.E || Date.now()
+    };
+  }
+  reconnectSpotWs() {
+    if (this.spotWs) {
+      this.spotWs.removeAllListeners();
+      this.spotWs.close();
+      this.spotWs = null;
+    }
+    this.initSpotWebSocket();
+  }
+  reconnectFuturesWs() {
+    if (this.futuresWs) {
+      this.futuresWs.removeAllListeners();
+      this.futuresWs.close();
+      this.futuresWs = null;
+    }
+    this.initFuturesWebSocket();
+  }
+  scheduleReconnect() {
+    if (this.reconnectAttempts >= 10) return;
+    this.reconnectAttempts++;
+    const delay = Math.min(this.maxReconnectDelay, 1e3 * Math.pow(1.5, this.reconnectAttempts)) + Math.random() * 1e3;
+    console.log(`[BinanceConnector] Reconnecting in ${(delay / 1e3).toFixed(1)}s (attempt ${this.reconnectAttempts})...`);
+    setTimeout(() => {
+      this.connect();
+    }, delay);
+  }
+  startHeartbeat() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    this.pingInterval = setInterval(() => {
+      if (this.spotWs && this.spotWs.readyState === import_ws.default.OPEN) {
+        const start = Date.now();
+        this.spotWs.ping(() => {
+          const latency = Date.now() - start;
+          this.updateStatus({ pingMs: latency });
+        });
+      }
+    }, 15e3);
+  }
+  async fetchBinanceAlphaTokens() {
+    try {
+      const res = await fetch(
+        "https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list",
+        { signal: AbortSignal.timeout(1e4) }
+      );
+      if (!res.ok) return 0;
+      const json = await res.json();
+      const list = Array.isArray(json?.data) ? json.data : [];
+      if (list.length === 0) return 0;
+      const emittedInPass = /* @__PURE__ */ new Set();
+      const timestamp = Date.now();
+      let count = 0;
+      for (const item of list) {
+        if (item.fullyDelisted) continue;
+        const lastPrice = parseFloat(item.price || "0");
+        if (!Number.isFinite(lastPrice) || lastPrice <= 0) continue;
+        const rawSym = String(item.symbol || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        if (!rawSym) continue;
+        const baseCandidate = rawSym.endsWith("USDT") ? rawSym : `${rawSym}USDT`;
+        if (this.spotSymbols.has(baseCandidate)) continue;
+        let symbol = baseCandidate;
+        if (emittedInPass.has(symbol)) {
+          const chainTag = String(item.chainName || item.chainId || "A").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+          symbol = `${rawSym}_${chainTag}USDT`;
+          if (emittedInPass.has(symbol)) continue;
+        }
+        emittedInPass.add(symbol);
+        if (item.alphaId) {
+          this.candleEngine.registerBinanceAlphaSymbol(symbol, `${item.alphaId}USDT`);
+        }
+        const priceChangePercent = parseFloat(item.percentChange24h || "0") || 0;
+        const volumeQuote = parseFloat(item.volume24h || "0") || 0;
+        const volumeBase = lastPrice > 0 ? volumeQuote / lastPrice : 0;
+        const high24h = parseFloat(item.priceHigh24h || "0") || lastPrice;
+        const low24h = parseFloat(item.priceLow24h || "0") || lastPrice;
+        this.candleEngine.recordPriceUpdate("BINANCE", "SPOT", symbol, lastPrice, volumeBase, timestamp, volumeQuote);
+        const indicators = this.candleEngine.computeIndicators("BINANCE", "SPOT", symbol, lastPrice);
+        const timeframeChanges = this.candleEngine.computeTimeframeChanges(
+          "BINANCE",
+          "SPOT",
+          symbol,
+          lastPrice,
+          priceChangePercent
+        );
+        const ticker = {
+          symbol,
+          baseAsset: rawSym,
+          quoteAsset: "USDT",
+          exchange: "BINANCE",
+          marketType: "SPOT",
+          category: "CRYPTO",
+          lastPrice,
+          percentageChange: priceChangePercent,
+          changesByTimeframe: timeframeChanges,
+          volumeUsd: volumeQuote,
+          volume24h: volumeBase,
+          high24h,
+          low24h,
+          volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+          atr: indicators.atr,
+          bbWidth: indicators.bbWidth,
+          ma20Distance: indicators.ma20Distance,
+          ma50Distance: indicators.ma50Distance,
+          ma200Distance: indicators.ma200Distance,
+          macd: indicators.macd,
+          timestamp,
+          isLive: true
+        };
+        this.emitTicker(ticker);
+        count++;
+      }
+      if (count > 0) {
+        console.log(`[BinanceConnector] Synced ${count} Binance Alpha tokens`);
+      }
+      return count;
+    } catch (err) {
+      console.warn("[BinanceConnector] Binance Alpha fetch notice:", err?.message || err);
+      return 0;
+    }
+  }
+  startRestPoller() {
+    if (this.pollingInterval) clearInterval(this.pollingInterval);
+    this.pollingInterval = setInterval(async () => {
+      try {
+        const premiumRes = await this.fapiFetch("https://fapi.binance.com/fapi/v1/premiumIndex", 8e3, 10);
+        if (premiumRes && premiumRes.ok) {
+          const pData = await premiumRes.json();
+          for (const p of pData) {
+            this.futuresMarkPrices.set(p.symbol, {
+              markPrice: parseFloat(p.markPrice),
+              fundingRate: parseFloat(p.lastFundingRate),
+              nextFundingTime: p.nextFundingTime
+            });
+          }
+        }
+        const fTickerRes = await this.fapiFetch("https://fapi.binance.com/fapi/v1/ticker/24hr", 8e3, 40);
+        if (fTickerRes && fTickerRes.ok) {
+          const fData = await fTickerRes.json();
+          for (const item of fData) {
+            const lastPrice = parseFloat(item.lastPrice || "0");
+            const quoteVol = parseFloat(item.quoteVolume || "0");
+            const baseVol = parseFloat(item.volume || "0");
+            if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(item.symbol))) {
+              this.latestFuturesItems.set(String(item.symbol).toUpperCase(), item);
+              this.emitTicker(this.normalizeBinance24hr(item, "FUTURES"));
+            }
+          }
+        }
+        await this.fetchBinanceAlphaTokens();
+      } catch (e) {
+      }
+    }, 3e4);
+    if (this.klineRefreshInterval) clearInterval(this.klineRefreshInterval);
+    this.klineRefreshInterval = setInterval(() => {
+      if (this.disposed || this.backfillRunning || Date.now() < this.fapiBlockedUntil) return;
+      const futuresSymbols = Array.from(this.latestFuturesItems.entries()).sort((a, b) => parseFloat(b[1].quoteVolume || "0") - parseFloat(a[1].quoteVolume || "0")).slice(0, 200).map(([s]) => s);
+      if (futuresSymbols.length > 0) {
+        void this.backfillKlinesBatch("FUTURES", futuresSymbols, 5, 6, 250);
+      }
+    }, 5 * 60 * 1e3);
+  }
+  async runInitialKlineBackfill(futuresSymbols, spotSymbols) {
+    if (this.backfillRunning || this.disposed) return;
+    this.backfillRunning = true;
+    try {
+      if (futuresSymbols.length > 0) {
+        const count = await this.backfillKlinesBatch("FUTURES", futuresSymbols, 99, 6, 250);
+        if (count > 0) {
+          console.log(`[BinanceConnector] Backfilled 1m klines for ${count}/${futuresSymbols.length} Futures symbols`);
+        }
+      }
+      if (!this.disposed && spotSymbols.length > 0) {
+        const count = await this.backfillKlinesBatch("SPOT", spotSymbols, 99, 10, 150);
+        if (count > 0) {
+          console.log(`[BinanceConnector] Backfilled 1m klines for ${count}/${spotSymbols.length} Spot symbols`);
+        }
+      }
+    } finally {
+      this.backfillRunning = false;
+    }
+  }
+  async backfillKlinesBatch(marketType, symbols, limit, concurrency, batchDelayMs) {
+    const baseUrl = marketType === "FUTURES" ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines";
+    let successCount = 0;
+    for (let i = 0; i < symbols.length; i += concurrency) {
+      if (this.disposed) break;
+      if (marketType === "FUTURES" && Date.now() < this.fapiBlockedUntil) break;
+      const batch = symbols.slice(i, i + concurrency);
+      let rateLimited = false;
+      await Promise.all(
+        batch.map(async (symbol) => {
+          try {
+            const url = `${baseUrl}?symbol=${encodeURIComponent(symbol)}&interval=1m&limit=${limit}`;
+            const res = marketType === "FUTURES" ? await this.fapiFetch(url, 5e3, 1) : await fetch(url, { signal: AbortSignal.timeout(5e3) });
+            if (!res) return;
+            if (res.status === 429 || res.status === 418) {
+              rateLimited = true;
+              return;
+            }
+            if (!res.ok) return;
+            const raw = await res.json();
+            if (!Array.isArray(raw) || raw.length === 0) return;
+            const bars = raw.map((k) => ({
+              time: Number(k[0]),
+              open: parseFloat(k[1]),
+              high: parseFloat(k[2]),
+              low: parseFloat(k[3]),
+              close: parseFloat(k[4]),
+              quoteVolume: parseFloat(k[7] || "0"),
+              isExact: true
+            }));
+            this.candleEngine.seedMinuteBars("BINANCE", marketType, symbol, bars);
+            successCount++;
+            const latestRaw = marketType === "FUTURES" ? this.latestFuturesItems.get(symbol) : this.latestSpotItems.get(symbol);
+            if (latestRaw) {
+              this.emitTicker(this.normalizeBinance24hr(latestRaw, marketType));
+            }
+          } catch {
+          }
+        })
+      );
+      if (rateLimited) {
+        console.warn(`[BinanceConnector] Rate limited during ${marketType} kline backfill, pausing...`);
+        await new Promise((r) => setTimeout(r, 5e3));
+      } else if (i + concurrency < symbols.length) {
+        await new Promise((r) => setTimeout(r, batchDelayMs));
+      }
+    }
+    return successCount;
+  }
+};
+
+// src/services/connectors/OtherConnectors.ts
+var import_ws2 = __toESM(require("ws"));
+init_CandleEngine();
+init_symbolParser();
+var BybitConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "BYBIT";
+    this.name = "Bybit (Spot & Linear)";
+    this.isProductionReady = true;
+    this.spotWs = null;
+    this.linearWs = null;
+    this.pingInterval = null;
+    this.restPollInterval = null;
+    this.activeSymbols = [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT",
+      "BNBUSDT",
+      "XRPUSDT",
+      "DOGEUSDT",
+      "ADAUSDT",
+      "AVAXUSDT",
+      "LINKUSDT",
+      "SUIUSDT",
+      "TONUSDT",
+      "NEARUSDT",
+      "APTUSDT",
+      "ARBUSDT",
+      "OPUSDT",
+      "LTCUSDT",
+      "AAVEUSDT",
+      "TAOUSDT",
+      "WIFUSDT",
+      "ENAUSDT"
+    ];
+    this.orderBookCache = /* @__PURE__ */ new Map();
+    this.reconnectAttemptsSpot = 0;
+    this.reconnectAttemptsLinear = 0;
+    this.maxReconnectAttempts = 10;
+    this.reconnectTimerSpot = null;
+    this.reconnectTimerLinear = null;
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "BYBIT",
+      name: "Bybit (Spot & Linear)",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: this.activeSymbols.length * 2,
+      isProductionReady: true
+    };
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.initSpotWs();
+      this.initLinearWs();
+      this.startPing();
+      this.startRestSync();
+    } catch (err) {
+      console.warn("[BybitConnector] Connection issue:", err.message);
+      this.updateStatus({ status: "ERROR", error: err.message });
+    }
+  }
+  async disconnect() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    if (this.spotWs) {
+      this.spotWs.removeAllListeners();
+      this.spotWs.close();
+      this.spotWs = null;
+    }
+    if (this.linearWs) {
+      this.linearWs.removeAllListeners();
+      this.linearWs.close();
+      this.linearWs = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, marketType) {
+    for (const s of symbols) {
+      const upper = s.toUpperCase();
+      if (!this.activeSymbols.includes(upper)) {
+        this.activeSymbols.push(upper);
+      }
+    }
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
+  }
+  unsubscribeSymbols(symbols, marketType) {
+    const removals = new Set(symbols.map((s) => s.toUpperCase()));
+    const args = [];
+    for (const s of removals) {
+      const idx = this.activeSymbols.indexOf(s);
+      if (idx >= 0) {
+        this.activeSymbols.splice(idx, 1);
+        args.push(`tickers.${s}`, `orderbook.25.${s}`);
+      }
+    }
+    if (args.length === 0) return;
+    const payload = JSON.stringify({ op: "unsubscribe", args });
+    if (this.spotWs && this.spotWs.readyState === import_ws2.default.OPEN) this.spotWs.send(payload);
+    if (this.linearWs && this.linearWs.readyState === import_ws2.default.OPEN) this.linearWs.send(payload);
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
+  }
+  async fetchRestSnapshot() {
+    try {
+      let totalLoaded = 0;
+      const spotRes = await fetch("https://api.bybit.com/v5/market/tickers?category=spot", {
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (spotRes.ok) {
+        const spotJson = await spotRes.json();
+        if (spotJson.retCode === 0 && spotJson.result?.list) {
+          for (const item of spotJson.result.list) {
+            const lastPrice = parseFloat(item.lastPrice || "0");
+            if (lastPrice > 0) {
+              this.handleBybitTicker(item, "SPOT");
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      const linearRes = await fetch("https://api.bybit.com/v5/market/tickers?category=linear", {
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (linearRes.ok) {
+        const linearJson = await linearRes.json();
+        if (linearJson.retCode === 0 && linearJson.result?.list) {
+          for (const item of linearJson.result.list) {
+            const lastPrice = parseFloat(item.lastPrice || "0");
+            if (lastPrice > 0) {
+              this.handleBybitTicker(item, "FUTURES");
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      for (const sym of this.activeSymbols) {
+        this.fetchOrderBookRest(sym, "SPOT");
+        this.fetchOrderBookRest(sym, "FUTURES");
+      }
+      this.updateStatus({
+        connected: true,
+        status: "CONNECTED",
+        lastMessageAt: Date.now(),
+        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
+      });
+    } catch (e) {
+      console.warn("[BybitConnector] REST fetch note:", e.message);
+    }
+  }
+  async fetchOrderBookRest(symbol, marketType) {
+    try {
+      const category = marketType === "FUTURES" ? "linear" : "spot";
+      const res = await fetch(`https://api.bybit.com/v5/market/orderbook?category=${category}&symbol=${symbol}&limit=25`, {
+        signal: AbortSignal.timeout(3e3)
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.retCode === 0 && json.result) {
+          this.handleBybitOrderBook(json.result, marketType);
+        }
+      }
+    } catch (e) {
+    }
+  }
+  initSpotWs() {
+    try {
+      this.spotWs = new import_ws2.default("wss://stream.bybit.com/v5/public/spot");
+      this.spotWs.on("open", () => {
+        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+        const args = [
+          ...this.activeSymbols.map((s) => `tickers.${s}`),
+          ...this.activeSymbols.map((s) => `orderbook.50.${s}`)
+        ];
+        for (let i = 0; i < args.length; i += 10) {
+          this.spotWs?.send(JSON.stringify({ op: "subscribe", args: args.slice(i, i + 10) }));
+        }
+      });
+      this.spotWs.on("message", (data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.topic?.startsWith("tickers.")) {
+            this.handleBybitTicker(msg.data, "SPOT");
+          } else if (msg.topic?.startsWith("orderbook.")) {
+            this.handleBybitOrderBook(msg.data, "SPOT");
+          }
+        } catch (e) {
+        }
+      });
+      this.spotWs.on("error", (err) => {
+        console.warn("[BybitConnector] Spot WS Error:", err.message);
+      });
+      this.spotWs.on("close", () => {
+        setTimeout(() => {
+          if (this.status.status !== "DISCONNECTED") this.initSpotWs();
+        }, 5e3);
+      });
+    } catch (e) {
+      console.warn("[BybitConnector] Failed to initialize Spot WS:", e.message);
+    }
+  }
+  initLinearWs() {
+    try {
+      this.linearWs = new import_ws2.default("wss://stream.bybit.com/v5/public/linear");
+      this.linearWs.on("open", () => {
+        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+        const args = [
+          ...this.activeSymbols.map((s) => `tickers.${s}`),
+          ...this.activeSymbols.map((s) => `orderbook.50.${s}`)
+        ];
+        for (let i = 0; i < args.length; i += 10) {
+          this.linearWs?.send(JSON.stringify({ op: "subscribe", args: args.slice(i, i + 10) }));
+        }
+      });
+      this.linearWs.on("message", (data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.topic?.startsWith("tickers.")) {
+            this.handleBybitTicker(msg.data, "FUTURES");
+          } else if (msg.topic?.startsWith("orderbook.")) {
+            this.handleBybitOrderBook(msg.data, "FUTURES");
+          }
+        } catch (e) {
+        }
+      });
+      this.linearWs.on("error", (err) => {
+        console.warn("[BybitConnector] Linear WS Error:", err.message);
+      });
+      this.linearWs.on("close", () => {
+        setTimeout(() => {
+          if (this.status.status !== "DISCONNECTED") this.initLinearWs();
+        }, 5e3);
+      });
+    } catch (e) {
+      console.warn("[BybitConnector] Failed to initialize Linear WS:", e.message);
+    }
+  }
+  handleBybitTicker(raw, marketType) {
+    const symbol = raw.symbol || raw.s;
+    if (!symbol) return;
+    const lastPrice = parseFloat(raw.lastPrice || raw.lp || "0");
+    if (!lastPrice || isNaN(lastPrice)) return;
+    const price24hPcnt = parseFloat(raw.price24hPcnt || "0") * 100;
+    const volume24h = parseFloat(raw.volume24h || raw.v || "0");
+    const turnover24h = parseFloat(raw.turnover24h || "0");
+    const high24h = parseFloat(raw.highPrice24h || raw.h || String(lastPrice));
+    const low24h = parseFloat(raw.lowPrice24h || raw.l || String(lastPrice));
+    const markPrice = raw.markPrice ? parseFloat(raw.markPrice) : void 0;
+    const indexPrice = raw.indexPrice ? parseFloat(raw.indexPrice) : void 0;
+    const fundingRate = raw.fundingRate ? parseFloat(raw.fundingRate) : void 0;
+    const nextFundingTime = raw.nextFundingTime ? parseInt(raw.nextFundingTime, 10) : void 0;
+    const openInterest = raw.openInterestValue ? parseFloat(raw.openInterestValue) : void 0;
+    const spreadPercent = computeSpreadPercent(parseFloat(raw.bid1Price || "0"), parseFloat(raw.ask1Price || "0"));
+    const parsed = parseSymbolPair(symbol);
+    const volumeUsd = turnover24h > 0 ? turnover24h : volume24h * lastPrice;
+    const timestamp = Date.now();
+    this.candleEngine.recordPriceUpdate("BYBIT", marketType, symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
+    const indicators = this.candleEngine.computeIndicators("BYBIT", marketType, symbol, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("BYBIT", marketType, symbol, lastPrice, price24hPcnt);
+    const ticker = {
+      symbol,
+      baseAsset: parsed.baseAsset,
+      quoteAsset: parsed.quoteAsset,
+      exchange: "BYBIT",
+      marketType,
+      category: "CRYPTO",
+      lastPrice,
+      markPrice,
+      indexPrice,
+      percentageChange: +price24hPcnt.toFixed(2),
+      changesByTimeframe: timeframeChanges,
+      volumeUsd,
+      volume24h,
+      high24h,
+      low24h,
+      spreadPercent,
+      fundingRate,
+      nextFundingTime,
+      openInterest,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+    this.updateStatus({ lastMessageAt: timestamp });
+    this.emitTicker(ticker);
+  }
+  handleBybitOrderBook(raw, marketType) {
+    const symbol = raw.s || raw.symbol;
+    if (!symbol) return;
+    const bids = (raw.b || raw.bids || []).map((b) => {
+      const price = parseFloat(b[0]);
+      const amount = parseFloat(b[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0);
+    const asks = (raw.a || raw.asks || []).map((a) => {
+      const price = parseFloat(a[0]);
+      const amount = parseFloat(a[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0);
+    bids.sort((a, b) => b.price - a.price);
+    asks.sort((a, b) => a.price - b.price);
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(4) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
+    const snapshot = {
+      symbol,
+      exchange: "BYBIT",
+      marketType,
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: raw.ts || Date.now(),
+      lastUpdateId: raw.u || raw.seq
+    };
+    this.emitOrderBook(snapshot);
+  }
+  startPing() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    this.pingInterval = setInterval(() => {
+      if (this.spotWs && this.spotWs.readyState === import_ws2.default.OPEN) {
+        this.spotWs.send(JSON.stringify({ op: "ping" }));
+      }
+      if (this.linearWs && this.linearWs.readyState === import_ws2.default.OPEN) {
+        this.linearWs.send(JSON.stringify({ op: "ping" }));
+      }
+    }, 2e4);
+  }
+  startRestSync() {
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 2e3);
+  }
+};
+var OKXConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "OKX";
+    this.name = "OKX (Spot & Futures)";
+    this.isProductionReady = true;
+    this.ws = null;
+    this.pingInterval = null;
+    this.restPollInterval = null;
+    this.okxOiUsd = /* @__PURE__ */ new Map();
+    this.okxFunding = /* @__PURE__ */ new Map();
+    this.derivInterval = null;
+    this.activeSymbols = [
+      "DOGE-USDT",
+      "BNB-USDT",
+      "SUI-USDT",
+      "AVAX-USDT",
+      "LINK-USDT",
+      "ADA-USDT",
+      "AAVE-USDT",
+      "NEAR-USDT"
+    ];
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "OKX",
+      name: "OKX (Spot & Futures)",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: this.activeSymbols.length,
+      isProductionReady: true
+    };
+  }
+  async refreshDerivativesData() {
+    try {
+      const oiRes = await fetch("https://www.okx.com/api/v5/public/open-interest?instType=SWAP", {
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (oiRes.ok) {
+        const j = await oiRes.json();
+        if (j.code === "0" && Array.isArray(j.data)) {
+          for (const d of j.data) {
+            const usd = parseFloat(d.oiUsd);
+            if (d.instId && Number.isFinite(usd) && usd > 0) this.okxOiUsd.set(d.instId, usd);
+          }
+        }
+      }
+    } catch {
+    }
+    try {
+      const frRes = await fetch("https://www.okx.com/api/v5/public/funding-rate?instId=ANY", {
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (frRes.ok) {
+        const j = await frRes.json();
+        if (j.code === "0" && Array.isArray(j.data)) {
+          for (const d of j.data) {
+            const rate = parseFloat(d.fundingRate);
+            if (d.instId && Number.isFinite(rate)) {
+              const next = parseInt(d.nextFundingTime || d.fundingTime || "", 10);
+              this.okxFunding.set(d.instId, { rate, next: Number.isFinite(next) ? next : void 0 });
+            }
+          }
+        }
+      }
+    } catch {
+    }
+  }
+  startDerivativesPoller() {
+    if (this.derivInterval) clearInterval(this.derivInterval);
+    void this.refreshDerivativesData();
+    this.derivInterval = setInterval(() => void this.refreshDerivativesData(), 3e4);
+    if (this.derivInterval.unref) this.derivInterval.unref();
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.initWs();
+      this.startPing();
+      this.startRestSync();
+      this.startDerivativesPoller();
+    } catch (err) {
+      console.warn("[OKXConnector] Connection issue:", err.message);
+      this.updateStatus({ status: "ERROR", error: err.message });
+    }
+  }
+  async disconnect() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    if (this.derivInterval) clearInterval(this.derivInterval);
+    if (this.ws) {
+      this.ws.removeAllListeners();
+      this.ws.close();
+      this.ws = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, marketType) {
+    for (const s of symbols) {
+      const okxSym = s.toUpperCase().replace(/_/g, "-");
+      if (!this.activeSymbols.includes(okxSym)) {
+        this.activeSymbols.push(okxSym);
+      }
+    }
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  unsubscribeSymbols(symbols, marketType) {
+    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/_/g, "-")));
+    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  async fetchRestSnapshot() {
+    try {
+      let totalLoaded = 0;
+      const res = await fetch("https://www.okx.com/api/v5/market/tickers?instType=SPOT", {
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.code === "0" && Array.isArray(json.data)) {
+          for (const item of json.data) {
+            const volCcy = parseFloat(item.volCcy24h || "0");
+            if (volCcy >= 1e3 || this.activeSymbols.includes(item.instId)) {
+              this.handleOkxTicker(item, "SPOT");
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      const swapRes = await fetch("https://www.okx.com/api/v5/market/tickers?instType=SWAP", {
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (swapRes.ok) {
+        const swapJson = await swapRes.json();
+        if (swapJson.code === "0" && Array.isArray(swapJson.data)) {
+          for (const item of swapJson.data) {
+            const last = parseFloat(item.last || "0");
+            const volCcy = parseFloat(item.volCcy24h || "0") * last;
+            if (last > 0 && (volCcy >= 1e3 || this.activeSymbols.includes(item.instId))) {
+              this.handleOkxTicker(item, "FUTURES");
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      for (const sym of this.activeSymbols) {
+        await this.fetchOrderBookRest(sym);
+      }
+      this.updateStatus({
+        connected: true,
+        status: "CONNECTED",
+        lastMessageAt: Date.now(),
+        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
+      });
+    } catch (e) {
+      console.warn("[OKXConnector] REST fetch note:", e.message);
+    }
+  }
+  async fetchOrderBookRest(symbol) {
+    try {
+      const res = await fetch(
+        `https://www.okx.com/api/v5/market/books?instId=${symbol}&sz=5`,
+        { signal: AbortSignal.timeout(3e3) }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json.code === "0" && Array.isArray(json.data) && json.data.length > 0) {
+          this.handleOkxOrderBook(json.data[0], symbol);
+        }
+      }
+    } catch (e) {
+    }
+  }
+  initWs() {
+    try {
+      this.ws = new import_ws2.default("wss://ws.okx.com:8443/ws/v5/public");
+      this.ws.on("open", () => {
+        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+        const args = [
+          ...this.activeSymbols.map((s) => ({ channel: "tickers", instId: s })),
+          ...this.activeSymbols.map((s) => ({ channel: "books5", instId: s }))
+        ];
+        this.ws?.send(JSON.stringify({ op: "subscribe", args }));
+      });
+      this.ws.on("message", (data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.event === "pong" || msg.op === "pong") return;
+          if (msg.event === "subscribe") return;
+          const arg = msg.arg;
+          if (!arg) return;
+          const channel = arg.channel;
+          const rawData = msg.data;
+          if (!Array.isArray(rawData) || rawData.length === 0) return;
+          if (channel === "tickers") {
+            this.handleOkxTicker(rawData[0], "SPOT");
+          } else if (channel === "books5") {
+            this.handleOkxOrderBook(rawData[0], arg.instId);
+          }
+        } catch (e) {
+        }
+      });
+      this.ws.on("error", (err) => {
+        console.warn("[OKXConnector] WS Error:", err.message);
+      });
+      this.ws.on("close", () => {
+        setTimeout(() => {
+          if (this.status.status !== "DISCONNECTED") this.initWs();
+        }, 5e3);
+      });
+    } catch (e) {
+      console.warn("[OKXConnector] Failed to initialize WS:", e.message);
+    }
+  }
+  handleOkxTicker(raw, marketType) {
+    const symbol = raw.instId;
+    if (!symbol) return;
+    const lastPrice = parseFloat(raw.last || "0");
+    if (!lastPrice || isNaN(lastPrice)) return;
+    const open24h = parseFloat(raw.open24h || "0");
+    const price24hPcnt = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
+    const volume24h = parseFloat(raw.vol24h || "0");
+    const volCcy24h = parseFloat(raw.volCcy24h || "0");
+    const high24h = parseFloat(raw.high24h || String(lastPrice));
+    const low24h = parseFloat(raw.low24h || String(lastPrice));
+    const volumeUsd = marketType === "FUTURES" ? volCcy24h > 0 ? volCcy24h * lastPrice : volume24h * lastPrice : volCcy24h > 0 ? volCcy24h : volume24h * lastPrice;
+    const timestamp = raw.ts ? parseInt(raw.ts, 10) : Date.now();
+    const okxOi = marketType === "FUTURES" ? this.okxOiUsd.get(symbol) : void 0;
+    const okxFr = marketType === "FUTURES" ? this.okxFunding.get(symbol) : void 0;
+    this.candleEngine.recordPriceUpdate("OKX", marketType, symbol, lastPrice, volume24h, timestamp, volumeUsd, okxOi);
+    const indicators = this.candleEngine.computeIndicators("OKX", marketType, symbol, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("OKX", marketType, symbol, lastPrice, price24hPcnt);
+    const parsed = parseSymbolPair(symbol);
+    const spreadPercent = computeSpreadPercent(parseFloat(raw.bidPx || "0"), parseFloat(raw.askPx || "0"));
+    const ticker = {
+      symbol,
+      baseAsset: parsed.baseAsset,
+      quoteAsset: parsed.quoteAsset,
+      exchange: "OKX",
+      marketType,
+      category: "CRYPTO",
+      lastPrice,
+      spreadPercent,
+      openInterest: okxOi,
+      fundingRate: okxFr?.rate,
+      nextFundingTime: okxFr?.next,
+      percentageChange: price24hPcnt,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd,
+      volume24h,
+      high24h,
+      low24h,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      rsi: indicators.rsi,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+    this.updateStatus({ lastMessageAt: timestamp });
+    this.emitTicker(ticker);
+  }
+  handleOkxOrderBook(raw, symbol) {
+    const bids = (raw.bids || []).map((b) => {
+      const price = parseFloat(b[0]);
+      const amount = parseFloat(b[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0);
+    const asks = (raw.asks || []).map((a) => {
+      const price = parseFloat(a[0]);
+      const amount = parseFloat(a[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0);
+    bids.sort((a, b) => b.price - a.price);
+    asks.sort((a, b) => a.price - b.price);
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
+    const snapshot = {
+      symbol,
+      exchange: "OKX",
+      marketType: "SPOT",
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: raw.ts ? parseInt(raw.ts, 10) : Date.now(),
+      lastUpdateId: 0
+    };
+    this.emitOrderBook(snapshot);
+  }
+  startPing() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    this.pingInterval = setInterval(() => {
+      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
+        this.ws.send(JSON.stringify({ op: "ping" }));
+      }
+    }, 2e4);
+  }
+  startRestSync() {
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 2e3);
+  }
+};
+var MEXCConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "MEXC";
+    this.name = "MEXC Global";
+    this.isProductionReady = true;
+    this.ws = null;
+    this.pingInterval = null;
+    this.restPollInterval = null;
+    this.activeSymbols = [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT",
+      "XRPUSDT",
+      "DOGEUSDT",
+      "BNBUSDT",
+      "SUIUSDT",
+      "AVAXUSDT",
+      "LINKUSDT",
+      "ADAUSDT",
+      "AAVEUSDT",
+      "NEARUSDT"
+    ];
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "MEXC",
+      name: "MEXC Global",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: this.activeSymbols.length,
+      isProductionReady: true
+    };
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.initWs();
+      this.startPing();
+      this.startRestSync();
+    } catch (err) {
+      console.warn("[MEXCConnector] Connection issue:", err.message);
+      this.updateStatus({ status: "ERROR", error: err.message });
+    }
+  }
+  async disconnect() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    if (this.ws) {
+      this.ws.removeAllListeners();
+      this.ws.close();
+      this.ws = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, marketType) {
+    for (const s of symbols) {
+      const upper = s.toUpperCase().replace(/-/g, "");
+      if (!this.activeSymbols.includes(upper)) {
+        this.activeSymbols.push(upper);
+      }
+    }
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  unsubscribeSymbols(symbols, marketType) {
+    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/-/g, "")));
+    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  async fetchRestSnapshot() {
+    try {
+      let totalLoaded = 0;
+      const [spotResult, futResult] = await Promise.allSettled([
+        fetch("https://api.mexc.com/api/v3/ticker/24hr", { signal: AbortSignal.timeout(18e3) }),
+        fetch("https://contract.mexc.com/api/v1/contract/ticker", { signal: AbortSignal.timeout(18e3) })
+      ]);
+      if (spotResult.status === "fulfilled" && spotResult.value.ok) {
+        const json = await spotResult.value.json();
+        if (Array.isArray(json)) {
+          for (const item of json) {
+            const lastPrice = parseFloat(item.lastPrice || "0");
+            if (lastPrice > 0) {
+              this.handleMexcTicker(item, "SPOT");
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      if (futResult.status === "fulfilled" && futResult.value.ok) {
+        const json = await futResult.value.json();
+        const items = Array.isArray(json?.data) ? json.data : [];
+        for (const item of items) {
+          const symbol = String(item.symbol || "");
+          const lastPrice = parseFloat(item.lastPrice || "0");
+          const volumeUsd = parseFloat(item.amount24 || "0");
+          if (!symbol || !lastPrice || isNaN(lastPrice)) continue;
+          const changePercent = parseFloat(item.riseFallRate || "0") * 100;
+          const volume24h = parseFloat(item.volume24 || "0");
+          const high24h = parseFloat(item.high24Price || String(lastPrice));
+          const low24h = parseFloat(item.lower24Price || String(lastPrice));
+          const fundingRate = item.fundingRate !== void 0 ? parseFloat(item.fundingRate) : void 0;
+          const markPrice = item.fairPrice ? parseFloat(item.fairPrice) : void 0;
+          const indexPrice = item.indexPrice ? parseFloat(item.indexPrice) : void 0;
+          const spreadPercent = computeSpreadPercent(parseFloat(item.bid1 || "0"), parseFloat(item.ask1 || "0"));
+          const holdVol = parseFloat(item.holdVol || "0");
+          const openInterest = holdVol > 0 && volume24h > 0 && volumeUsd > 0 ? holdVol * (volumeUsd / volume24h) : void 0;
+          const parsed = parseSymbolPair(symbol);
+          const timestamp = Date.now();
+          this.candleEngine.recordPriceUpdate("MEXC", "FUTURES", symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
+          const indicators = this.candleEngine.computeIndicators("MEXC", "FUTURES", symbol, lastPrice);
+          const timeframeChanges = this.candleEngine.computeTimeframeChanges("MEXC", "FUTURES", symbol, lastPrice, changePercent);
+          this.emitTicker({
+            symbol,
+            baseAsset: parsed.baseAsset,
+            quoteAsset: parsed.quoteAsset,
+            exchange: "MEXC",
+            marketType: "FUTURES",
+            category: "CRYPTO",
+            lastPrice,
+            markPrice: Number.isFinite(markPrice) ? markPrice : void 0,
+            indexPrice: Number.isFinite(indexPrice) ? indexPrice : void 0,
+            fundingRate: Number.isFinite(fundingRate) ? fundingRate : void 0,
+            openInterest: Number.isFinite(openInterest) ? openInterest : void 0,
+            spreadPercent,
+            percentageChange: +changePercent.toFixed(2),
+            changesByTimeframe: timeframeChanges,
+            volumeUsd,
+            volume24h,
+            high24h,
+            low24h,
+            volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+            rsi: indicators.rsi,
+            atr: indicators.atr,
+            bbWidth: indicators.bbWidth,
+            ma20Distance: indicators.ma20Distance,
+            ma50Distance: indicators.ma50Distance,
+            ma200Distance: indicators.ma200Distance,
+            macd: indicators.macd,
+            timestamp,
+            isLive: true
+          });
+          totalLoaded++;
+        }
+      }
+      for (const sym of this.activeSymbols) {
+        await this.fetchOrderBookRest(sym);
+      }
+      this.updateStatus({
+        connected: true,
+        status: "CONNECTED",
+        lastMessageAt: Date.now(),
+        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
+      });
+    } catch (e) {
+      console.warn("[MEXCConnector] REST fetch note:", e.message);
+    }
+  }
+  async fetchOrderBookRest(symbol) {
+    try {
+      const res = await fetch(
+        `https://api.mexc.com/api/v3/depth?symbol=${symbol}&limit=5`,
+        { signal: AbortSignal.timeout(3e3) }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json && Array.isArray(json.bids) && Array.isArray(json.asks)) {
+          this.handleMexcOrderBook(json, symbol);
+        }
+      }
+    } catch (e) {
+    }
+  }
+  initWs() {
+    try {
+      this.ws = new import_ws2.default("wss://wbs.mexc.com/ws");
+      this.ws.on("open", () => {
+        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+        const params = [
+          ...this.activeSymbols.map((s) => `spot@public.ticker.v3.api@${s}`),
+          ...this.activeSymbols.map((s) => `spot@public.limit.depth.v3.api@${s}@5`)
+        ];
+        this.ws?.send(JSON.stringify({ method: "SUBSCRIPTION", params, id: 1 }));
+      });
+      this.ws.on("message", (data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.method === "PING") {
+            this.ws?.send(JSON.stringify({ method: "PONG" }));
+            return;
+          }
+          if (msg.id !== void 0 && msg.code !== void 0 && msg.msg !== void 0) return;
+          const channel = msg.c;
+          const d = msg.d;
+          if (!channel || !d) return;
+          if (channel.includes("ticker")) {
+            this.handleMexcTicker(d);
+          } else if (channel.includes("depth")) {
+            const symbol = d.s;
+            if (symbol) this.handleMexcOrderBook(d, symbol);
+          }
+        } catch (e) {
+        }
+      });
+      this.ws.on("error", (err) => {
+        console.warn("[MEXCConnector] WS Error:", err.message);
+      });
+      this.ws.on("close", () => {
+        setTimeout(() => {
+          if (this.status.status !== "DISCONNECTED") this.initWs();
+        }, 5e3);
+      });
+    } catch (e) {
+      console.warn("[MEXCConnector] Failed to initialize WS:", e.message);
+    }
+  }
+  handleMexcTicker(raw, marketType = "SPOT") {
+    const symbol = raw.s || raw.symbol;
+    if (!symbol) return;
+    const lastPrice = parseFloat(raw.c || raw.lastPrice || "0");
+    if (!lastPrice || isNaN(lastPrice)) return;
+    const open24h = parseFloat(raw.o || raw.openPrice || "0");
+    const price24hPcnt = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
+    const volume24h = parseFloat(raw.v || raw.volume || "0");
+    const quoteVolume = parseFloat(raw.V || raw.quoteVolume || "0");
+    const high24h = parseFloat(raw.h || raw.highPrice || String(lastPrice));
+    const low24h = parseFloat(raw.l || raw.lowPrice || String(lastPrice));
+    const timestamp = raw.t ? parseInt(raw.t, 10) : Date.now();
+    this.candleEngine.recordPriceUpdate("MEXC", marketType, symbol, lastPrice, volume24h, timestamp);
+    const indicators = this.candleEngine.computeIndicators("MEXC", marketType, symbol, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("MEXC", marketType, symbol, lastPrice, price24hPcnt);
+    const parsed = parseSymbolPair(symbol);
+    const spreadPercent = computeSpreadPercent(parseFloat(raw.bidPrice || "0"), parseFloat(raw.askPrice || "0"));
+    const ticker = {
+      symbol,
+      baseAsset: parsed.baseAsset,
+      quoteAsset: parsed.quoteAsset,
+      exchange: "MEXC",
+      marketType,
+      category: "CRYPTO",
+      lastPrice,
+      spreadPercent,
+      percentageChange: price24hPcnt,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd: quoteVolume > 0 ? quoteVolume : volume24h * lastPrice,
+      volume24h,
+      high24h,
+      low24h,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      rsi: indicators.rsi,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+    this.updateStatus({ lastMessageAt: timestamp });
+    this.emitTicker(ticker);
+  }
+  handleMexcOrderBook(raw, symbol) {
+    const bids = (raw.b || raw.bids || []).map((b) => {
+      const price = parseFloat(b[0]);
+      const amount = parseFloat(b[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0);
+    const asks = (raw.a || raw.asks || []).map((a) => {
+      const price = parseFloat(a[0]);
+      const amount = parseFloat(a[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0);
+    bids.sort((a, b) => b.price - a.price);
+    asks.sort((a, b) => a.price - b.price);
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
+    const snapshot = {
+      symbol,
+      exchange: "MEXC",
+      marketType: "SPOT",
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: raw.t ? parseInt(raw.t, 10) : Date.now(),
+      lastUpdateId: 0
+    };
+    this.emitOrderBook(snapshot);
+  }
+  startPing() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    this.pingInterval = setInterval(() => {
+      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
+        this.ws.send(JSON.stringify({ method: "PING" }));
+      }
+    }, 15e3);
+  }
+  startRestSync() {
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 2e3);
+  }
+};
+var GateConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "GATE";
+    this.name = "Gate.io (Spot & Futures)";
+    this.isProductionReady = true;
+    this.ws = null;
+    this.futuresWs = null;
+    this.pingInterval = null;
+    this.restPollInterval = null;
+    this.futuresHistorySeeded = false;
+    this.lastWallScanAt = 0;
+    this.futuresLastCache = /* @__PURE__ */ new Map();
+    this.activeSymbols = ["BTC_USDT", "ETH_USDT", "SOL_USDT", "XRP_USDT"];
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "GATE",
+      name: "Gate.io (Spot & Futures)",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: this.activeSymbols.length * 2,
+      isProductionReady: true
+    };
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.initWs();
+      this.initFuturesWs();
+      this.startPing();
+      this.startRestSync();
+    } catch (err) {
+      console.warn("[GateConnector] Connection issue:", err.message);
+      this.updateStatus({ status: "ERROR", error: err.message });
+    }
+  }
+  async disconnect() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    if (this.ws) {
+      this.ws.removeAllListeners();
+      this.ws.close();
+      this.ws = null;
+    }
+    if (this.futuresWs) {
+      this.futuresWs.removeAllListeners();
+      this.futuresWs.close();
+      this.futuresWs = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, marketType) {
+    for (const s of symbols) {
+      const upper = s.toUpperCase();
+      const gated = upper.includes("_") ? upper : upper.replace(/USDT$/, "_USDT");
+      if (!this.activeSymbols.includes(gated)) this.activeSymbols.push(gated);
+    }
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
+  }
+  unsubscribeSymbols(symbols, marketType) {
+    const keep = new Set(symbols.map((s) => {
+      const upper = s.toUpperCase();
+      return upper.includes("_") ? upper : upper.replace(/USDT$/, "_USDT");
+    }));
+    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
+  }
+  async fetchRestSnapshot() {
+    try {
+      let totalLoaded = 0;
+      const [spotResult, futuresResult] = await Promise.allSettled([
+        fetch("https://api.gateio.ws/api/v4/spot/tickers", { signal: AbortSignal.timeout(2e4) }),
+        // Gate's futures ticker dump is ~500KB and can take >15s; an 8s timeout meant it never loaded.
+        fetch("https://api.gateio.ws/api/v4/futures/usdt/tickers", { signal: AbortSignal.timeout(4e4) })
+      ]);
+      if (spotResult.status === "fulfilled" && spotResult.value.ok) {
+        const json = await spotResult.value.json();
+        if (Array.isArray(json)) {
+          for (const item of json) {
+            const lastPrice = parseFloat(item.last || "0");
+            if (lastPrice > 0) {
+              this.handleGateTicker(item);
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      let topFuturesForWalls = [];
+      if (futuresResult.status === "fulfilled" && futuresResult.value.ok) {
+        const json = await futuresResult.value.json();
+        if (Array.isArray(json)) {
+          const contractsToSeed = [];
+          for (const item of json) {
+            const lastPrice = parseFloat(item.last || "0");
+            if (lastPrice > 0) {
+              this.handleGateFuturesTicker(item);
+              totalLoaded++;
+              if (item.contract) {
+                contractsToSeed.push({
+                  contract: String(item.contract),
+                  absChg: Math.abs(parseFloat(item.change_percentage || "0")),
+                  vol: parseFloat(item.volume_24h_quote || item.volume_24h_settle || "0")
+                });
+              }
+            }
+          }
+          topFuturesForWalls = contractsToSeed.filter((c) => c.vol >= 5e5).sort((a, b) => b.vol - a.vol).slice(0, 16).map((c) => c.contract);
+          if (!this.futuresHistorySeeded && contractsToSeed.length > 0) {
+            this.futuresHistorySeeded = true;
+            void this.seedGateFuturesCandles(contractsToSeed);
+          }
+        }
+      }
+      const now = Date.now();
+      if (now - this.lastWallScanAt >= 15e3) {
+        this.lastWallScanAt = now;
+        const futObSymbols = Array.from(/* @__PURE__ */ new Set([...this.activeSymbols, ...topFuturesForWalls]));
+        await Promise.allSettled([
+          ...this.activeSymbols.map((sym) => this.fetchOrderBookRest(sym, "SPOT")),
+          ...futObSymbols.map((sym) => this.fetchOrderBookRest(sym, "FUTURES"))
+        ]);
+      }
+      this.updateStatus({
+        connected: true,
+        status: "CONNECTED",
+        lastMessageAt: Date.now(),
+        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
+      });
+    } catch (e) {
+      console.warn("[GateConnector] REST fetch note:", e.message);
+    }
+  }
+  async seedGateFuturesCandles(contracts) {
+    const ordered = [...contracts].sort((a, b) => b.absChg - a.absChg);
+    const batchSize = 10;
+    for (let i = 0; i < ordered.length; i += batchSize) {
+      if (this.status.status === "DISCONNECTED") return;
+      const batch = ordered.slice(i, i + batchSize);
+      await Promise.allSettled(
+        batch.map(async ({ contract }) => {
+          try {
+            const res = await fetch(
+              `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${encodeURIComponent(contract)}&interval=5m&limit=60`,
+              { signal: AbortSignal.timeout(4e3) }
+            );
+            if (!res.ok) return;
+            const raw = await res.json();
+            if (!Array.isArray(raw) || raw.length === 0) return;
+            const pts = [];
+            for (const k of raw) {
+              const tSec = Number(k.t);
+              const close = parseFloat(k.c || "0");
+              if (Number.isFinite(tSec) && close > 0) {
+                pts.push({ time: tSec * 1e3 + 5 * 6e4, price: close });
+              }
+            }
+            if (pts.length > 0) {
+              this.candleEngine.seedPriceHistory("GATE", "FUTURES", contract, pts);
+            }
+          } catch {
+          }
+        })
+      );
+      await new Promise((r) => setTimeout(r, 350));
+    }
+  }
+  async fetchOrderBookRest(symbol, marketType = "SPOT") {
+    try {
+      const url = marketType === "FUTURES" ? `https://api.gateio.ws/api/v4/futures/usdt/order_book?contract=${symbol}&limit=30` : `https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${symbol}&limit=30`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(3e3) });
+      if (res.ok) {
+        const json = await res.json();
+        if (json && Array.isArray(json.bids) && Array.isArray(json.asks)) {
+          this.handleGateOrderBook({ ...json, s: symbol }, symbol, marketType, true);
+        }
+      }
+    } catch (e) {
+    }
+  }
+  initWs() {
+    try {
+      this.ws = new import_ws2.default("wss://api.gateio.ws/ws/v4/");
+      this.ws.on("open", () => {
+        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+        const time = Math.floor(Date.now() / 1e3);
+        this.ws?.send(JSON.stringify({ time, channel: "spot.tickers", event: "subscribe", payload: this.activeSymbols }));
+        this.ws?.send(JSON.stringify({ time, channel: "spot.order_book", event: "subscribe", payload: this.activeSymbols.map((s) => [s, "5", "100ms"].join(",")) }));
+      });
+      this.ws.on("message", (data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.channel === "spot.pong") return;
+          if (msg.event !== "update" || !msg.result) return;
+          if (msg.channel === "spot.tickers") {
+            this.handleGateTicker(msg.result);
+          } else if (msg.channel === "spot.order_book") {
+            this.handleGateOrderBook(msg.result, msg.result.s || msg.result.currency_pair, "SPOT");
+          }
+        } catch (e) {
+        }
+      });
+      this.ws.on("error", (err) => console.warn("[GateConnector] Spot WS Error:", err.message));
+      this.ws.on("close", () => {
+        setTimeout(() => {
+          if (this.status.status !== "DISCONNECTED") this.initWs();
+        }, 5e3);
+      });
+    } catch (e) {
+      console.warn("[GateConnector] Failed to initialize Spot WS:", e.message);
+    }
+  }
+  initFuturesWs() {
+    try {
+      this.futuresWs = new import_ws2.default("wss://fx-ws.gateio.ws/v4/ws/usdt");
+      this.futuresWs.on("open", () => {
+        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+        const time = Math.floor(Date.now() / 1e3);
+        this.futuresWs?.send(JSON.stringify({ time, channel: "futures.tickers", event: "subscribe", payload: ["!all"] }));
+      });
+      this.futuresWs.on("message", (data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.channel === "futures.pong") return;
+          if (msg.event !== "update" || !msg.result) return;
+          if (msg.channel === "futures.tickers") {
+            const items = Array.isArray(msg.result) ? msg.result : [msg.result];
+            for (const item of items) {
+              this.handleGateFuturesTicker(item);
+            }
+          }
+        } catch (e) {
+        }
+      });
+      this.futuresWs.on("error", (err) => console.warn("[GateConnector] Futures WS Error:", err.message));
+      this.futuresWs.on("close", () => {
+        setTimeout(() => {
+          if (this.status.status !== "DISCONNECTED") this.initFuturesWs();
+        }, 5e3);
+      });
+    } catch (e) {
+      console.warn("[GateConnector] Failed to initialize Futures WS:", e.message);
+    }
+  }
+  handleGateTicker(raw) {
+    const symbol = raw.currency_pair;
+    if (!symbol) return;
+    const lastPrice = parseFloat(raw.last || "0");
+    if (!lastPrice || isNaN(lastPrice)) return;
+    const changePercent = parseFloat(raw.change_percentage || "0");
+    const baseVolume = parseFloat(raw.base_volume || "0");
+    const quoteVolume = parseFloat(raw.quote_volume || "0");
+    const volumeUsd = quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice;
+    const high24h = parseFloat(raw.high_24h || String(lastPrice));
+    const low24h = parseFloat(raw.low_24h || String(lastPrice));
+    const spreadPercent = computeSpreadPercent(parseFloat(raw.highest_bid || "0"), parseFloat(raw.lowest_ask || "0"));
+    const timestamp = Date.now();
+    this.candleEngine.recordPriceUpdate("GATE", "SPOT", symbol, lastPrice, baseVolume, timestamp, volumeUsd);
+    const indicators = this.candleEngine.computeIndicators("GATE", "SPOT", symbol, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("GATE", "SPOT", symbol, lastPrice, changePercent);
+    const ticker = {
+      symbol,
+      baseAsset: symbol.split("_")[0],
+      quoteAsset: symbol.split("_")[1] || "USDT",
+      exchange: "GATE",
+      marketType: "SPOT",
+      category: "CRYPTO",
+      lastPrice,
+      percentageChange: changePercent,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd,
+      volume24h: baseVolume,
+      high24h,
+      low24h,
+      spreadPercent,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      rsi: indicators.rsi,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+    this.updateStatus({ lastMessageAt: timestamp });
+    this.emitTicker(ticker);
+  }
+  handleGateFuturesTicker(raw) {
+    const symbol = raw.contract;
+    if (!symbol) return;
+    const lastPrice = parseFloat(raw.last || "0");
+    if (!lastPrice || isNaN(lastPrice)) return;
+    const changePercent = parseFloat(raw.change_percentage || "0");
+    const baseVolume = parseFloat(raw.volume_24h_base || raw.volume_24h || "0");
+    const quoteVolume = parseFloat(raw.volume_24h_quote || raw.volume_24h_settle || raw.volume_24h_usd || "0");
+    const volumeUsd = quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice;
+    const high24h = parseFloat(raw.high_24h || String(lastPrice));
+    const low24h = parseFloat(raw.low_24h || String(lastPrice));
+    const markPrice = raw.mark_price ? parseFloat(raw.mark_price) : void 0;
+    const indexPrice = raw.index_price ? parseFloat(raw.index_price) : void 0;
+    const fundingRate = raw.funding_rate !== void 0 && raw.funding_rate !== "" ? parseFloat(raw.funding_rate) : void 0;
+    const cachedMeta = this.futuresLastCache.get(symbol);
+    const totalSize = raw.total_size ? parseFloat(raw.total_size) : 0;
+    const quantoMult = raw.quanto_multiplier ? parseFloat(raw.quanto_multiplier) : 0;
+    const computedOi = totalSize > 0 && quantoMult > 0 ? totalSize * quantoMult * lastPrice : void 0;
+    const openInterest = computedOi ?? cachedMeta?.openInterest;
+    const bid = parseFloat(raw.highest_bid || "0");
+    const ask = parseFloat(raw.lowest_ask || "0");
+    const computedSpread = computeSpreadPercent(bid, ask);
+    const spreadPercent = computedSpread ?? cachedMeta?.spreadPercent;
+    if (computedOi !== void 0 || computedSpread !== void 0) {
+      this.futuresLastCache.set(symbol, { spreadPercent, openInterest });
+    }
+    const timestamp = Date.now();
+    const liveRefPrice = bid > 0 && ask > 0 ? (bid + ask) / 2 : markPrice && markPrice > 0 ? markPrice : lastPrice;
+    this.candleEngine.recordPriceUpdate("GATE", "FUTURES", symbol, liveRefPrice, baseVolume, timestamp, volumeUsd, openInterest);
+    const indicators = this.candleEngine.computeIndicators("GATE", "FUTURES", symbol, liveRefPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("GATE", "FUTURES", symbol, liveRefPrice, changePercent);
+    if (liveRefPrice > 0 && lastPrice > 0) {
+      const dislocation = +((lastPrice - liveRefPrice) / liveRefPrice * 100).toFixed(2);
+      if (Math.abs(dislocation) >= 0.5) {
+        if (Math.abs(timeframeChanges["1m"] ?? 0) < 0.1) timeframeChanges["1m"] = dislocation;
+        if (Math.abs(timeframeChanges["5m"] ?? 0) < 0.1) timeframeChanges["5m"] = dislocation;
+        if (Math.abs(timeframeChanges["15m"] ?? 0) < 0.1) timeframeChanges["15m"] = dislocation;
+      }
+    }
+    const ticker = {
+      symbol,
+      baseAsset: symbol.split("_")[0],
+      quoteAsset: symbol.split("_")[1] || "USDT",
+      exchange: "GATE",
+      marketType: "FUTURES",
+      category: "CRYPTO",
+      lastPrice,
+      markPrice: Number.isFinite(markPrice) ? markPrice : void 0,
+      indexPrice: Number.isFinite(indexPrice) ? indexPrice : void 0,
+      fundingRate: Number.isFinite(fundingRate) ? fundingRate : void 0,
+      openInterest: Number.isFinite(openInterest) ? openInterest : void 0,
+      percentageChange: changePercent,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd,
+      volume24h: baseVolume,
+      high24h,
+      low24h,
+      spreadPercent,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      rsi: indicators.rsi,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+    this.updateStatus({ lastMessageAt: timestamp });
+    this.emitTicker(ticker);
+  }
+  handleGateOrderBook(raw, symbol, marketType = "SPOT", allowDynamic = false) {
+    if (!symbol || !allowDynamic && !this.activeSymbols.includes(symbol)) return;
+    const mapLevels = (arr) => (arr || []).map((b) => {
+      const price = Array.isArray(b) ? parseFloat(b[0]) : parseFloat(b?.p || "0");
+      const amount = Array.isArray(b) ? parseFloat(b[1]) : parseFloat(b?.s || "0");
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.price > 0 && l.amount > 0);
+    const bids = mapLevels(raw.bids);
+    const asks = mapLevels(raw.asks);
+    bids.sort((a, b) => b.price - a.price);
+    asks.sort((a, b) => a.price - b.price);
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
+    const snapshot = {
+      symbol,
+      exchange: "GATE",
+      marketType,
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: raw.t || Date.now(),
+      lastUpdateId: 0
+    };
+    this.emitOrderBook(snapshot);
+  }
+  startPing() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    this.pingInterval = setInterval(() => {
+      const time = Math.floor(Date.now() / 1e3);
+      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
+        this.ws.send(JSON.stringify({ time, channel: "spot.ping" }));
+      }
+      if (this.futuresWs && this.futuresWs.readyState === import_ws2.default.OPEN) {
+        this.futuresWs.send(JSON.stringify({ time, channel: "futures.ping" }));
+      }
+    }, 15e3);
+  }
+  startRestSync() {
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 2e3);
+  }
+};
+var BitgetConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "BITGET";
+    this.name = "Bitget";
+    this.isProductionReady = true;
+    this.ws = null;
+    this.pingInterval = null;
+    this.restPollInterval = null;
+    this.activeSymbols = [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT",
+      "XRPUSDT",
+      "DOGEUSDT",
+      "BNBUSDT",
+      "SUIUSDT",
+      "AVAXUSDT",
+      "LINKUSDT",
+      "ADAUSDT",
+      "AAVEUSDT",
+      "NEARUSDT"
+    ];
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "BITGET",
+      name: "Bitget",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: this.activeSymbols.length,
+      isProductionReady: true
+    };
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.initWs();
+      this.startPing();
+      this.startRestSync();
+    } catch (err) {
+      console.warn("[BitgetConnector] Connection issue:", err.message);
+      this.updateStatus({ status: "ERROR", error: err.message });
+    }
+  }
+  async disconnect() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    if (this.ws) {
+      this.ws.removeAllListeners();
+      this.ws.close();
+      this.ws = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, marketType) {
+    for (const s of symbols) {
+      const upper = s.toUpperCase().replace(/-/g, "");
+      if (!this.activeSymbols.includes(upper)) this.activeSymbols.push(upper);
+    }
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  unsubscribeSymbols(symbols, marketType) {
+    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/-/g, "")));
+    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  async fetchRestSnapshot() {
+    try {
+      let totalLoaded = 0;
+      const [spotResult, futResult] = await Promise.allSettled([
+        fetch("https://api.bitget.com/api/v2/spot/market/tickers", { signal: AbortSignal.timeout(8e3) }),
+        fetch("https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES", { signal: AbortSignal.timeout(8e3) })
+      ]);
+      if (spotResult.status === "fulfilled" && spotResult.value.ok) {
+        const json = await spotResult.value.json();
+        if (json && json.code === "00000" && Array.isArray(json.data)) {
+          for (const item of json.data) {
+            const lastPrice = parseFloat(item.lastPr || "0");
+            if (lastPrice > 0) {
+              this.handleBitgetTicker(item, "SPOT");
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      if (futResult.status === "fulfilled" && futResult.value.ok) {
+        const json = await futResult.value.json();
+        if (json && json.code === "00000" && Array.isArray(json.data)) {
+          for (const item of json.data) {
+            const lastPrice = parseFloat(item.lastPr || "0");
+            if (lastPrice > 0) {
+              this.handleBitgetTicker(item, "FUTURES");
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      for (const sym of this.activeSymbols) {
+        await this.fetchOrderBookRest(sym);
+      }
+      this.updateStatus({
+        connected: true,
+        status: "CONNECTED",
+        lastMessageAt: Date.now(),
+        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
+      });
+    } catch (e) {
+      console.warn("[BitgetConnector] REST fetch note:", e.message);
+    }
+  }
+  async fetchOrderBookRest(symbol) {
+    try {
+      const res = await fetch(
+        `https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${symbol}&limit=5`,
+        { signal: AbortSignal.timeout(3e3) }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json && json.code === "00000" && json.data && Array.isArray(json.data.bids) && Array.isArray(json.data.asks)) {
+          this.handleBitgetOrderBook(json.data, symbol);
+        }
+      }
+    } catch (e) {
+    }
+  }
+  initWs() {
+    try {
+      this.ws = new import_ws2.default("wss://ws.bitget.com/v2/ws/public");
+      this.ws.on("open", () => {
+        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+        const args = [];
+        for (const s of this.activeSymbols) {
+          args.push({ instType: "SPOT", channel: "ticker", instId: s });
+          args.push({ instType: "SPOT", channel: "books5", instId: s });
+        }
+        this.ws?.send(JSON.stringify({ op: "subscribe", args }));
+      });
+      this.ws.on("message", (data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.ping) {
+            this.ws?.send(JSON.stringify({ pong: msg.ping }));
+            return;
+          }
+          const channel = msg.arg && msg.arg.channel;
+          if (!channel || !Array.isArray(msg.data)) return;
+          if (channel === "ticker") {
+            for (const t of msg.data) this.handleBitgetTicker(t);
+          } else if (channel === "books5") {
+            for (const d of msg.data) this.handleBitgetOrderBook(d, msg.arg.instId);
+          }
+        } catch (e) {
+        }
+      });
+      this.ws.on("error", (err) => console.warn("[BitgetConnector] WS Error:", err.message));
+      this.ws.on("close", () => {
+        setTimeout(() => {
+          if (this.status.status !== "DISCONNECTED") this.initWs();
+        }, 5e3);
+      });
+    } catch (e) {
+      console.warn("[BitgetConnector] Failed to initialize WS:", e.message);
+    }
+  }
+  handleBitgetTicker(raw, marketType = "SPOT") {
+    const symbol = raw.symbol || raw.instId;
+    if (!symbol) return;
+    const lastPrice = parseFloat(raw.lastPr || "0");
+    if (!lastPrice || isNaN(lastPrice)) return;
+    const open24h = parseFloat(raw.open24h || "0");
+    const changePercent = raw.change24h !== void 0 && raw.change24h !== "" ? +(parseFloat(raw.change24h) * 100).toFixed(2) : open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
+    const baseVolume = parseFloat(raw.baseVolume || "0");
+    const quoteVolume = parseFloat(raw.usdtVolume || raw.quoteVolume || "0");
+    const volumeUsd = quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice;
+    const high24h = parseFloat(raw.high24h || String(lastPrice));
+    const low24h = parseFloat(raw.low24h || String(lastPrice));
+    const fundingRate = raw.fundingRate !== void 0 && raw.fundingRate !== "" ? parseFloat(raw.fundingRate) : void 0;
+    const markPrice = raw.markPrice ? parseFloat(raw.markPrice) : void 0;
+    const indexPrice = raw.indexPrice ? parseFloat(raw.indexPrice) : void 0;
+    const openInterest = raw.holdingAmount ? parseFloat(raw.holdingAmount) * lastPrice : void 0;
+    const spreadPercent = computeSpreadPercent(parseFloat(raw.bidPr || "0"), parseFloat(raw.askPr || "0"));
+    const parsed = parseSymbolPair(symbol);
+    const timestamp = parseInt(raw.ts) || Date.now();
+    this.candleEngine.recordPriceUpdate("BITGET", marketType, symbol, lastPrice, baseVolume, timestamp, volumeUsd, openInterest);
+    const indicators = this.candleEngine.computeIndicators("BITGET", marketType, symbol, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("BITGET", marketType, symbol, lastPrice, changePercent);
+    const ticker = {
+      symbol,
+      baseAsset: parsed.baseAsset,
+      quoteAsset: parsed.quoteAsset,
+      exchange: "BITGET",
+      marketType,
+      category: "CRYPTO",
+      lastPrice,
+      markPrice: Number.isFinite(markPrice) ? markPrice : void 0,
+      indexPrice: Number.isFinite(indexPrice) ? indexPrice : void 0,
+      fundingRate: Number.isFinite(fundingRate) ? fundingRate : void 0,
+      openInterest: Number.isFinite(openInterest) ? openInterest : void 0,
+      spreadPercent,
+      percentageChange: changePercent,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd,
+      volume24h: baseVolume,
+      high24h,
+      low24h,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      rsi: indicators.rsi,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+    this.updateStatus({ lastMessageAt: timestamp });
+    this.emitTicker(ticker);
+  }
+  handleBitgetOrderBook(raw, symbol) {
+    if (!symbol || !this.activeSymbols.includes(symbol)) return;
+    const mapLevels = (arr) => (arr || []).map((b) => {
+      const price = parseFloat(b[0]);
+      const amount = parseFloat(b[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0);
+    const bids = mapLevels(raw.bids);
+    const asks = mapLevels(raw.asks);
+    bids.sort((a, b) => b.price - a.price);
+    asks.sort((a, b) => a.price - b.price);
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
+    const snapshot = {
+      symbol,
+      exchange: "BITGET",
+      marketType: "SPOT",
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: parseInt(raw.ts) || Date.now(),
+      lastUpdateId: 0
+    };
+    this.emitOrderBook(snapshot);
+  }
+  startPing() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    this.pingInterval = setInterval(() => {
+      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
+        this.ws.send(JSON.stringify({ ping: String(Date.now()) }));
+      }
+    }, 2e4);
+  }
+  startRestSync() {
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 2e3);
+  }
+};
+var KuCoinConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "KUCOIN";
+    this.name = "KuCoin";
+    this.isProductionReady = true;
+    this.ws = null;
+    this.wsUrl = null;
+    this.pingInterval = null;
+    this.restPollInterval = null;
+    this.okxOiUsd = /* @__PURE__ */ new Map();
+    this.okxFunding = /* @__PURE__ */ new Map();
+    this.derivInterval = null;
+    this.activeSymbols = [
+      "DOGE-USDT",
+      "BNB-USDT",
+      "SUI-USDT",
+      "AVAX-USDT",
+      "LINK-USDT",
+      "ADA-USDT",
+      "AAVE-USDT",
+      "NEAR-USDT"
+    ];
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "KUCOIN",
+      name: "KuCoin",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: this.activeSymbols.length,
+      isProductionReady: true
+    };
+  }
+  async refreshDerivativesData() {
+    try {
+      const oiRes = await fetch("https://www.okx.com/api/v5/public/open-interest?instType=SWAP", {
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (oiRes.ok) {
+        const j = await oiRes.json();
+        if (j.code === "0" && Array.isArray(j.data)) {
+          for (const d of j.data) {
+            const usd = parseFloat(d.oiUsd);
+            if (d.instId && Number.isFinite(usd) && usd > 0) this.okxOiUsd.set(d.instId, usd);
+          }
+        }
+      }
+    } catch {
+    }
+    try {
+      const frRes = await fetch("https://www.okx.com/api/v5/public/funding-rate?instId=ANY", {
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (frRes.ok) {
+        const j = await frRes.json();
+        if (j.code === "0" && Array.isArray(j.data)) {
+          for (const d of j.data) {
+            const rate = parseFloat(d.fundingRate);
+            if (d.instId && Number.isFinite(rate)) {
+              const next = parseInt(d.nextFundingTime || d.fundingTime || "", 10);
+              this.okxFunding.set(d.instId, { rate, next: Number.isFinite(next) ? next : void 0 });
+            }
+          }
+        }
+      }
+    } catch {
+    }
+  }
+  startDerivativesPoller() {
+    if (this.derivInterval) clearInterval(this.derivInterval);
+    void this.refreshDerivativesData();
+    this.derivInterval = setInterval(() => void this.refreshDerivativesData(), 3e4);
+    if (this.derivInterval.unref) this.derivInterval.unref();
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.initWs();
+      this.startPing();
+      this.startRestSync();
+    } catch (err) {
+      console.warn("[KuCoinConnector] Connection issue:", err.message);
+      this.updateStatus({ status: "ERROR", error: err.message });
+    }
+  }
+  async disconnect() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    if (this.ws) {
+      this.ws.removeAllListeners();
+      this.ws.close();
+      this.ws = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, marketType) {
+    for (const s of symbols) {
+      const kc = s.toUpperCase().replace(/-/g, "-");
+      if (kc.includes("USDT")) {
+        const base = kc.replace(/USDT$/, "");
+        const formatted = base + "-USDT";
+        if (!this.activeSymbols.includes(formatted)) this.activeSymbols.push(formatted);
+      } else if (!this.activeSymbols.includes(kc)) {
+        this.activeSymbols.push(kc);
+      }
+    }
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  unsubscribeSymbols(symbols, marketType) {
+    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/(USDT)$/, "-$1")));
+    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  async resolveWsEndpoint() {
+    if (this.wsUrl) return this.wsUrl;
+    const res = await fetch("https://api.kucoin.com/api/v1/bullet-public", { method: "POST", signal: AbortSignal.timeout(6e3) });
+    const json = await res.json();
+    if (json && json.code === "200000" && json.data && Array.isArray(json.data.instanceServers) && json.data.instanceServers.length > 0) {
+      const endpoint = json.data.instanceServers[0].endpoint;
+      const token = json.data.token || "";
+      const connectId = `${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
+      const sep = endpoint.includes("?") ? "&" : "?";
+      this.wsUrl = `${endpoint}${sep}token=${token}&connectId=${connectId}`;
+      return this.wsUrl;
+    }
+    throw new Error("KuCoin bullet-public token resolution failed");
+  }
+  async fetchRestSnapshot() {
+    try {
+      let totalLoaded = 0;
+      const [spotResult, futResult] = await Promise.allSettled([
+        fetch("https://api.kucoin.com/api/v1/market/allTickers", { signal: AbortSignal.timeout(8e3) }),
+        fetch("https://api-futures.kucoin.com/api/v1/contracts/active", { signal: AbortSignal.timeout(8e3) })
+      ]);
+      if (spotResult.status === "fulfilled" && spotResult.value.ok) {
+        const json = await spotResult.value.json();
+        if (json && json.code === "200000" && json.data && Array.isArray(json.data.ticker)) {
+          for (const item of json.data.ticker) {
+            const lastPrice = parseFloat(item.last || "0");
+            if (lastPrice > 0) {
+              this.handleKuCoinTicker(item);
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      if (futResult.status === "fulfilled" && futResult.value.ok) {
+        const json = await futResult.value.json();
+        const items = json && json.code === "200000" && Array.isArray(json.data) ? json.data : [];
+        for (const item of items) {
+          const rawSym = String(item.symbol || "");
+          const lastPrice = parseFloat(item.lastTradePrice || item.markPrice || "0");
+          const volumeUsd = parseFloat(item.turnoverOf24h || "0");
+          if (!rawSym || !lastPrice || isNaN(lastPrice)) continue;
+          const symbol = rawSym.replace(/M$/, "");
+          const baseAsset = String(item.baseCurrency || "").toUpperCase() === "XBT" ? "BTC" : String(item.baseCurrency || parseSymbolPair(symbol).baseAsset).toUpperCase();
+          const quoteAsset = String(item.quoteCurrency || "USDT").toUpperCase();
+          const changePercent = parseFloat(item.priceChgPct || "0") * 100;
+          const volume24h = parseFloat(item.volumeOf24h || "0");
+          const high24h = parseFloat(item.highPrice || String(lastPrice));
+          const low24h = parseFloat(item.lowPrice || String(lastPrice));
+          const markPrice = item.markPrice ? parseFloat(item.markPrice) : void 0;
+          const indexPrice = item.indexPrice ? parseFloat(item.indexPrice) : void 0;
+          const fundingRate = item.fundingFeeRate !== void 0 ? parseFloat(item.fundingFeeRate) : void 0;
+          const openInterest = item.openInterest && item.multiplier ? parseFloat(item.openInterest) * parseFloat(item.multiplier) * lastPrice : void 0;
+          const timestamp = Date.now();
+          this.candleEngine.recordPriceUpdate("KUCOIN", "FUTURES", symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
+          const indicators = this.candleEngine.computeIndicators("KUCOIN", "FUTURES", symbol, lastPrice);
+          const timeframeChanges = this.candleEngine.computeTimeframeChanges("KUCOIN", "FUTURES", symbol, lastPrice, changePercent);
+          this.emitTicker({
+            symbol,
+            baseAsset,
+            quoteAsset,
+            exchange: "KUCOIN",
+            marketType: "FUTURES",
+            category: "CRYPTO",
+            lastPrice,
+            markPrice: Number.isFinite(markPrice) ? markPrice : void 0,
+            indexPrice: Number.isFinite(indexPrice) ? indexPrice : void 0,
+            fundingRate: Number.isFinite(fundingRate) ? fundingRate : void 0,
+            openInterest: Number.isFinite(openInterest) ? openInterest : void 0,
+            percentageChange: +changePercent.toFixed(2),
+            changesByTimeframe: timeframeChanges,
+            volumeUsd,
+            volume24h,
+            high24h,
+            low24h,
+            volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+            rsi: indicators.rsi,
+            atr: indicators.atr,
+            bbWidth: indicators.bbWidth,
+            ma20Distance: indicators.ma20Distance,
+            ma50Distance: indicators.ma50Distance,
+            ma200Distance: indicators.ma200Distance,
+            macd: indicators.macd,
+            timestamp,
+            isLive: true
+          });
+          totalLoaded++;
+        }
+      }
+      for (const sym of this.activeSymbols) {
+        await this.fetchOrderBookRest(sym);
+      }
+      this.updateStatus({
+        connected: true,
+        status: "CONNECTED",
+        lastMessageAt: Date.now(),
+        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
+      });
+    } catch (e) {
+      console.warn("[KuCoinConnector] REST fetch note:", e.message);
+    }
+  }
+  async fetchOrderBookRest(symbol) {
+    try {
+      const res = await fetch(
+        `https://api.kucoin.com/api/v1/market/orderbook/level2_5?symbol=${symbol}`,
+        { signal: AbortSignal.timeout(6e3) }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json && json.code === "200000" && json.data && Array.isArray(json.data.bids) && Array.isArray(json.data.asks)) {
+          this.handleKuCoinOrderBook({ ...json.data, s: symbol });
+        }
+      }
+    } catch (e) {
+    }
+  }
+  initWs() {
+    this.resolveWsEndpoint().then((url) => {
+      try {
+        this.ws = new import_ws2.default(url);
+        this.ws.on("open", () => {
+          this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+          let id = 1;
+          for (const s of this.activeSymbols) {
+            this.ws?.send(JSON.stringify({ id: id++, type: "subscribe", topic: `/market/ticker:${s}`, privateChannel: false, response: true }));
+            this.ws?.send(JSON.stringify({ id: id++, type: "subscribe", topic: `/spotMarket/level2Depth5:${s}`, privateChannel: false, response: true }));
+          }
+        });
+        this.ws.on("message", (data) => {
+          try {
+            const msg = JSON.parse(data.toString());
+            if (!msg.type || msg.type === "welcome" || msg.type === "ack" || msg.type === "pong" || msg.type === "error") return;
+            if (msg.type !== "message" || !msg.topic) return;
+            if (msg.topic.startsWith("/market/ticker:")) {
+              this.handleKuCoinTicker({ ...msg.data, symbol: msg.topic.split(":")[1] });
+            } else if (msg.topic.startsWith("/spotMarket/level2Depth5:")) {
+              this.handleKuCoinOrderBook({ ...msg.data, s: msg.topic.split(":")[1] });
+            }
+          } catch (e) {
+          }
+        });
+        this.ws.on("error", (err) => console.warn("[KuCoinConnector] WS Error:", err.message));
+        this.ws.on("close", () => {
+          setTimeout(() => {
+            if (this.status.status !== "DISCONNECTED") this.initWs();
+          }, 5e3);
+        });
+      } catch (e) {
+        console.warn("[KuCoinConnector] Failed to initialize WS:", e.message);
+      }
+    }).catch((e) => console.warn("[KuCoinConnector] WS endpoint resolution failed:", e.message));
+  }
+  handleKuCoinTicker(raw) {
+    const symbol = raw.symbol;
+    if (!symbol) return;
+    const lastPrice = parseFloat(raw.price ?? raw.last ?? "0");
+    if (!lastPrice || isNaN(lastPrice)) return;
+    const changePercent = raw.changeRate ? +(parseFloat(raw.changeRate) * 100).toFixed(2) : 0;
+    const baseVolume = parseFloat(raw.vol || "0");
+    const quoteVolume = parseFloat(raw.volValue || "0");
+    const high24h = parseFloat(raw.high || String(lastPrice));
+    const low24h = parseFloat(raw.low || String(lastPrice));
+    const spreadPercent = computeSpreadPercent(parseFloat(raw.buy || raw.bestBid || "0"), parseFloat(raw.sell || raw.bestAsk || "0"));
+    const volumeUsd = quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice;
+    const timestamp = parseInt(raw.time) || Date.now();
+    this.candleEngine.recordPriceUpdate("KUCOIN", "SPOT", symbol, lastPrice, baseVolume, timestamp, volumeUsd);
+    const indicators = this.candleEngine.computeIndicators("KUCOIN", "SPOT", symbol, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("KUCOIN", "SPOT", symbol, lastPrice, changePercent);
+    const ticker = {
+      symbol,
+      baseAsset: symbol.split("-")[0],
+      quoteAsset: symbol.split("-")[1] || "USDT",
+      exchange: "KUCOIN",
+      marketType: "SPOT",
+      category: "CRYPTO",
+      lastPrice,
+      spreadPercent,
+      percentageChange: changePercent,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd,
+      volume24h: baseVolume,
+      high24h,
+      low24h,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      rsi: indicators.rsi,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+    this.updateStatus({ lastMessageAt: timestamp });
+    this.emitTicker(ticker);
+  }
+  handleKuCoinOrderBook(raw) {
+    const symbol = raw.s;
+    if (!symbol || !this.activeSymbols.includes(symbol)) return;
+    const mapLevels = (arr) => (arr || []).map((b) => {
+      const price = parseFloat(b[0]);
+      const amount = parseFloat(b[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0);
+    const bids = mapLevels(raw.bids);
+    const asks = mapLevels(raw.asks);
+    bids.sort((a, b) => b.price - a.price);
+    asks.sort((a, b) => a.price - b.price);
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
+    const snapshot = {
+      symbol,
+      exchange: "KUCOIN",
+      marketType: "SPOT",
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: parseInt(raw.time) || Date.now(),
+      lastUpdateId: parseInt(raw.sequence) || 0
+    };
+    this.emitOrderBook(snapshot);
+  }
+  startPing() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    this.pingInterval = setInterval(() => {
+      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
+        this.ws.send(JSON.stringify({ id: Date.now(), type: "ping" }));
+      }
+    }, 18e3);
+  }
+  startRestSync() {
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 2e3);
+  }
+};
+var HyperliquidConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "HYPERLIQUID";
+    this.name = "Hyperliquid";
+    this.isProductionReady = true;
+    this.ws = null;
+    this.pingInterval = null;
+    this.restPollInterval = null;
+    this.activeSymbols = [
+      "BTC",
+      "ETH",
+      "SOL",
+      "XRP",
+      "DOGE",
+      "BNB",
+      "SUI",
+      "AVAX",
+      "LINK",
+      "ADA",
+      "AAVE",
+      "NEAR"
+    ];
+    this.assetCtx = /* @__PURE__ */ new Map();
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "HYPERLIQUID",
+      name: "Hyperliquid",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: this.activeSymbols.length,
+      isProductionReady: true
+    };
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.initWs();
+      this.startPing();
+      this.startRestSync();
+    } catch (err) {
+      console.warn("[HyperliquidConnector] Connection issue:", err.message);
+      this.updateStatus({ status: "ERROR", error: err.message });
+    }
+  }
+  async disconnect() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    if (this.ws) {
+      this.ws.removeAllListeners();
+      this.ws.close();
+      this.ws = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, marketType) {
+    for (const s of symbols) {
+      const coin = s.toUpperCase().replace(/USDT$/, "").replace(/USD$/, "");
+      if (!this.activeSymbols.includes(coin)) this.activeSymbols.push(coin);
+    }
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  unsubscribeSymbols(symbols, marketType) {
+    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/USDT$/, "").replace(/USD$/, "")));
+    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  async fetchRestSnapshot() {
+    try {
+      const res = await fetch("https://api.hyperliquid.xyz/info", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "allMids" }),
+        signal: AbortSignal.timeout(3500)
+      });
+      if (res.ok) {
+        const mids = await res.json();
+        if (mids && typeof mids === "object") {
+          for (const coin of this.activeSymbols) {
+            const mid = parseFloat(mids[coin]);
+            if (mid && mid > 0) {
+              this.handleHyperliquidTicker({ coin, mid: String(mid) });
+            }
+          }
+        }
+      }
+      for (const coin of this.activeSymbols) {
+        await this.fetchOrderBookRest(coin);
+      }
+      await this.fetchAssetContexts();
+      this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+    } catch (e) {
+      console.warn("[HyperliquidConnector] REST fetch note:", e.message);
+    }
+  }
+  async fetchAssetContexts() {
+    try {
+      const res = await fetch("https://api.hyperliquid.xyz/info", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "metaAndAssetCtxs" }),
+        signal: AbortSignal.timeout(3500)
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (!Array.isArray(json) || !json[0]?.universe || !Array.isArray(json[1])) return;
+      const universe = json[0].universe;
+      const ctxs = json[1];
+      for (let i = 0; i < universe.length; i++) {
+        const name = universe[i]?.name;
+        const ctx = ctxs[i];
+        if (!name || !ctx) continue;
+        const markPx = parseFloat(ctx.markPx) || 0;
+        const dayNtlVlm = parseFloat(ctx.dayNtlVlm) || 0;
+        if (markPx <= 0) continue;
+        this.assetCtx.set(name, {
+          prevDayPx: parseFloat(ctx.prevDayPx) || 0,
+          dayNtlVlm,
+          dayBaseVlm: parseFloat(ctx.dayBaseVlm) || 0,
+          openInterest: (parseFloat(ctx.openInterest) || 0) * markPx,
+          funding: parseFloat(ctx.funding) || 0,
+          markPx
+        });
+        if (dayNtlVlm >= 1e3 || this.activeSymbols.includes(name)) {
+          this.handleHyperliquidTicker({ coin: name, mid: String(markPx) });
+        }
+      }
+      this.updateStatus({ subscribedSymbolsCount: this.assetCtx.size });
+    } catch (e) {
+    }
+  }
+  async fetchOrderBookRest(coin) {
+    try {
+      const res = await fetch("https://api.hyperliquid.xyz/info", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "l2Book", coin }),
+        signal: AbortSignal.timeout(3e3)
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json && json.levels && json.coin) {
+          this.handleHyperliquidOrderBook(json);
+        }
+      }
+    } catch (e) {
+    }
+  }
+  initWs() {
+    try {
+      this.ws = new import_ws2.default("wss://api.hyperliquid.xyz/ws");
+      this.ws.on("open", () => {
+        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+        this.ws?.send(JSON.stringify({ method: "subscribe", subscription: { type: "allMids" } }));
+        for (const coin of this.activeSymbols) {
+          this.ws?.send(JSON.stringify({ method: "subscribe", subscription: { type: "l2Book", coin } }));
+        }
+      });
+      this.ws.on("message", (data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.channel === "pong" || msg.channel === "info") return;
+          if (msg.channel === "allMids" && msg.data && msg.data.mids) {
+            for (const coin of this.activeSymbols) {
+              const mid = msg.data.mids[coin];
+              if (mid) {
+                this.handleHyperliquidTicker({ coin, mid });
+              }
+            }
+          } else if (msg.channel === "l2Book" && msg.data && msg.data.coin && Array.isArray(msg.data.levels)) {
+            this.handleHyperliquidOrderBook(msg.data);
+          }
+        } catch (e) {
+        }
+      });
+      this.ws.on("error", (err) => console.warn("[HyperliquidConnector] WS Error:", err.message));
+      this.ws.on("close", () => {
+        setTimeout(() => {
+          if (this.status.status !== "DISCONNECTED") this.initWs();
+        }, 5e3);
+      });
+    } catch (e) {
+      console.warn("[HyperliquidConnector] Failed to initialize WS:", e.message);
+    }
+  }
+  handleHyperliquidTicker(raw) {
+    const coin = raw.coin;
+    if (!coin) return;
+    const lastPrice = parseFloat(raw.mid || raw.last || "0");
+    if (!lastPrice || isNaN(lastPrice)) return;
+    const timestamp = Date.now();
+    this.candleEngine.recordPriceUpdate("HYPERLIQUID", "FUTURES", coin, lastPrice, 0, timestamp);
+    const ctx = this.assetCtx.get(coin);
+    const prevDayPx = ctx?.prevDayPx || 0;
+    const changePercent = prevDayPx > 0 ? +((lastPrice - prevDayPx) / prevDayPx * 100).toFixed(2) : 0;
+    const dayNtlVlm = ctx?.dayNtlVlm || 0;
+    const dayBaseVlm = ctx?.dayBaseVlm || 0;
+    const highLow = this.candleEngine.get24hHighLow("HYPERLIQUID", "FUTURES", coin);
+    const high24h = highLow ? Math.max(highLow.high, lastPrice) : prevDayPx || lastPrice;
+    const low24h = highLow ? Math.min(highLow.low, lastPrice) : prevDayPx || lastPrice;
+    const indicators = this.candleEngine.computeIndicators("HYPERLIQUID", "FUTURES", coin, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("HYPERLIQUID", "FUTURES", coin, lastPrice, changePercent);
+    const ticker = {
+      symbol: coin,
+      baseAsset: coin,
+      quoteAsset: "USD",
+      exchange: "HYPERLIQUID",
+      marketType: "FUTURES",
+      category: "CRYPTO",
+      lastPrice,
+      markPrice: ctx && ctx.markPx > 0 ? ctx.markPx : void 0,
+      percentageChange: changePercent,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd: dayNtlVlm,
+      volume24h: dayBaseVlm,
+      high24h,
+      low24h,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      fundingRate: ctx && ctx.funding ? ctx.funding : void 0,
+      openInterest: ctx && ctx.openInterest > 0 ? ctx.openInterest : void 0,
+      rsi: indicators.rsi,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+    this.updateStatus({ lastMessageAt: timestamp });
+    this.emitTicker(ticker);
+  }
+  handleHyperliquidOrderBook(raw) {
+    const coin = raw.coin;
+    if (!coin || !this.activeSymbols.includes(coin)) return;
+    const mapLevels = (arr) => (arr || []).map((b) => {
+      const price = parseFloat(b.px || b[0]);
+      const amount = parseFloat(b.sz || b[1]);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.amount > 0);
+    const levels2 = raw.levels;
+    const bids = mapLevels(Array.isArray(levels2) ? levels2[0] : []);
+    const asks = mapLevels(Array.isArray(levels2) ? levels2[1] : []);
+    bids.sort((a, b) => b.price - a.price);
+    asks.sort((a, b) => a.price - b.price);
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
+    const snapshot = {
+      symbol: coin,
+      exchange: "HYPERLIQUID",
+      marketType: "FUTURES",
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: raw.time || Date.now(),
+      lastUpdateId: 0
+    };
+    this.emitOrderBook(snapshot);
+  }
+  startPing() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    this.pingInterval = setInterval(() => {
+      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
+        this.ws.send(JSON.stringify({ method: "ping" }));
+      }
+    }, 3e4);
+  }
+  startRestSync() {
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 2e3);
+  }
+};
+var AsterDEXConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "ASTERDEX";
+    this.name = "AsterDEX";
+    this.isProductionReady = true;
+    this.ws = null;
+    this.pingInterval = null;
+    this.restPollInterval = null;
+    this.activeSymbols = [
+      "BTCUSDT",
+      "ETHUSDT",
+      "SOLUSDT",
+      "BNBUSDT",
+      "XRPUSDT",
+      "DOGEUSDT",
+      "ADAUSDT",
+      "AVAXUSDT",
+      "LINKUSDT",
+      "SUIUSDT",
+      "TONUSDT",
+      "NEARUSDT",
+      "APTUSDT",
+      "ARBUSDT",
+      "OPUSDT",
+      "LTCUSDT",
+      "AAVEUSDT",
+      "TAOUSDT",
+      "WIFUSDT",
+      "ENAUSDT"
+    ];
+    this.orderBookCache = /* @__PURE__ */ new Map();
+    this.reconnectAttempts = 0;
+    this.maxReconnectAttempts = 10;
+    this.reconnectTimer = null;
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "ASTERDEX",
+      name: "AsterDEX",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: this.activeSymbols.length,
+      isProductionReady: true
+    };
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.initWs();
+      this.startPing();
+      this.startRestSync();
+    } catch (err) {
+      console.warn("[AsterDEXConnector] Connection issue:", err.message);
+      this.updateStatus({ status: "ERROR", error: err.message });
+    }
+  }
+  async disconnect() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    if (this.ws) {
+      this.ws.removeAllListeners();
+      this.ws.close();
+      this.ws = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, marketType) {
+    for (const s of symbols) {
+      const upper = s.toUpperCase().replace(/-/g, "");
+      if (!this.activeSymbols.includes(upper)) this.activeSymbols.push(upper);
+    }
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  unsubscribeSymbols(symbols, marketType) {
+    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/-/g, "")));
+    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  async fetchRestSnapshot() {
+    try {
+      let totalLoaded = 0;
+      const [spotRes, futTickerRes, futPremiumRes, futBookRes] = await Promise.allSettled([
+        fetch("https://sapi.asterdex.com/api/v3/ticker/24hr", { signal: AbortSignal.timeout(1e4) }),
+        fetch("https://fapi.asterdex.com/fapi/v1/ticker/24hr", { signal: AbortSignal.timeout(1e4) }),
+        fetch("https://fapi.asterdex.com/fapi/v1/premiumIndex", { signal: AbortSignal.timeout(1e4) }),
+        fetch("https://fapi.asterdex.com/fapi/v1/ticker/bookTicker", { signal: AbortSignal.timeout(1e4) })
+      ]);
+      if (spotRes.status === "fulfilled" && spotRes.value.ok) {
+        const json = await spotRes.value.json();
+        if (Array.isArray(json)) {
+          for (const item of json) {
+            const quoteVol = parseFloat(item.quoteVolume || "0");
+            if (quoteVol >= 1e3 || this.activeSymbols.includes(item.symbol)) {
+              this.handleAsterDEXTicker(item);
+              totalLoaded++;
+            }
+          }
+        }
+      }
+      const premMap = /* @__PURE__ */ new Map();
+      if (futPremiumRes.status === "fulfilled" && futPremiumRes.value.ok) {
+        const pList = await futPremiumRes.value.json();
+        if (Array.isArray(pList)) {
+          for (const p of pList) {
+            const mp = parseFloat(p.markPrice || "0");
+            const fr = parseFloat(p.lastFundingRate);
+            if (p.symbol && Number.isFinite(fr)) {
+              premMap.set(String(p.symbol).toUpperCase(), {
+                markPrice: mp,
+                fundingRate: fr,
+                nextFundingTime: Number.isFinite(Number(p.nextFundingTime)) ? Number(p.nextFundingTime) : void 0
+              });
+            }
+          }
+        }
+      }
+      const bookMap = /* @__PURE__ */ new Map();
+      if (futBookRes.status === "fulfilled" && futBookRes.value.ok) {
+        const bList = await futBookRes.value.json();
+        if (Array.isArray(bList)) {
+          for (const b of bList) {
+            const bid = parseFloat(b.bidPrice || "0");
+            const ask = parseFloat(b.askPrice || "0");
+            if (b.symbol && bid > 0 && ask > 0) bookMap.set(String(b.symbol).toUpperCase(), { bid, ask });
+          }
+        }
+      }
+      if (futTickerRes.status === "fulfilled" && futTickerRes.value.ok) {
+        const fList = await futTickerRes.value.json();
+        if (Array.isArray(fList)) {
+          const now = Date.now();
+          for (const item of fList) {
+            const symbol = String(item.symbol || "").toUpperCase();
+            const lastPrice = parseFloat(item.lastPrice || "0");
+            if (!symbol || !lastPrice || isNaN(lastPrice)) continue;
+            const volQuote = parseFloat(item.quoteVolume || "0");
+            const volBase = parseFloat(item.volume || "0");
+            const volUsd = volQuote > 0 ? volQuote : volBase * lastPrice;
+            if (volUsd < 1e3 && !this.activeSymbols.includes(symbol)) continue;
+            const changePct = parseFloat(item.priceChangePercent || "0") || 0;
+            const high24h = parseFloat(item.highPrice || String(lastPrice));
+            const low24h = parseFloat(item.lowPrice || String(lastPrice));
+            const prem = premMap.get(symbol);
+            const bk = bookMap.get(symbol);
+            const spreadPercent = bk ? computeSpreadPercent(bk.bid, bk.ask) : void 0;
+            const parsed = parseSymbolPair(symbol);
+            this.candleEngine.recordPriceUpdate("ASTERDEX", "FUTURES", symbol, lastPrice, volBase, now, volUsd);
+            const indicators = this.candleEngine.computeIndicators("ASTERDEX", "FUTURES", symbol, lastPrice);
+            const timeframeChanges = this.candleEngine.computeTimeframeChanges("ASTERDEX", "FUTURES", symbol, lastPrice, changePct);
+            this.emitTicker({
+              symbol,
+              baseAsset: parsed.baseAsset,
+              quoteAsset: parsed.quoteAsset,
+              exchange: "ASTERDEX",
+              marketType: "FUTURES",
+              category: "CRYPTO",
+              lastPrice,
+              markPrice: prem?.markPrice || lastPrice,
+              fundingRate: prem?.fundingRate,
+              nextFundingTime: prem?.nextFundingTime,
+              spreadPercent,
+              percentageChange: +changePct.toFixed(2),
+              changesByTimeframe: timeframeChanges,
+              volumeUsd: volUsd,
+              volume24h: volBase,
+              high24h,
+              low24h,
+              volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+              rsi: indicators.rsi,
+              atr: indicators.atr,
+              bbWidth: indicators.bbWidth,
+              ma20Distance: indicators.ma20Distance,
+              ma50Distance: indicators.ma50Distance,
+              ma200Distance: indicators.ma200Distance,
+              macd: indicators.macd,
+              timestamp: now,
+              isLive: true
+            });
+            totalLoaded++;
+          }
+        }
+      }
+      for (const sym of this.activeSymbols) {
+        await this.fetchOrderBookRest(sym);
+      }
+      this.updateStatus({
+        connected: true,
+        status: "CONNECTED",
+        lastMessageAt: Date.now(),
+        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
+      });
+    } catch (e) {
+      console.warn("[AsterDEXConnector] REST fetch note:", e.message);
+    }
+  }
+  async fetchOrderBookRest(symbol) {
+    try {
+      const res = await fetch(
+        `https://sapi.asterdex.com/api/v3/depth?symbol=${symbol}&limit=5`,
+        { signal: AbortSignal.timeout(3e3) }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json && Array.isArray(json.bids) && Array.isArray(json.asks)) {
+          this.handleAsterDEXOrderBook({ ...json, s: symbol });
+        }
+      }
+    } catch (e) {
+    }
+  }
+  initWs() {
+    try {
+      this.ws = new import_ws2.default("wss://sstream.asterdex.com/stream");
+      this.ws.on("open", () => {
+        this.reconnectAttempts = 0;
+        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
+        const streams = [];
+        for (const s of this.activeSymbols) {
+          const lower = s.toLowerCase();
+          streams.push(`${lower}@ticker`);
+          streams.push(`${lower}@depth@100ms`);
+        }
+        this.ws?.send(JSON.stringify({ method: "SUBSCRIBE", params: streams, id: 1 }));
+        this.logError("WebSocket connected and subscribed");
+      });
+      this.ws.on("message", (data) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (msg.result === null || msg.id || msg.pong) return;
+          if (!msg.stream || !msg.data) return;
+          if (msg.stream.endsWith("@ticker")) {
+            this.handleAsterDEXTicker(msg.data);
+          } else if (msg.stream.endsWith("@depth@100ms")) {
+            this.handleAsterDEXOrderBook(msg.data);
+          }
+        } catch (e) {
+          this.logError("Message parsing error", e);
+        }
+      });
+      this.ws.on("error", (err) => {
+        this.logError(`WebSocket error: ${err.message}`, err);
+        this.updateStatus({ status: "ERROR", error: err.message });
+      });
+      this.ws.on("close", () => {
+        this.logError("WebSocket closed");
+        if (this.status.status !== "DISCONNECTED" && this.reconnectAttempts < this.maxReconnectAttempts) {
+          const delay = Math.min(3e4, 1e3 * Math.pow(2, this.reconnectAttempts));
+          this.reconnectAttempts++;
+          this.logError(`Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
+          this.reconnectTimer = setTimeout(() => {
+            this.initWs();
+          }, delay);
+        } else if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+          this.logError("Max reconnect attempts reached, giving up");
+          this.updateStatus({ status: "ERROR", error: "Max reconnect attempts reached" });
+        }
+      });
+    } catch (e) {
+      this.logError(`Failed to initialize WebSocket: ${e.message}`, e);
+      this.updateStatus({ status: "ERROR", error: e.message });
+    }
+  }
+  handleAsterDEXTicker(raw) {
+    const symbol = raw.s || raw.symbol;
+    if (!symbol) return;
+    const lastPrice = parseFloat(raw.c || raw.lastPrice || "0");
+    if (!lastPrice || isNaN(lastPrice)) return;
+    const changePercent = parseFloat(raw.P || raw.priceChangePercent || "0");
+    const baseVolume = parseFloat(raw.v || raw.volume || "0");
+    const quoteVolume = parseFloat(raw.q || raw.quoteVolume || "0");
+    const high24h = parseFloat(raw.h || raw.highPrice || String(lastPrice));
+    const low24h = parseFloat(raw.l || raw.lowPrice || String(lastPrice));
+    const timestamp = parseInt(raw.E || raw.closeTime) || Date.now();
+    this.candleEngine.recordPriceUpdate("ASTERDEX", "SPOT", symbol, lastPrice, baseVolume, timestamp);
+    const indicators = this.candleEngine.computeIndicators("ASTERDEX", "SPOT", symbol, lastPrice);
+    const timeframeChanges = this.candleEngine.computeTimeframeChanges("ASTERDEX", "SPOT", symbol, lastPrice, changePercent);
+    const ticker = {
+      symbol,
+      baseAsset: symbol.replace(/USDT$/, "") || symbol,
+      quoteAsset: "USDT",
+      exchange: "ASTERDEX",
+      marketType: "SPOT",
+      category: "CRYPTO",
+      lastPrice,
+      percentageChange: changePercent,
+      changesByTimeframe: timeframeChanges,
+      volumeUsd: quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice,
+      volume24h: baseVolume,
+      high24h,
+      low24h,
+      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+      rsi: indicators.rsi,
+      atr: indicators.atr,
+      bbWidth: indicators.bbWidth,
+      ma20Distance: indicators.ma20Distance,
+      ma50Distance: indicators.ma50Distance,
+      ma200Distance: indicators.ma200Distance,
+      macd: indicators.macd,
+      timestamp,
+      isLive: true
+    };
+    this.updateStatus({ lastMessageAt: timestamp });
+    this.emitTicker(ticker);
+  }
+  handleAsterDEXOrderBook(raw) {
+    const symbol = raw.s;
+    if (!symbol || !this.activeSymbols.includes(symbol)) return;
+    let book = this.orderBookCache.get(symbol);
+    if (!book) {
+      book = { bids: /* @__PURE__ */ new Map(), asks: /* @__PURE__ */ new Map() };
+      this.orderBookCache.set(symbol, book);
+    }
+    const isFullSnapshot = Array.isArray(raw.bids) && Array.isArray(raw.asks);
+    if (isFullSnapshot) {
+      book.bids.clear();
+      book.asks.clear();
+      for (const [price, qty] of raw.bids) book.bids.set(parseFloat(price), parseFloat(qty));
+      for (const [price, qty] of raw.asks) book.asks.set(parseFloat(price), parseFloat(qty));
+    } else {
+      const applyUpdate = (levels2, side) => {
+        if (!Array.isArray(levels2)) return;
+        for (const [price, qty] of levels2) {
+          const p = parseFloat(price);
+          const q = parseFloat(qty);
+          if (q <= 0) side.delete(p);
+          else side.set(p, q);
+        }
+      };
+      applyUpdate(raw.b, book.bids);
+      applyUpdate(raw.a, book.asks);
+    }
+    const bids = [...book.bids.entries()].filter(([p, q]) => p > 0 && q > 0).map(([price, amount]) => ({ price, amount, usdVolume: price * amount })).sort((a, b) => b.price - a.price);
+    const asks = [...book.asks.entries()].filter(([p, q]) => p > 0 && q > 0).map(([price, amount]) => ({ price, amount, usdVolume: price * amount })).sort((a, b) => a.price - b.price);
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
+    const snapshot = {
+      symbol,
+      exchange: "ASTERDEX",
+      marketType: "SPOT",
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: parseInt(raw.E || raw.lastUpdateId) || Date.now(),
+      lastUpdateId: 0
+    };
+    this.emitOrderBook(snapshot);
+  }
+  startPing() {
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    this.pingInterval = setInterval(() => {
+      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
+        this.ws.send(JSON.stringify({ method: "PING" }));
+      }
+    }, 6e4);
+  }
+  startRestSync() {
+    if (this.restPollInterval) clearInterval(this.restPollInterval);
+    let inFlight = false;
+    this.restPollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 2e3);
+  }
+};
+var DEFAULT_STOCK_SYMBOLS = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "TSLA", "META"];
+var StockExchangeConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "STOCK_EXCHANGE";
+    this.name = "Stock Markets (NASDAQ / NYSE)";
+    this.isProductionReady = true;
+    this.activeSymbols = [...DEFAULT_STOCK_SYMBOLS];
+    this.pollInterval = null;
+    this.pollMs = 3e4;
+    this.status = {
+      exchange: "STOCK_EXCHANGE",
+      name: "US Equities (NASDAQ / NYSE)",
+      connected: false,
+      status: "NOT_CONFIGURED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: 0,
+      error: "Real stock data provider key (FINNHUB_API_KEY / POLYGON_API_KEY) required in environment. Synthetic stock data is strictly disabled.",
+      isProductionReady: true
+    };
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    this.finnhubKey = process.env.FINNHUB_API_KEY || void 0;
+    this.polygonKey = process.env.POLYGON_API_KEY || void 0;
+    if (!this.finnhubKey && !this.polygonKey) {
+      this.updateStatus({
+        connected: false,
+        status: "NOT_CONFIGURED",
+        error: "Stock Data Provider Key required in settings. Synthetic stock data is disabled."
+      });
+      return;
+    }
+    await this.poll();
+    if (this.pollInterval) clearInterval(this.pollInterval);
+    this.pollInterval = setInterval(() => {
+      this.poll().catch(() => void 0);
+    }, this.pollMs);
+  }
+  async disconnect() {
+    if (this.pollInterval) {
+      clearInterval(this.pollInterval);
+      this.pollInterval = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, marketType) {
+    for (const s of symbols) {
+      const upper = s.toUpperCase();
+      if (!this.activeSymbols.includes(upper)) this.activeSymbols.push(upper);
+    }
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+    this.poll().catch(() => void 0);
+  }
+  unsubscribeSymbols(symbols, marketType) {
+    const keep = new Set(symbols.map((s) => s.toUpperCase()));
+    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
+    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
+  }
+  async poll() {
+    if (!this.finnhubKey && !this.polygonKey) return;
+    try {
+      const snapshots = this.finnhubKey ? await this.fetchFinnhubQuotes(this.activeSymbols, this.finnhubKey) : await this.fetchPolygonSnapshots(this.activeSymbols, this.polygonKey);
+      if (snapshots.length > 0) {
+        const now = Date.now();
+        for (const s of snapshots) {
+          this.emitStockTicker(s, now);
+        }
+        this.updateStatus({
+          connected: true,
+          status: "CONNECTED",
+          lastMessageAt: now,
+          pingMs: 0,
+          error: void 0,
+          subscribedSymbolsCount: this.activeSymbols.length
+        });
+      } else {
+        this.updateStatus({ status: "ERROR", error: "Stock provider returned no quotes for configured symbols." });
+      }
+    } catch (e) {
+      this.updateStatus({ connected: false, status: "ERROR", error: `Stock provider error: ${e.message}` });
+    }
+  }
+  emitStockTicker(s, timestamp) {
+    const changePercent = s.changePercent;
+    const ticker = {
+      symbol: s.symbol,
+      baseAsset: s.symbol,
+      quoteAsset: "USD",
+      exchange: "STOCK_EXCHANGE",
+      marketType: "SPOT",
+      category: "STOCKS",
+      lastPrice: s.lastPrice,
+      percentageChange: changePercent,
+      changesByTimeframe: { "1d": changePercent },
+      volumeUsd: s.quoteVolumeUsd,
+      volume24h: s.volume24h,
+      high24h: s.high24h,
+      low24h: s.low24h,
+      volatility24h: s.low24h > 0 ? +((s.high24h - s.low24h) / s.low24h * 100).toFixed(2) : void 0,
+      timestamp,
+      isLive: true,
+      dataFreshness: "LIVE"
+    };
+    this.emitTicker(ticker);
+  }
+  async fetchFinnhubQuotes(symbols, key) {
+    const results = [];
+    await Promise.all(symbols.map(async (symbol) => {
+      try {
+        const quoteRes = await fetch(
+          `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol)}&token=${key}`,
+          { signal: AbortSignal.timeout(4e3) }
+        );
+        if (!quoteRes.ok) return;
+        const q = await quoteRes.json();
+        if (!q || typeof q.c !== "number" || q.c <= 0) return;
+        const lastPrice = q.c;
+        const prevClose = q.pc && q.pc > 0 ? q.pc : lastPrice;
+        const changePercent = +((lastPrice - prevClose) / prevClose * 100).toFixed(2);
+        let volume24h = 0;
+        try {
+          const now = Math.floor(Date.now() / 1e3);
+          const candleRes = await fetch(
+            `https://finnhub.io/api/v1/stock/candle?symbol=${encodeURIComponent(symbol)}&resolution=60&from=${now - 86400}&to=${now}&token=${key}`,
+            { signal: AbortSignal.timeout(4e3) }
+          );
+          if (candleRes.ok) {
+            const c = await candleRes.json();
+            if (c && Array.isArray(c.v)) {
+              volume24h = c.v.reduce((a, b) => a + (b || 0), 0);
+            }
+          }
+        } catch {
+        }
+        results.push({
+          symbol,
+          lastPrice,
+          changePercent,
+          open24h: q.o || lastPrice,
+          high24h: q.h || lastPrice,
+          low24h: q.l || lastPrice,
+          prevClose,
+          volume24h,
+          quoteVolumeUsd: lastPrice * volume24h
+        });
+      } catch {
+      }
+    }));
+    return results;
+  }
+  async fetchPolygonSnapshots(symbols, key) {
+    const res = await fetch(
+      `https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${symbols.join(",")}&apiKey=${key}`,
+      { signal: AbortSignal.timeout(5e3) }
+    );
+    if (!res.ok) return [];
+    const json = await res.json();
+    const list = json?.tickers;
+    if (!Array.isArray(list)) return [];
+    const results = [];
+    for (const t of list) {
+      const symbol = t.ticker;
+      const day = t.day || {};
+      const prevClose = t.prevDay?.c;
+      const lastPrice = day.c || prevClose;
+      if (!lastPrice || lastPrice <= 0) continue;
+      const volume24h = day.v || 0;
+      results.push({
+        symbol,
+        lastPrice,
+        changePercent: typeof t.todaysChangePerc === "number" ? +t.todaysChangePerc.toFixed(2) : 0,
+        open24h: day.o || lastPrice,
+        high24h: day.h || lastPrice,
+        low24h: day.l || lastPrice,
+        prevClose: prevClose || lastPrice,
+        volume24h,
+        quoteVolumeUsd: lastPrice * volume24h
+      });
+    }
+    return results;
+  }
+};
+
+// src/services/connectors/NewExchangeConnectors.ts
+init_CandleEngine();
+init_symbolParser();
+function normalizeKrakenSymbol(raw) {
+  const s = raw.toUpperCase();
+  const map = {
+    XXBTZUSD: "BTCUSD",
+    XBTUSDT: "BTCUSDT",
+    XBTUSDC: "BTCUSDC",
+    XETHZUSD: "ETHUSD",
+    XETHXXBT: "ETHBTC",
+    XXRPZUSD: "XRPUSD",
+    XLTCZUSD: "LTCUSD",
+    XXLMZUSD: "XLMUSD",
+    XZECZUSD: "ZECUSD",
+    XXMRZUSD: "XMRUSD",
+    XDGUSD: "DOGEUSD",
+    XDGUSDT: "DOGEUSDT"
+  };
+  if (map[s]) return map[s];
+  return s.replace(/^PF_/, "").replace(/^PI_/, "").replace(/^XBT/, "BTC").replace(/^XXBT/, "BTC").replace(/^XETH/, "ETH").replace(/^XDG/, "DOGE").replace(/ZUSD$/, "USD").replace(/ZEUR$/, "EUR").replace(/ZGBP$/, "GBP");
+}
+var KrakenConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "KRAKEN";
+    this.name = "Kraken (Spot & Futures)";
+    this.isProductionReady = true;
+    this.pollInterval = null;
+    this.topOrderBookPairs = ["XBTUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT"];
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "KRAKEN",
+      name: "Kraken (Spot & Futures)",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: 0,
+      isProductionReady: true
+    };
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.startRestSync();
+    } catch (e) {
+      console.warn("[KrakenConnector] Connection issue:", e.message);
+      this.updateStatus({ status: "ERROR", error: e.message });
+    }
+  }
+  async disconnect() {
+    if (this.pollInterval) {
+      clearInterval(this.pollInterval);
+      this.pollInterval = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, _marketType) {
+    for (const s of symbols) {
+      const up = s.toUpperCase();
+      if (!this.topOrderBookPairs.includes(up)) this.topOrderBookPairs.push(up);
+    }
+  }
+  unsubscribeSymbols(symbols, _marketType) {
+    const rem = new Set(symbols.map((s) => s.toUpperCase()));
+    this.topOrderBookPairs = this.topOrderBookPairs.filter((s) => !rem.has(s));
+  }
+  async fetchRestSnapshot() {
+    const start = Date.now();
+    let totalLoaded = 0;
+    try {
+      const spotRes = await fetch("https://api.kraken.com/0/public/Ticker", { signal: AbortSignal.timeout(9e3) });
+      if (spotRes.ok) {
+        const json = await spotRes.json();
+        const result = json?.result;
+        if (result && typeof result === "object") {
+          const now = Date.now();
+          for (const [rawPair, d] of Object.entries(result)) {
+            const lastPrice = parseFloat(d.c?.[0] || "0");
+            if (!lastPrice || isNaN(lastPrice)) continue;
+            const open24h = parseFloat(d.o || "0");
+            const high24h = parseFloat(d.h?.[1] || String(lastPrice));
+            const low24h = parseFloat(d.l?.[1] || String(lastPrice));
+            const volBase = parseFloat(d.v?.[1] || "0");
+            const volUsd = volBase * lastPrice;
+            if (volUsd < 1e3) continue;
+            const symbol = normalizeKrakenSymbol(rawPair);
+            const parsed = parseSymbolPair(symbol);
+            const changePct = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
+            const spreadPercent = computeSpreadPercent(parseFloat(d.b?.[0] || "0"), parseFloat(d.a?.[0] || "0"));
+            this.candleEngine.recordPriceUpdate("KRAKEN", "SPOT", symbol, lastPrice, volBase, now, volUsd);
+            const timeframeChanges = this.candleEngine.computeTimeframeChanges("KRAKEN", "SPOT", symbol, lastPrice, changePct);
+            const ticker = {
+              symbol,
+              baseAsset: parsed.baseAsset,
+              quoteAsset: parsed.quoteAsset,
+              exchange: "KRAKEN",
+              marketType: "SPOT",
+              category: "CRYPTO",
+              lastPrice,
+              percentageChange: changePct,
+              changesByTimeframe: timeframeChanges,
+              volumeUsd: volUsd,
+              volume24h: volBase,
+              high24h,
+              low24h,
+              spreadPercent,
+              volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+              timestamp: now,
+              isLive: true
+            };
+            this.emitTicker(ticker);
+            totalLoaded++;
+          }
+        }
+      }
+      const futRes = await fetch("https://futures.kraken.com/derivatives/api/v3/tickers", { signal: AbortSignal.timeout(9e3) });
+      if (futRes.ok) {
+        const json = await futRes.json();
+        const list = Array.isArray(json?.tickers) ? json.tickers : [];
+        const now = Date.now();
+        for (const item of list) {
+          const rawSym = String(item.symbol || "");
+          if (!rawSym.startsWith("PF_") && !rawSym.startsWith("PI_")) continue;
+          const lastPrice = parseFloat(item.last || item.markPrice || "0");
+          if (!lastPrice || isNaN(lastPrice)) continue;
+          const volQuote = parseFloat(item.volumeQuote || "0");
+          const volBase = parseFloat(item.vol24h || "0");
+          const volUsd = volQuote > 0 ? volQuote : volBase * lastPrice;
+          if (volUsd < 1e3) continue;
+          const symbol = normalizeKrakenSymbol(rawSym);
+          const parsed = parseSymbolPair(symbol);
+          const open24h = parseFloat(item.open24h || "0");
+          const changePct = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
+          const markPrice = item.markPrice ? parseFloat(item.markPrice) : lastPrice;
+          const fundingRate = item.fundingRate !== void 0 ? parseFloat(item.fundingRate) : void 0;
+          const openInterest = item.openInterest ? parseFloat(item.openInterest) * lastPrice : void 0;
+          const spreadPercent = computeSpreadPercent(parseFloat(item.bid || "0"), parseFloat(item.ask || "0"));
+          this.candleEngine.recordPriceUpdate("KRAKEN", "FUTURES", symbol, lastPrice, volBase, now, volUsd, openInterest);
+          const timeframeChanges = this.candleEngine.computeTimeframeChanges("KRAKEN", "FUTURES", symbol, lastPrice, changePct);
+          const ticker = {
+            symbol,
+            baseAsset: parsed.baseAsset,
+            quoteAsset: parsed.quoteAsset,
+            exchange: "KRAKEN",
+            marketType: "FUTURES",
+            category: "CRYPTO",
+            lastPrice,
+            markPrice,
+            percentageChange: changePct,
+            changesByTimeframe: timeframeChanges,
+            volumeUsd: volUsd,
+            volume24h: volBase,
+            high24h: lastPrice,
+            low24h: lastPrice,
+            spreadPercent,
+            fundingRate,
+            openInterest,
+            timestamp: now,
+            isLive: true
+          };
+          this.emitTicker(ticker);
+          totalLoaded++;
+        }
+      }
+      for (const pair of this.topOrderBookPairs.slice(0, 5)) {
+        this.fetchOrderBookRest(pair);
+      }
+      if (totalLoaded > 0) {
+        this.updateStatus({
+          connected: true,
+          status: "CONNECTED",
+          pingMs: Date.now() - start,
+          lastMessageAt: Date.now(),
+          subscribedSymbolsCount: totalLoaded
+        });
+      }
+    } catch (e) {
+      console.warn("[KrakenConnector] REST fetch note:", e.message);
+    }
+  }
+  async fetchOrderBookRest(pair) {
+    try {
+      const res = await fetch(`https://api.kraken.com/0/public/Depth?pair=${encodeURIComponent(pair)}&count=25`, {
+        signal: AbortSignal.timeout(4e3)
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      const book = json?.result ? Object.values(json.result)[0] : null;
+      if (!book || !Array.isArray(book.bids) || !Array.isArray(book.asks)) return;
+      const bids = book.bids.map((b) => {
+        const price = parseFloat(b[0]);
+        const amount = parseFloat(b[1]);
+        return { price, amount, usdVolume: price * amount };
+      }).filter((l) => l.price > 0 && l.amount > 0).sort((a, b) => b.price - a.price);
+      const asks = book.asks.map((a) => {
+        const price = parseFloat(a[0]);
+        const amount = parseFloat(a[1]);
+        return { price, amount, usdVolume: price * amount };
+      }).filter((l) => l.price > 0 && l.amount > 0).sort((a, b) => a.price - b.price);
+      const bestBid = bids[0]?.price || 0;
+      const bestAsk = asks[0]?.price || 0;
+      const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(4) : 0;
+      const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
+      const snapshot = {
+        symbol: normalizeKrakenSymbol(pair),
+        exchange: "KRAKEN",
+        marketType: "SPOT",
+        bids,
+        asks,
+        spread,
+        spreadPercent,
+        timestamp: Date.now()
+      };
+      this.emitOrderBook(snapshot);
+    } catch {
+    }
+  }
+  startRestSync() {
+    if (this.pollInterval) clearInterval(this.pollInterval);
+    let inFlight = false;
+    this.pollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 3e3);
+  }
+};
+var BingXConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "BINGX";
+    this.name = "BingX (Spot & Futures)";
+    this.isProductionReady = true;
+    this.pollInterval = null;
+    this.topOrderBookPairs = ["BTC-USDT", "ETH-USDT", "SOL-USDT", "XRP-USDT", "DOGE-USDT"];
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "BINGX",
+      name: "BingX (Spot & Futures)",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: 0,
+      isProductionReady: true
+    };
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.startRestSync();
+    } catch (e) {
+      console.warn("[BingXConnector] Connection issue:", e.message);
+      this.updateStatus({ status: "ERROR", error: e.message });
+    }
+  }
+  async disconnect() {
+    if (this.pollInterval) {
+      clearInterval(this.pollInterval);
+      this.pollInterval = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(symbols, _marketType) {
+    for (const s of symbols) {
+      const formatted = s.includes("-") ? s.toUpperCase() : s.toUpperCase().replace(/USDT$/, "-USDT");
+      if (!this.topOrderBookPairs.includes(formatted)) this.topOrderBookPairs.push(formatted);
+    }
+  }
+  unsubscribeSymbols(symbols, _marketType) {
+    const rem = new Set(symbols.map((s) => s.toUpperCase()));
+    this.topOrderBookPairs = this.topOrderBookPairs.filter((s) => !rem.has(s) && !rem.has(s.replace("-", "")));
+  }
+  async fetchRestSnapshot() {
+    const start = Date.now();
+    let totalLoaded = 0;
+    try {
+      const spotRes = await fetch("https://open-api.bingx.com/openApi/spot/v1/ticker/24hr", {
+        signal: AbortSignal.timeout(9e3)
+      });
+      if (spotRes.ok) {
+        const json = await spotRes.json();
+        const list = Array.isArray(json?.data) ? json.data : [];
+        const now = Date.now();
+        for (const item of list) {
+          const lastPrice = parseFloat(item.lastPrice || "0");
+          if (!lastPrice || isNaN(lastPrice)) continue;
+          const volBase = parseFloat(item.volume || "0");
+          const quoteVol = parseFloat(item.quoteVolume || "0");
+          const volUsd = quoteVol > 0 ? quoteVol : volBase * lastPrice;
+          if (volUsd < 1e3) continue;
+          const parsed = parseSymbolPair(String(item.symbol || ""));
+          const symbol = parsed.symbol;
+          const rawPct = String(item.priceChangePercent || "0").replace("%", "");
+          const changePct = parseFloat(rawPct) || 0;
+          const high24h = parseFloat(item.highPrice || String(lastPrice));
+          const low24h = parseFloat(item.lowPrice || String(lastPrice));
+          const spreadPercent = computeSpreadPercent(parseFloat(item.bidPrice || "0"), parseFloat(item.askPrice || "0"));
+          this.candleEngine.recordPriceUpdate("BINGX", "SPOT", symbol, lastPrice, volBase, now, volUsd);
+          const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINGX", "SPOT", symbol, lastPrice, changePct);
+          this.emitTicker({
+            symbol,
+            baseAsset: parsed.baseAsset,
+            quoteAsset: parsed.quoteAsset,
+            exchange: "BINGX",
+            marketType: "SPOT",
+            category: "CRYPTO",
+            lastPrice,
+            percentageChange: +changePct.toFixed(2),
+            changesByTimeframe: timeframeChanges,
+            volumeUsd: volUsd,
+            volume24h: volBase,
+            high24h,
+            low24h,
+            spreadPercent,
+            volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+            timestamp: now,
+            isLive: true
+          });
+          totalLoaded++;
+        }
+      }
+      const [swapRes, premRes] = await Promise.allSettled([
+        fetch("https://open-api.bingx.com/openApi/swap/v2/quote/ticker", {
+          signal: AbortSignal.timeout(12e3)
+        }),
+        fetch("https://open-api.bingx.com/openApi/swap/v2/quote/premiumIndex", {
+          signal: AbortSignal.timeout(12e3)
+        })
+      ]);
+      const bingxPrem = /* @__PURE__ */ new Map();
+      if (premRes.status === "fulfilled" && premRes.value.ok) {
+        const pJson = await premRes.value.json();
+        const pList = Array.isArray(pJson?.data) ? pJson.data : [];
+        for (const p of pList) {
+          const fr = parseFloat(p.lastFundingRate);
+          if (p.symbol && Number.isFinite(fr)) {
+            const mp = parseFloat(p.markPrice || "0");
+            const nft = Number(p.nextFundingTime);
+            bingxPrem.set(String(p.symbol).toUpperCase(), {
+              markPrice: mp,
+              fundingRate: fr,
+              nextFundingTime: Number.isFinite(nft) ? nft : void 0
+            });
+          }
+        }
+      }
+      if (swapRes.status === "fulfilled" && swapRes.value.ok) {
+        const json = await swapRes.value.json();
+        const list = Array.isArray(json?.data) ? json.data : [];
+        const now = Date.now();
+        for (const item of list) {
+          const lastPrice = parseFloat(item.lastPrice || "0");
+          if (!lastPrice || isNaN(lastPrice)) continue;
+          const volBase = parseFloat(item.volume || "0");
+          const quoteVol = parseFloat(item.quoteVolume || "0");
+          const volUsd = quoteVol > 0 ? quoteVol : volBase * lastPrice;
+          if (volUsd < 1e3) continue;
+          const rawSym = String(item.symbol || "").toUpperCase();
+          const parsed = parseSymbolPair(rawSym);
+          const symbol = parsed.symbol;
+          const changePct = parseFloat(String(item.priceChangePercent || "0").replace("%", "")) || 0;
+          const high24h = parseFloat(item.highPrice || String(lastPrice));
+          const low24h = parseFloat(item.lowPrice || String(lastPrice));
+          const spreadPercent = computeSpreadPercent(parseFloat(item.bidPrice || "0"), parseFloat(item.askPrice || "0"));
+          const prem = bingxPrem.get(rawSym);
+          this.candleEngine.recordPriceUpdate("BINGX", "FUTURES", symbol, lastPrice, volBase, now, volUsd);
+          const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINGX", "FUTURES", symbol, lastPrice, changePct);
+          this.emitTicker({
+            symbol,
+            baseAsset: parsed.baseAsset,
+            quoteAsset: parsed.quoteAsset,
+            exchange: "BINGX",
+            marketType: "FUTURES",
+            category: "CRYPTO",
+            lastPrice,
+            markPrice: prem?.markPrice || lastPrice,
+            fundingRate: prem?.fundingRate,
+            nextFundingTime: prem?.nextFundingTime,
+            percentageChange: +changePct.toFixed(2),
+            changesByTimeframe: timeframeChanges,
+            volumeUsd: volUsd,
+            volume24h: volBase,
+            high24h,
+            low24h,
+            spreadPercent,
+            volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+            timestamp: now,
+            isLive: true
+          });
+          totalLoaded++;
+        }
+      }
+      for (const pair of this.topOrderBookPairs.slice(0, 5)) {
+        this.fetchOrderBookRest(pair);
+      }
+      if (totalLoaded > 0) {
+        this.updateStatus({
+          connected: true,
+          status: "CONNECTED",
+          pingMs: Date.now() - start,
+          lastMessageAt: Date.now(),
+          subscribedSymbolsCount: totalLoaded
+        });
+      }
+    } catch (e) {
+      console.warn("[BingXConnector] REST fetch note:", e.message);
+    }
+  }
+  async fetchOrderBookRest(pair) {
+    try {
+      const res = await fetch(`https://open-api.bingx.com/openApi/swap/v2/quote/depth?symbol=${encodeURIComponent(pair)}&limit=20`, {
+        signal: AbortSignal.timeout(4e3)
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      const data = json?.data;
+      if (!data || !Array.isArray(data.bids) || !Array.isArray(data.asks)) return;
+      const bids = data.bids.map((b) => {
+        const price = parseFloat(b[0]);
+        const amount = parseFloat(b[1]);
+        return { price, amount, usdVolume: price * amount };
+      }).filter((l) => l.price > 0 && l.amount > 0).sort((a, b) => b.price - a.price);
+      const asks = data.asks.map((a) => {
+        const price = parseFloat(a[0]);
+        const amount = parseFloat(a[1]);
+        return { price, amount, usdVolume: price * amount };
+      }).filter((l) => l.price > 0 && l.amount > 0).sort((a, b) => a.price - b.price);
+      const bestBid = bids[0]?.price || 0;
+      const bestAsk = asks[0]?.price || 0;
+      const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(4) : 0;
+      const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
+      this.emitOrderBook({
+        symbol: parseSymbolPair(pair).symbol,
+        exchange: "BINGX",
+        marketType: "FUTURES",
+        bids,
+        asks,
+        spread,
+        spreadPercent,
+        timestamp: Date.now()
+      });
+    } catch {
+    }
+  }
+  startRestSync() {
+    if (this.pollInterval) clearInterval(this.pollInterval);
+    let inFlight = false;
+    this.pollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 2e3);
+  }
+};
+var LighterConnector = class extends BaseExchangeConnector {
+  constructor() {
+    super();
+    this.exchangeId = "LIGHTER";
+    this.name = "Lighter (Perp DEX)";
+    this.isProductionReady = true;
+    this.pollInterval = null;
+    this.candleEngine = CandleEngine.getInstance();
+    this.status = {
+      exchange: "LIGHTER",
+      name: "Lighter (Perp DEX)",
+      connected: false,
+      status: "DISCONNECTED",
+      pingMs: 0,
+      lastMessageAt: 0,
+      subscribedSymbolsCount: 0,
+      isProductionReady: true
+    };
+  }
+  async connect() {
+    this.updateStatus({ status: "CONNECTING" });
+    try {
+      await this.fetchRestSnapshot();
+      this.startRestSync();
+    } catch (e) {
+      console.warn("[LighterConnector] Connection issue:", e.message);
+      this.updateStatus({ status: "ERROR", error: e.message });
+    }
+  }
+  async disconnect() {
+    if (this.pollInterval) {
+      clearInterval(this.pollInterval);
+      this.pollInterval = null;
+    }
+    this.updateStatus({ connected: false, status: "DISCONNECTED" });
+  }
+  subscribeSymbols(_symbols, _marketType) {
+  }
+  unsubscribeSymbols(_symbols, _marketType) {
+  }
+  async fetchRestSnapshot() {
+    const start = Date.now();
+    let totalLoaded = 0;
+    try {
+      const [detailsRes, fundingRes] = await Promise.allSettled([
+        fetch("https://mainnet.zklighter.elliot.ai/api/v1/orderBookDetails", {
+          signal: AbortSignal.timeout(12e3)
+        }),
+        fetch("https://mainnet.zklighter.elliot.ai/api/v1/funding-rates", {
+          signal: AbortSignal.timeout(12e3)
+        })
+      ]);
+      if (detailsRes.status !== "fulfilled" || !detailsRes.value.ok) return;
+      const fundingByMarketId = /* @__PURE__ */ new Map();
+      if (fundingRes.status === "fulfilled" && fundingRes.value.ok) {
+        const fJson = await fundingRes.value.json();
+        const rates = Array.isArray(fJson?.funding_rates) ? fJson.funding_rates : [];
+        for (const r of rates) {
+          if (r.exchange === "lighter" && r.market_id !== void 0 && Number.isFinite(Number(r.rate))) {
+            fundingByMarketId.set(Number(r.market_id), Number(r.rate));
+          }
+        }
+      }
+      const json = await detailsRes.value.json();
+      const details = Array.isArray(json?.order_book_details) ? json.order_book_details : Array.isArray(json) ? json : [];
+      const now = Date.now();
+      for (const m of details) {
+        if (m.status && m.status !== "active") continue;
+        const lastPrice = parseFloat(m.last_trade_price || "0");
+        if (!lastPrice || isNaN(lastPrice)) continue;
+        const rawSym = String(m.symbol || "").toUpperCase();
+        if (!rawSym) continue;
+        const symbol = rawSym.endsWith("USDC") || rawSym.endsWith("USDT") ? rawSym : `${rawSym}USDC`;
+        const parsed = parseSymbolPair(symbol);
+        const volQuote = parseFloat(m.daily_quote_token_volume || "0");
+        const volBase = parseFloat(m.daily_base_token_volume || "0");
+        const volUsd = volQuote > 0 ? volQuote : volBase * lastPrice;
+        const changePct = parseFloat(m.daily_price_change || "0") || 0;
+        const high24h = parseFloat(m.daily_price_high || String(lastPrice));
+        const low24h = parseFloat(m.daily_price_low || String(lastPrice));
+        const openInterest = m.open_interest ? parseFloat(m.open_interest) * lastPrice : void 0;
+        const fundingRate = m.market_id !== void 0 ? fundingByMarketId.get(Number(m.market_id)) : void 0;
+        this.candleEngine.recordPriceUpdate("LIGHTER", "FUTURES", symbol, lastPrice, volBase, now, volUsd, openInterest);
+        const timeframeChanges = this.candleEngine.computeTimeframeChanges("LIGHTER", "FUTURES", symbol, lastPrice, changePct);
+        this.emitTicker({
+          symbol,
+          baseAsset: parsed.baseAsset,
+          quoteAsset: parsed.quoteAsset,
+          exchange: "LIGHTER",
+          marketType: "FUTURES",
+          category: "CRYPTO",
+          lastPrice,
+          markPrice: lastPrice,
+          fundingRate,
+          percentageChange: +changePct.toFixed(2),
+          changesByTimeframe: timeframeChanges,
+          volumeUsd: volUsd,
+          volume24h: volBase,
+          high24h,
+          low24h,
+          openInterest,
+          volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
+          timestamp: now,
+          isLive: true
+        });
+        totalLoaded++;
+      }
+      if (totalLoaded > 0) {
+        this.updateStatus({
+          connected: true,
+          status: "CONNECTED",
+          pingMs: Date.now() - start,
+          lastMessageAt: Date.now(),
+          subscribedSymbolsCount: totalLoaded
+        });
+      }
+    } catch (e) {
+      console.warn("[LighterConnector] REST fetch note:", e.message);
+    }
+  }
+  startRestSync() {
+    if (this.pollInterval) clearInterval(this.pollInterval);
+    let inFlight = false;
+    this.pollInterval = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      this.fetchRestSnapshot().finally(() => {
+        inFlight = false;
+      });
+    }, 2e3);
+  }
+};
+
+// src/services/connectors/ConnectorManager.ts
+var ConnectorManager = class _ConnectorManager {
+  constructor() {
+    this.connectors = /* @__PURE__ */ new Map();
+    this.tickerListeners = [];
+    this.orderBookListeners = [];
+    this.tradeListeners = [];
+    this.registerConnectors();
+  }
+  static getInstance() {
+    if (!_ConnectorManager.instance) {
+      _ConnectorManager.instance = new _ConnectorManager();
+    }
+    return _ConnectorManager.instance;
+  }
+  registerConnectors() {
+    const binance = new BinanceConnector();
+    this.connectors.set("BINANCE", binance);
+    const bybit = new BybitConnector();
+    this.connectors.set("BYBIT", bybit);
+    const stocks = new StockExchangeConnector();
+    this.connectors.set("STOCK_EXCHANGE", stocks);
+    const okx = new OKXConnector();
+    this.connectors.set("OKX", okx);
+    const mexc = new MEXCConnector();
+    this.connectors.set("MEXC", mexc);
+    const gate = new GateConnector();
+    this.connectors.set("GATE", gate);
+    const bitget = new BitgetConnector();
+    this.connectors.set("BITGET", bitget);
+    const kucoin = new KuCoinConnector();
+    this.connectors.set("KUCOIN", kucoin);
+    const hyperliquid = new HyperliquidConnector();
+    this.connectors.set("HYPERLIQUID", hyperliquid);
+    const asterdex = new AsterDEXConnector();
+    this.connectors.set("ASTERDEX", asterdex);
+    const kraken = new KrakenConnector();
+    this.connectors.set("KRAKEN", kraken);
+    const bingx = new BingXConnector();
+    this.connectors.set("BINGX", bingx);
+    const lighter = new LighterConnector();
+    this.connectors.set("LIGHTER", lighter);
+    for (const connector of this.connectors.values()) {
+      connector.onTicker((ticker) => {
+        this.tickerListeners.forEach((l) => l(ticker));
+      });
+      connector.onOrderBook((ob) => {
+        this.orderBookListeners.forEach((l) => l(ob));
+      });
+      connector.onTrade((tr) => {
+        this.tradeListeners.forEach((l) => l(tr));
+      });
+    }
+  }
+  async startAll(enabledExchanges) {
+    console.log(`[ConnectorManager] Starting connectors in parallel for: ${enabledExchanges.join(", ")}`);
+    const tasks = [];
+    for (const [id, connector] of this.connectors.entries()) {
+      if (enabledExchanges.includes(id)) {
+        tasks.push(
+          connector.connect().catch((e) => {
+            console.error(`[ConnectorManager] Failed starting ${id}:`, e?.message || e);
+          })
+        );
+      }
+    }
+    await Promise.allSettled(tasks);
+  }
+  async stopAll() {
+    for (const connector of this.connectors.values()) {
+      await connector.disconnect();
+    }
+  }
+  getConnectorStatuses() {
+    const list = [];
+    for (const connector of this.connectors.values()) {
+      list.push(connector.getStatus());
+    }
+    return list;
+  }
+  subscribeSymbols(exchange, symbols, marketType) {
+    const connector = this.connectors.get(exchange);
+    if (connector) {
+      connector.subscribeSymbols(symbols, marketType);
+    }
+  }
+  onTicker(listener) {
+    this.tickerListeners.push(listener);
+  }
+  onOrderBook(listener) {
+    this.orderBookListeners.push(listener);
+  }
+  onTrade(listener) {
+    this.tradeListeners.push(listener);
+  }
+};
+
 // src/services/billing/planConfig.ts
 var ALL_SUPPORTED_EXCHANGES = [
   "BINANCE",
@@ -6258,52 +11559,55 @@ var ALL_SUPPORTED_EXCHANGES = [
 var SUBSCRIPTION_PLANS = {
   FREE: {
     id: "FREE",
-    name: "Free Tier",
-    priceMonthlyUsd: 0,
-    priceYearlyUsd: 0,
-    description: "Essential real-time screener for retail traders getting started.",
+    name: "Starter",
+    priceMonthlyUsd: 19,
+    priceYearlyUsd: 205.2,
+    // $17.10/mo (-10% annual discount)
+    description: "Getting started \u2014 core real-time screening across all markets.",
     badge: "STARTER",
     limits: {
-      maxWatchlistItems: 10,
-      maxActiveAlerts: 3,
-      maxActiveWallRules: 2,
-      allowedExchanges: ["BINANCE"],
-      alertHistoryRetentionDays: 3,
-      wallHistoryAccessDays: 3,
+      maxWatchlistItems: 30,
+      maxActiveAlerts: 10,
+      maxActiveWallRules: 10,
+      allowedExchanges: ALL_SUPPORTED_EXCHANGES,
+      alertHistoryRetentionDays: 1,
+      wallHistoryAccessDays: 1,
       realtimeFeatureAccess: true,
-      allowedNotificationChannels: ["IN_APP"],
-      advancedFilters: false,
+      allowedNotificationChannels: ["IN_APP", "EMAIL", "TELEGRAM"],
+      advancedFilters: true,
       crossExchangeAggregation: false,
       maxConnectionsPerUser: 2,
-      tradingEnabled: true,
+      tradingEnabled: false,
       liveTrading: false,
-      maxExchangeAccounts: 1,
-      maxOrdersPerDay: 20,
-      maxOrderNotionalUsd: 1e3,
-      maxDailyNotionalUsd: 5e3
+      maxExchangeAccounts: 0,
+      maxOrdersPerDay: 0,
+      maxOrderNotionalUsd: 0,
+      maxDailyNotionalUsd: 0
     },
     features: [
-      "Binance Spot & Futures Real-time Screener",
-      "Up to 3 Active Trigger Alert Rules",
-      "Up to 10 Watchlist Items",
-      "Standard Order Book Depth & Wall Detection",
-      "In-App Audio & Visual Alerts",
-      "3-Day Historical Wall Activity Access"
+      "All 12 crypto exchanges + US stocks",
+      "Up to 30 watchlist items",
+      "Up to 10 alert rules",
+      "Screener, Focus View & Blacklist",
+      "Wall & Spoof Radar (Standard)",
+      "Whales, Spikes, Funding & OI",
+      "In-app, Telegram & Email alerts",
+      "24-hour history"
     ]
   },
   PRO: {
     id: "PRO",
     name: "Pro Trader",
-    priceMonthlyUsd: 29,
-    priceYearlyUsd: 290,
-    // $24.16/mo (approx 17% savings)
-    description: "Designed for active crypto traders who require multi-exchange monitoring and Telegram alerts.",
-    badge: "POPULAR",
+    priceMonthlyUsd: 35,
+    priceYearlyUsd: 378,
+    // $31.50/mo (-10% annual discount)
+    description: "Active traders \u2014 full market access, fast 250ms radar, arbitrage and 30-day history.",
+    badge: "MOST POPULAR",
     popular: true,
     limits: {
-      maxWatchlistItems: 50,
-      maxActiveAlerts: 20,
-      maxActiveWallRules: 10,
+      maxWatchlistItems: 100,
+      maxActiveAlerts: 40,
+      maxActiveWallRules: 40,
       allowedExchanges: ALL_SUPPORTED_EXCHANGES,
       alertHistoryRetentionDays: 30,
       wallHistoryAccessDays: 30,
@@ -6320,23 +11624,25 @@ var SUBSCRIPTION_PLANS = {
       maxDailyNotionalUsd: 5e5
     },
     features: [
-      "All 10 Global Exchanges & Stock Feeds",
-      "Up to 20 Active Trigger Alert Rules",
-      "Up to 50 Watchlist Items",
-      "Telegram & Email Push Notifications",
-      "RSI, ATR, MACD & Funding Rate Anomaly Filters",
-      "30-Day Historical Wall Analytics & Export",
-      "Sub-50ms Low-latency WebSocket Ingestion"
+      "All 12 crypto exchanges + US stocks",
+      "Up to 100 watchlist items",
+      "Up to 40 alert rules",
+      "Screener, Focus View & Blacklist",
+      "Wall & Spoof Radar (Fast 250ms)",
+      "Whales, Spikes, Funding & OI",
+      "In-app, Telegram & Email alerts",
+      "Arbitrage & Trading",
+      "30-day history"
     ]
   },
   ADVANCED: {
     id: "ADVANCED",
-    name: "Advanced Institutional",
-    priceMonthlyUsd: 79,
-    priceYearlyUsd: 790,
-    // $65.83/mo (approx 17% savings)
-    description: "For prop funds, algorithmic desks, and power traders demanding cross-exchange wall aggregation and custom webhooks.",
-    badge: "ENTERPRISE",
+    name: "Institutional",
+    priceMonthlyUsd: 49,
+    priceYearlyUsd: 529.2,
+    // $44.10/mo (-10% annual discount)
+    description: "Desks and teams \u2014 automation, combined wall view, 90-day history and multi-device access.",
+    badge: "INSTITUTIONAL",
     limits: {
       maxWatchlistItems: 250,
       maxActiveAlerts: 100,
@@ -6357,13 +11663,16 @@ var SUBSCRIPTION_PLANS = {
       maxDailyNotionalUsd: 5e6
     },
     features: [
-      "Cross-Exchange Order Book Wall Aggregation (Multi-Venue Clustering)",
-      "Custom Webhook Endpoints with HMAC Signature Verification",
-      "Up to 100 Active Trigger Alert Rules",
-      "Up to 250 Watchlist Items & Multiple Tabs",
-      "90-Day Full Historical Depth & Wall Lifecycle Timeline",
-      "15 Concurrent Realtime SSE / Multi-Device Feeds",
-      "Dedicated High-Priority Alert Notification Worker Queue"
+      "All 12 crypto exchanges + US stocks",
+      "Up to 250 watchlist items",
+      "Up to 100 alert rules",
+      "Screener, Focus View & Blacklist",
+      "Wall & Spoof Radar (Fast 250ms)",
+      "Whales, Spikes, Funding & OI",
+      "In-app, Telegram, Email & Webhook alerts",
+      "Arbitrage & Trading",
+      "Combined wall view",
+      "90-day history"
     ]
   }
 };
@@ -6372,6 +11681,74 @@ function getPlanDefinition(planId = "FREE") {
 }
 
 // src/services/market.ts
+init_appError();
+async function fetchOnDemandOrderBook(exchange, marketType, symbol) {
+  try {
+    let rawBids;
+    let rawAsks;
+    if (exchange === "BINANCE") {
+      const base = marketType === "FUTURES" ? "https://fapi.binance.com/fapi/v1/depth" : "https://api.binance.com/api/v3/depth";
+      const res = await fetch(`${base}?symbol=${encodeURIComponent(symbol)}&limit=20`, {
+        signal: AbortSignal.timeout(3500)
+      });
+      if (res.ok) {
+        const json = await res.json();
+        rawBids = json?.bids;
+        rawAsks = json?.asks;
+      }
+    } else if (exchange === "BYBIT") {
+      const category = marketType === "FUTURES" ? "linear" : "spot";
+      const res = await fetch(
+        `https://api.bybit.com/v5/market/orderbook?category=${category}&symbol=${encodeURIComponent(symbol)}&limit=25`,
+        { signal: AbortSignal.timeout(3500) }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        rawBids = json?.result?.b;
+        rawAsks = json?.result?.a;
+      }
+    }
+    if (!Array.isArray(rawBids) || !Array.isArray(rawAsks) || rawBids.length === 0 && rawAsks.length === 0) {
+      return void 0;
+    }
+    const bids = rawBids.map(([p, q]) => {
+      const price = parseFloat(p);
+      const amount = parseFloat(q);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.price > 0 && l.amount > 0);
+    const asks = rawAsks.map(([p, q]) => {
+      const price = parseFloat(p);
+      const amount = parseFloat(q);
+      return { price, amount, usdVolume: price * amount };
+    }).filter((l) => l.price > 0 && l.amount > 0);
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(6) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
+    return {
+      symbol,
+      exchange,
+      marketType,
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: Date.now()
+    };
+  } catch {
+    return void 0;
+  }
+}
+var ARB_RATIO_CACHE = /* @__PURE__ */ new Map();
+var ARB_RATIO_TTL_MS = 10 * 60 * 1e3;
+function extractSymbolMultiplier(symbol) {
+  const trimmed = symbol.trim();
+  if (/^k(?=[A-Z]{2,})/.test(trimmed)) return 1e3;
+  const upper = trimmed.toUpperCase();
+  const m = upper.match(/^(1000000|100000|10000|1000|100|1M)(?=[A-Z]{2,})/);
+  if (!m) return 1;
+  return m[1] === "1M" ? 1e6 : Number(m[1]);
+}
 var marketService = {
   async getTickers(filters, viewer, limit) {
     const marketState = MarketStateService.getInstance();
@@ -6408,6 +11785,7 @@ var marketService = {
     const marketState = MarketStateService.getInstance();
     const wallEngine = WallEngine.getInstance();
     const cleanSymbol = symbol.toUpperCase().trim();
+    ConnectorManager.getInstance().subscribeSymbols(exchange, [cleanSymbol], marketType);
     const ticker = await marketState.getTicker(exchange, marketType, cleanSymbol);
     if (!ticker) {
       throw new AppError(
@@ -6416,11 +11794,17 @@ var marketService = {
         "SYMBOL_NOT_FOUND"
       );
     }
-    const [orderBook, trades] = await Promise.all([
+    let [orderBook, trades, candles] = await Promise.all([
       marketState.getOrderBook(exchange, marketType, cleanSymbol),
-      marketState.getTrades(exchange, marketType, cleanSymbol)
+      marketState.getTrades(exchange, marketType, cleanSymbol),
+      marketState.getCandlesAsync(exchange, marketType, cleanSymbol, 100, timeframe)
     ]);
-    const candles = marketState.getCandles(exchange, marketType, cleanSymbol, 80, timeframe);
+    if (!orderBook) {
+      orderBook = await fetchOnDemandOrderBook(exchange, marketType, cleanSymbol);
+      if (orderBook) {
+        await marketState.updateOrderBook(orderBook);
+      }
+    }
     const walls = wallEngine.getActiveWalls(cleanSymbol, marketType).filter((w) => w.exchange === exchange || w.isAggregated);
     return { ticker, orderBook, trades, candles, walls };
   },
@@ -6451,10 +11835,150 @@ var marketService = {
   },
   async getWhaleFlows(params) {
     return ExchangeFlowService.getInstance().getExchangeFlows(params);
+  },
+  async getArbRatio(params) {
+    const days = Math.min(30, Math.max(5, params.days || 15));
+    const buySym = params.buySymbol.toUpperCase().trim();
+    const sellSym = params.sellSymbol.toUpperCase().trim();
+    const cacheKey = `${params.buyExchange}:${params.buyMarketType}:${buySym}|${params.sellExchange}:${params.sellMarketType}:${sellSym}|${days}`;
+    const cached = ARB_RATIO_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.checkedAt < ARB_RATIO_TTL_MS) {
+      return cached;
+    }
+    const marketState = MarketStateService.getInstance();
+    const buyMult = extractSymbolMultiplier(params.buySymbol);
+    const sellMult = extractSymbolMultiplier(params.sellSymbol);
+    const computeRatiosFromCandles = (buyCandles, sellCandles, bucketMs, excludeRecentBuckets, minSamples, maxSamples) => {
+      const buyByBucket = /* @__PURE__ */ new Map();
+      for (const c of buyCandles) {
+        if (c.close > 0 && Number.isFinite(c.close)) {
+          const tsMs = c.time > 1e12 ? c.time : c.time * 1e3;
+          buyByBucket.set(Math.floor(tsMs / bucketMs), c.close / buyMult);
+        }
+      }
+      const cutoffBucket = Math.floor(Date.now() / bucketMs) - excludeRecentBuckets;
+      const priorRatios = [];
+      const allRatios = [];
+      for (const c of sellCandles) {
+        if (c.close <= 0 || !Number.isFinite(c.close)) continue;
+        const tsMs = c.time > 1e12 ? c.time : c.time * 1e3;
+        const bucket = Math.floor(tsMs / bucketMs);
+        const buyClose = buyByBucket.get(bucket);
+        if (!buyClose || buyClose <= 0) continue;
+        const ratio = c.close / sellMult / buyClose;
+        if (!Number.isFinite(ratio) || ratio <= 0) continue;
+        allRatios.push(ratio);
+        if (bucket <= cutoffBucket) {
+          priorRatios.push(ratio);
+        }
+      }
+      return priorRatios.length >= minSamples ? priorRatios.slice(-maxSamples) : allRatios.slice(-maxSamples);
+    };
+    const [buyDaily, sellDaily] = await Promise.all([
+      marketState.getCandlesAsync(params.buyExchange, params.buyMarketType, buySym, days + 2, "1d"),
+      marketState.getCandlesAsync(params.sellExchange, params.sellMarketType, sellSym, days + 2, "1d")
+    ]);
+    let sourceTimeframe = "1d";
+    let sample = computeRatiosFromCandles(buyDaily, sellDaily, 864e5, 1, 3, days);
+    if (sample.length < 3) {
+      const [buyHourly, sellHourly] = await Promise.all([
+        marketState.getCandlesAsync(params.buyExchange, params.buyMarketType, buySym, 72, "1h"),
+        marketState.getCandlesAsync(params.sellExchange, params.sellMarketType, sellSym, 72, "1h")
+      ]);
+      const hourlySample = computeRatiosFromCandles(buyHourly, sellHourly, 36e5, 2, 6, 72);
+      if (hourlySample.length >= 6) {
+        sample = hourlySample;
+        sourceTimeframe = "1h";
+      }
+    }
+    let result;
+    if (sample.length < 3) {
+      result = {
+        days,
+        overlapDays: sample.length,
+        medianRatio: null,
+        minRatio: null,
+        maxRatio: null,
+        minAbsSpreadPct: null,
+        isPeggedToOne: false,
+        sourceTimeframe,
+        checkedAt: Date.now()
+      };
+    } else {
+      const sorted = [...sample].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const median = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      const min = sorted[0];
+      const max = sorted[sorted.length - 1];
+      let minAbsSpreadPct = Infinity;
+      for (let i = 0; i < sorted.length; i++) {
+        const absPct = Math.abs((sorted[i] - 1) * 100);
+        if (absPct < minAbsSpreadPct) minAbsSpreadPct = absPct;
+      }
+      const isPeggedToOne = median >= 0.975 && median <= 1.025 && minAbsSpreadPct <= 2;
+      result = {
+        days,
+        overlapDays: sourceTimeframe === "1h" ? Math.max(1, Math.round(sample.length / 24)) : sample.length,
+        medianRatio: +median.toFixed(4),
+        minRatio: +min.toFixed(4),
+        maxRatio: +max.toFixed(4),
+        minAbsSpreadPct: Number.isFinite(minAbsSpreadPct) ? +minAbsSpreadPct.toFixed(2) : null,
+        isPeggedToOne,
+        sourceTimeframe,
+        checkedAt: Date.now()
+      };
+    }
+    if (ARB_RATIO_CACHE.size > 1500) {
+      const oldest = ARB_RATIO_CACHE.keys().next().value;
+      if (oldest) ARB_RATIO_CACHE.delete(oldest);
+    }
+    ARB_RATIO_CACHE.set(cacheKey, result);
+    return result;
+  },
+  async getArbRatiosBatch(pairs, days = 15) {
+    const capped = pairs.slice(0, 20);
+    const results = {};
+    const CONCURRENCY = 4;
+    let cursor = 0;
+    const runWorker = async () => {
+      while (cursor < capped.length) {
+        const idx = cursor++;
+        const item = capped[idx];
+        const key = item.id || `${item.buyExchange}:${item.buyMarketType}:${item.buySymbol}->${item.sellExchange}:${item.sellMarketType}:${item.sellSymbol}`;
+        try {
+          results[key] = await marketService.getArbRatio({ ...item, days: item.days ?? days });
+        } catch {
+          results[key] = {
+            days,
+            overlapDays: 0,
+            medianRatio: null,
+            minRatio: null,
+            maxRatio: null,
+            minAbsSpreadPct: null,
+            isPeggedToOne: false,
+            checkedAt: Date.now()
+          };
+        }
+      }
+    };
+    const workers = Array.from({ length: Math.min(CONCURRENCY, capped.length) }, () => runWorker());
+    await Promise.all(workers);
+    return results;
   }
 };
 
 // src/controllers/market.ts
+function parseVenueList(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  return raw.split(",").map((entry) => entry.trim()).filter(Boolean).map((entry) => {
+    const [exchange, marketType] = entry.split(":");
+    if (!exchange || marketType !== "SPOT" && marketType !== "FUTURES") return null;
+    return {
+      exchange: exchange.toUpperCase(),
+      marketType
+    };
+  }).filter((v) => v !== null);
+}
 function buildFilters(req) {
   return {
     searchQuery: req.query.searchQuery || "",
@@ -6462,14 +11986,9 @@ function buildFilters(req) {
     marketType: req.query.marketType || "ALL",
     exchanges: req.query.exchanges ? req.query.exchanges.split(",") : [],
     excludedExchanges: req.query.excludedExchanges ? req.query.excludedExchanges.split(",") : [],
-    requiredVenues: req.query.requiredVenues ? req.query.requiredVenues.split(",").map((entry) => entry.trim()).filter(Boolean).map((entry) => {
-      const [exchange, marketType] = entry.split(":");
-      if (!exchange || marketType !== "SPOT" && marketType !== "FUTURES") return null;
-      return {
-        exchange: exchange.toUpperCase(),
-        marketType
-      };
-    }).filter((v) => v !== null) : [],
+    excludedVenues: parseVenueList(req.query.excludedVenues),
+    excludeBaseAcrossVenues: req.query.excludeBaseAcrossVenues === "1",
+    requiredVenues: parseVenueList(req.query.requiredVenues),
     venueMatchMode: req.query.venueMatchMode === "ANY" ? "ANY" : "ALL",
     quoteAssets: req.query.quoteAssets ? req.query.quoteAssets.split(",").filter(Boolean).map((q) => q.toUpperCase()) : [],
     symbols: req.query.symbols ? req.query.symbols.split(",").filter(Boolean).map((s) => s.toUpperCase()) : [],
@@ -6557,11 +12076,102 @@ var marketController = {
       forceRefresh: req.query.refresh === "1" || req.query.refresh === "true"
     });
     res.json(result);
+  }),
+  arbRatio: catchAsync_default(async (req, res) => {
+    const buySymbol = String(req.query.buySymbol || "").trim();
+    const sellSymbol = String(req.query.sellSymbol || "").trim();
+    const buyExchange = String(req.query.buyExchange || "BINANCE").toUpperCase().trim();
+    const sellExchange = String(req.query.sellExchange || "BYBIT").toUpperCase().trim();
+    const buyMarketType = String(req.query.buyMarketType || "SPOT").toUpperCase() === "FUTURES" ? "FUTURES" : "SPOT";
+    const sellMarketType = String(req.query.sellMarketType || "FUTURES").toUpperCase() === "FUTURES" ? "FUTURES" : "SPOT";
+    const days = Number(req.query.days) || 15;
+    if (!buySymbol || !sellSymbol) {
+      res.status(400).json({ error: "BAD_REQUEST", message: "buySymbol and sellSymbol are required" });
+      return;
+    }
+    const result = await marketService.getArbRatio({
+      buySymbol,
+      buyExchange,
+      buyMarketType,
+      sellSymbol,
+      sellExchange,
+      sellMarketType,
+      days
+    });
+    res.json(result);
+  }),
+  arbRatiosBatch: catchAsync_default(async (req, res) => {
+    const body = req.body || {};
+    if (!Array.isArray(body.pairs) || body.pairs.length === 0) {
+      res.status(400).json({ error: "BAD_REQUEST", message: "pairs array is required" });
+      return;
+    }
+    const normalized = body.pairs.slice(0, 30).filter((p) => p && typeof p.buySymbol === "string" && typeof p.sellSymbol === "string").map((p) => ({
+      id: typeof p.id === "string" ? p.id : void 0,
+      buySymbol: String(p.buySymbol).trim(),
+      buyExchange: String(p.buyExchange || "BINANCE").toUpperCase().trim(),
+      buyMarketType: String(p.buyMarketType || "SPOT").toUpperCase() === "FUTURES" ? "FUTURES" : "SPOT",
+      sellSymbol: String(p.sellSymbol).trim(),
+      sellExchange: String(p.sellExchange || "BYBIT").toUpperCase().trim(),
+      sellMarketType: String(p.sellMarketType || "FUTURES").toUpperCase() === "FUTURES" ? "FUTURES" : "SPOT"
+    }));
+    const days = Number(body.days) || 15;
+    const results = await marketService.getArbRatiosBatch(normalized, days);
+    res.json({ results });
+  }),
+  /** Per-venue data coverage: how many tickers carry each screener-relevant field. */
+  diagnostics: catchAsync_default(async (_req, res) => {
+    const { MarketStateService: MarketStateService2 } = await Promise.resolve().then(() => (init_MarketStateService(), MarketStateService_exports));
+    const all = await MarketStateService2.getInstance().getAllTickers();
+    const fields = [
+      "lastPrice",
+      "volumeUsd",
+      "spreadPercent",
+      "fundingRate",
+      "openInterest",
+      "ma20Distance",
+      "ma50Distance",
+      "ma200Distance",
+      "athDistance",
+      "atlDistance",
+      "volatility24h"
+    ];
+    const tfFields = ["changesByTimeframe", "volumesByTimeframe", "oiChangesByTimeframe"];
+    const venues = {};
+    for (const t of all) {
+      const k = `${t.exchange}:${t.marketType}`;
+      const v = venues[k] ??= { count: 0, fields: {}, tf: {} };
+      v.count++;
+      for (const f of fields) {
+        const val = t[f];
+        if (val !== void 0 && val !== null && !(typeof val === "number" && !Number.isFinite(val))) {
+          v.fields[f] = (v.fields[f] ?? 0) + 1;
+        }
+      }
+      for (const f of tfFields) {
+        const obj = t[f];
+        if (!obj) continue;
+        for (const [tf, val] of Object.entries(obj)) {
+          if (val !== void 0) {
+            const kk = `${f}.${tf}`;
+            v.tf[kk] = (v.tf[kk] ?? 0) + 1;
+          }
+        }
+      }
+    }
+    for (const v of Object.values(venues)) {
+      v.coveragePct = {};
+      for (const [f, n] of Object.entries({ ...v.fields, ...v.tf })) {
+        v.coveragePct[f] = Math.round(n / v.count * 100);
+      }
+    }
+    res.json({ total: all.length, venues });
   })
 };
 var market_default = marketController;
 
 // src/services/wall.ts
+init_repositories();
 var wallService = {
   getActive(symbol, marketType) {
     return WallEngine.getInstance().getActiveWalls(symbol, marketType);
@@ -6638,6 +12248,20 @@ var wallController = {
   })
 };
 var wall_default2 = wallController;
+
+// src/services/alert.ts
+init_repositories();
+
+// src/services/billing/EntitlementService.ts
+init_repositories();
+
+// src/services/billing/UsageService.ts
+init_repositories();
+
+// src/services/trading/TradingService.ts
+init_repositories();
+init_ExchangeAccountRepository();
+init_TradingOrderRepository();
 
 // src/services/security/CryptoService.ts
 var import_crypto14 = __toESM(require("crypto"));
@@ -8138,6 +13762,7 @@ var HyperliquidTradingClient = class {
 };
 
 // src/services/trading/PaperTradingClient.ts
+init_MarketStateService();
 var SLIPPAGE_BPS = 5;
 var PaperTradingClient = class {
   constructor(exchange) {
@@ -8181,6 +13806,9 @@ var PaperTradingClient = class {
 };
 
 // src/services/trading/TradingRiskService.ts
+init_repositories();
+init_TradingOrderRepository();
+init_MarketStateService();
 var TradingRiskService = class _TradingRiskService {
   constructor() {
     this.orderRepo = new TradingOrderRepository();
@@ -8930,10 +14558,36 @@ var EntitlementService = class _EntitlementService {
   }
 };
 
+// src/services/alert.ts
+init_MarketStateService();
+
 // src/services/realtime/sseManager.ts
 function buildTickerKey(exchange, marketType, symbol) {
   return `${exchange}|${marketType}|${symbol.toUpperCase()}`;
 }
+function buildTickerFingerprint(t) {
+  const c = t.changesByTimeframe;
+  const volBucket = t.volumeUsd > 0 ? Math.round(t.volumeUsd / Math.max(5e3, t.volumeUsd * 0.02)) : 0;
+  const pct = Math.round((t.percentageChange || 0) * 100);
+  const ch5s = c?.["5s"] !== void 0 ? Math.round(c["5s"] * 100) : "";
+  const ch30s = c?.["30s"] !== void 0 ? Math.round(c["30s"] * 100) : "";
+  const ch1m = c?.["1m"] !== void 0 ? Math.round(c["1m"] * 100) : "";
+  const ch5m = c?.["5m"] !== void 0 ? Math.round(c["5m"] * 100) : "";
+  const ch15m = c?.["15m"] !== void 0 ? Math.round(c["15m"] * 100) : "";
+  const ch1h = c?.["1h"] !== void 0 ? Math.round(c["1h"] * 100) : "";
+  const fr = t.fundingRate !== void 0 ? Math.round(t.fundingRate * 1e5) : "";
+  const ch15s = c?.["15s"] !== void 0 ? Math.round(c["15s"] * 100) : "";
+  const ch30m = c?.["30m"] !== void 0 ? Math.round(c["30m"] * 100) : "";
+  const ch4h = c?.["4h"] !== void 0 ? Math.round(c["4h"] * 100) : "";
+  const v = t.volumesByTimeframe;
+  const vol5m = v?.["5m"] !== void 0 ? Math.round(v["5m"] / 1e3) : "";
+  const vol1h = v?.["1h"] !== void 0 ? Math.round(v["1h"] / 1e3) : "";
+  const oi = t.oiChangesByTimeframe;
+  const oi1h = oi?.["1h"] !== void 0 ? Math.round(oi["1h"] * 100) : "";
+  const spread = t.spreadPercent !== void 0 ? Math.round(t.spreadPercent * 1e3) : "";
+  return `${t.lastPrice}|${pct}|${volBucket}|${fr}|${ch5s}|${ch15s}|${ch30s}|${ch1m}|${ch5m}|${ch15m}|${ch30m}|${ch1h}|${ch4h}|${vol5m}|${vol1h}|${oi1h}|${spread}|${t.dataFreshness ?? ""}`;
+}
+var MAX_SSE_BUFFER_BYTES = 16 * 1024 * 1024;
 var SSEManager = class _SSEManager {
   constructor() {
     this.clients = /* @__PURE__ */ new Map();
@@ -8950,7 +14604,7 @@ var SSEManager = class _SSEManager {
     }
     return _SSEManager.instance;
   }
-  addClient(clientId, user, res, allowedExchanges, supportsDelta = false) {
+  addClient(clientId, user, res, allowedExchanges, supportsDelta = false, skipSnapshot = false) {
     if (this.clients.size >= this.maxTotalConnections) {
       res.status(503).json({
         error: "SERVICE_UNAVAILABLE",
@@ -8989,7 +14643,7 @@ data: ${JSON.stringify({ status: "ok", userId: user.id, time: Date.now() })}
       lastActiveAt: Date.now(),
       allowedExchanges,
       supportsDelta,
-      needsFullSnapshot: supportsDelta
+      needsFullSnapshot: supportsDelta && !skipSnapshot
     };
     this.clients.set(clientId, client);
     this.metrics.inc("sse_connections_opened_total");
@@ -9049,11 +14703,82 @@ data: ${JSON.stringify(data)}
         client.res.write(payload);
         client.lastActiveAt = Date.now();
         this.metrics.inc("sse_frames_sent_total");
-        if (client.res.writableLength > 4 * 1024 * 1024) {
+        if (client.res.writableLength > MAX_SSE_BUFFER_BYTES) {
           this.metrics.inc("sse_clients_dropped_total");
           toRemove.push(id);
         }
       } catch (err) {
+        toRemove.push(id);
+      }
+    }
+    for (const id of toRemove) {
+      this.removeClient(id);
+    }
+  }
+  hasClientsNeedingFullSnapshot() {
+    for (const client of this.clients.values()) {
+      if (!client.supportsDelta || client.needsFullSnapshot) return true;
+    }
+    return false;
+  }
+  /**
+   * Fast O(dirty) delta broadcast — only inspects tickers that changed since the last flush.
+   * Avoids scanning and cloning all 29k+ tickers on every 100ms tick.
+   */
+  broadcastDirtyTickers(dirtyTickers) {
+    if (this.clients.size === 0 || dirtyTickers.length === 0) return;
+    const groupedDirty = /* @__PURE__ */ new Map();
+    for (let i = 0; i < dirtyTickers.length; i++) {
+      const t = dirtyTickers[i];
+      let bucket = groupedDirty.get(t.exchange);
+      if (!bucket) {
+        bucket = [];
+        groupedDirty.set(t.exchange, bucket);
+      }
+      bucket.push(t);
+    }
+    const deltaCache = /* @__PURE__ */ new Map();
+    const toRemove = [];
+    for (const [id, client] of this.clients.entries()) {
+      if (!client.supportsDelta || client.needsFullSnapshot) continue;
+      try {
+        const groupKey = client.allowedExchanges ? [...client.allowedExchanges].sort().join(",") : "__ALL__";
+        if (!deltaCache.has(groupKey)) {
+          const candidates = client.allowedExchanges ? client.allowedExchanges.flatMap((ex) => groupedDirty.get(ex) ?? []) : dirtyTickers;
+          if (candidates.length === 0) {
+            deltaCache.set(groupKey, null);
+          } else {
+            let prev = this.lastSnapshots.get(groupKey);
+            if (!prev) {
+              prev = /* @__PURE__ */ new Map();
+              this.lastSnapshots.set(groupKey, prev);
+            }
+            const updated = [];
+            for (let i = 0; i < candidates.length; i++) {
+              const t = candidates[i];
+              const key = buildTickerKey(t.exchange, t.marketType, t.symbol);
+              const fp = buildTickerFingerprint(t);
+              if (prev.get(key) !== fp) {
+                prev.set(key, fp);
+                updated.push(t);
+              }
+            }
+            deltaCache.set(
+              groupKey,
+              updated.length > 0 ? `event: tickers_delta
+data: ${JSON.stringify({ updated, removed: [] })}
+
+` : null
+            );
+          }
+        }
+        const payload = deltaCache.get(groupKey) ?? null;
+        if (payload) {
+          this.writeOrDrop(client, payload, toRemove);
+        } else {
+          client.lastActiveAt = Date.now();
+        }
+      } catch {
         toRemove.push(id);
       }
     }
@@ -9083,9 +14808,10 @@ data: ${JSON.stringify(data)}
         }
         let payload = null;
         if (client.needsFullSnapshot) {
+          const data = client.allowedExchanges ? client.allowedExchanges.flatMap((ex) => grouped.get(ex) ?? []) : allTickers;
+          if (data.length === 0) continue;
           let full = fullCache.get(groupKey);
           if (!full) {
-            const data = client.allowedExchanges ? client.allowedExchanges.flatMap((ex) => grouped.get(ex) ?? []) : allTickers;
             full = `event: tickers_batch
 data: ${JSON.stringify(data)}
 
@@ -9095,7 +14821,6 @@ data: ${JSON.stringify(data)}
           payload = full;
           client.needsFullSnapshot = false;
           if (!this.lastSnapshots.has(groupKey)) {
-            const data = client.allowedExchanges ? client.allowedExchanges.flatMap((ex) => grouped.get(ex) ?? []) : allTickers;
             this.lastSnapshots.set(groupKey, this.serializeTickerMap(data));
           }
         } else {
@@ -9120,7 +14845,7 @@ data: ${JSON.stringify(data)}
   serializeTickerMap(tickers) {
     const map = /* @__PURE__ */ new Map();
     for (const t of tickers) {
-      map.set(buildTickerKey(t.exchange, t.marketType, t.symbol), JSON.stringify(t));
+      map.set(buildTickerKey(t.exchange, t.marketType, t.symbol), buildTickerFingerprint(t));
     }
     return map;
   }
@@ -9159,7 +14884,7 @@ data: ${JSON.stringify({ updated, removed })}
     client.res.write(payload);
     client.lastActiveAt = Date.now();
     this.metrics.inc("sse_frames_sent_total");
-    if (client.res.writableLength > 4 * 1024 * 1024) {
+    if (client.res.writableLength > MAX_SSE_BUFFER_BYTES) {
       this.metrics.inc("sse_clients_dropped_total");
       toRemove.push(client.id);
     }
@@ -9242,6 +14967,7 @@ data: ${JSON.stringify(data)}
 };
 
 // src/services/alert.ts
+init_appError();
 var alertService = {
   async listRules(userId) {
     return alert_default.findRulesByUser(userId);
@@ -9364,6 +15090,8 @@ var alertController = {
 var alert_default2 = alertController;
 
 // src/services/watchlist.ts
+init_repositories();
+init_appError();
 var watchlistService = {
   async list(userId) {
     return watchlist_default.findByUser(userId);
@@ -9443,6 +15171,7 @@ var watchlistController = {
 var watchlist_default2 = watchlistController;
 
 // src/services/blacklist.ts
+init_repositories();
 var blacklistService = {
   async list() {
     return blacklist_default.findAll();
@@ -9488,6 +15217,8 @@ var blacklistController = {
 var blacklist_default2 = blacklistController;
 
 // src/services/preset.ts
+init_repositories();
+init_appError();
 var presetService = {
   async list(userId) {
     return user_default.getFilterPresets(userId);
@@ -9519,6 +15250,7 @@ var presetController = {
 var preset_default = presetController;
 
 // src/services/settings.ts
+init_repositories();
 function maskSecrets(settings) {
   return {
     ...settings,
@@ -9572,6 +15304,7 @@ var settings_default = settingsController;
 
 // src/services/notifications/TelegramLinkingService.ts
 var import_crypto18 = __toESM(require("crypto"));
+init_repositories();
 var TELEGRAM_BOT_USERNAME = "QuantScreenAlertsBot";
 var TelegramLinkingService = class _TelegramLinkingService {
   constructor() {
@@ -9943,14 +15676,20 @@ var telegramController = {
 };
 var telegram_default2 = telegramController;
 
+// src/services/billing.ts
+init_repositories();
+
 // src/services/cms.ts
 var import_crypto20 = __toESM(require("crypto"));
+init_models();
 
 // src/services/storage/FileStorage.ts
 var import_fs4 = __toESM(require("fs"));
 var import_path3 = __toESM(require("path"));
 var import_crypto19 = __toESM(require("crypto"));
 var import_sharp = __toESM(require("sharp"));
+init_appError();
+init_diskCleanup();
 var ALLOWED_TABLES = ["site_settings", "hero_settings", "page_sections", "users", "media"];
 var TABLE_NAME_ALIASES = {
   SiteSetting: "site_settings",
@@ -10243,6 +15982,7 @@ function throwIfUploadFailed(result, fallback = "Image upload failed") {
 }
 
 // src/services/cms.ts
+init_appError();
 function genId4(prefix) {
   return `${prefix}_${import_crypto20.default.randomBytes(6).toString("hex")}`;
 }
@@ -10899,6 +16639,9 @@ var billingController = {
 var billing_default = billingController;
 
 // src/services/admin.ts
+init_repositories();
+init_models();
+init_appError();
 var adminService = {
   async listUsers() {
     const users = await user_default.findAll();
@@ -11095,7 +16838,7 @@ var adminService = {
     const pendingProofs = allProofs.filter((p) => p.status === "pending");
     const totalRevenueUsd = approvedProofs.reduce((sum, p) => sum + Number(p.amountUsd || 0), 0);
     const priceMap = new Map(plans.map((p) => [p.id, Number(p.priceMonthlyUsd || 0)]));
-    const monthlyRecurringEstimateUsd = (plansCount.PRO || 0) * (priceMap.get("PRO") || 29) + (plansCount.ADVANCED || 0) * (priceMap.get("ADVANCED") || 79);
+    const monthlyRecurringEstimateUsd = (plansCount.PRO || 0) * (priceMap.get("PRO") || 35) + (plansCount.ADVANCED || 0) * (priceMap.get("ADVANCED") || 49);
     return {
       totalUsers: users.length,
       onlineUsersCount: onlineIds.size,
@@ -11330,6 +17073,7 @@ var adminController = {
 var admin_default = adminController;
 
 // src/services/audit.ts
+init_repositories();
 var auditService = {
   async list(userId, role, limit = 50) {
     const capped = Math.min(limit, 200);
@@ -11347,3659 +17091,6 @@ var auditController = {
   })
 };
 var audit_default = auditController;
-
-// src/services/connectors/BinanceConnector.ts
-var import_ws = __toESM(require("ws"));
-
-// src/services/connectors/ExchangeConnector.ts
-var BaseExchangeConnector = class {
-  constructor() {
-    this.tickerHandlers = [];
-    this.orderBookHandlers = [];
-    this.tradeHandlers = [];
-    this.statusHandlers = [];
-    this.status = {
-      exchange: "BINANCE",
-      name: "",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: 0,
-      isProductionReady: false
-    };
-  }
-  onTicker(handler) {
-    this.tickerHandlers.push(handler);
-  }
-  onOrderBook(handler) {
-    this.orderBookHandlers.push(handler);
-  }
-  onTrade(handler) {
-    this.tradeHandlers.push(handler);
-  }
-  onStatusChange(handler) {
-    this.statusHandlers.push(handler);
-  }
-  getStatus() {
-    return { ...this.status };
-  }
-  updateStatus(partial) {
-    this.status = { ...this.status, ...partial };
-    this.statusHandlers.forEach((h) => h(this.getStatus()));
-  }
-  logError(message, error) {
-    console.error(`[${this.exchangeId}] ${message}`, error || "");
-  }
-  emitTicker(ticker) {
-    this.tickerHandlers.forEach((h) => h(ticker));
-  }
-  emitOrderBook(orderBook) {
-    this.orderBookHandlers.forEach((h) => h(orderBook));
-  }
-  emitTrade(trade) {
-    this.tradeHandlers.forEach((h) => h(trade));
-  }
-};
-
-// src/services/connectors/BinanceConnector.ts
-var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "BINANCE";
-    this.name = "Binance";
-    this.isProductionReady = true;
-    this.spotWs = null;
-    this.futuresWs = null;
-    this.spotSubscribedSymbols = new Set(_BinanceConnector.DEFAULT_SYMBOLS);
-    this.futuresSubscribedSymbols = new Set(_BinanceConnector.DEFAULT_SYMBOLS);
-    this.reconnectAttempts = 0;
-    this.maxReconnectDelay = 3e4;
-    this.isConnecting = false;
-    this.pingInterval = null;
-    this.pollingInterval = null;
-    this.futuresMarkPrices = /* @__PURE__ */ new Map();
-    this.futuresBookTickers = /* @__PURE__ */ new Map();
-    this.spotSymbols = /* @__PURE__ */ new Set();
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "BINANCE",
-      name: "Binance (Spot & Futures)",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: this.spotSubscribedSymbols.size + this.futuresSubscribedSymbols.size,
-      isProductionReady: true
-    };
-  }
-  static {
-    this.DEFAULT_SYMBOLS = [
-      "BTCUSDT",
-      "ETHUSDT",
-      "SOLUSDT",
-      "BNBUSDT",
-      "XRPUSDT",
-      "DOGEUSDT",
-      "ADAUSDT",
-      "AVAXUSDT",
-      "LINKUSDT",
-      "SUIUSDT",
-      "TRXUSDT",
-      "DOTUSDT",
-      "NEARUSDT",
-      "APTUSDT",
-      "ARBUSDT",
-      "OPUSDT",
-      "LTCUSDT",
-      "UNIUSDT",
-      "ATOMUSDT",
-      "FILUSDT",
-      "INJUSDT",
-      "WIFUSDT",
-      "FETUSDT",
-      "RENDERUSDT",
-      "TAOUSDT",
-      "AAVEUSDT",
-      "ENAUSDT",
-      "TIAUSDT",
-      "SEIUSDT",
-      "JUPUSDT"
-    ];
-  }
-  async connect() {
-    if (this.isConnecting || this.status.connected) return;
-    this.isConnecting = true;
-    this.updateStatus({ status: "RECONNECTING" });
-    try {
-      await this.fetchInitialRestData();
-      this.initSpotWebSocket();
-      this.initFuturesWebSocket();
-      this.startHeartbeat();
-      this.startRestPoller();
-      this.isConnecting = false;
-    } catch (err) {
-      console.error("[BinanceConnector] Connection error:", err.message);
-      this.isConnecting = false;
-      this.updateStatus({ status: "ERROR", error: err.message });
-      this.scheduleReconnect();
-    }
-  }
-  async disconnect() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    if (this.pollingInterval) clearInterval(this.pollingInterval);
-    if (this.spotWs) {
-      this.spotWs.removeAllListeners();
-      this.spotWs.close();
-      this.spotWs = null;
-    }
-    if (this.futuresWs) {
-      this.futuresWs.removeAllListeners();
-      this.futuresWs.close();
-      this.futuresWs = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, marketType) {
-    const targetSet = marketType === "SPOT" ? this.spotSubscribedSymbols : this.futuresSubscribedSymbols;
-    let changed = false;
-    for (const sym of symbols) {
-      const upper = sym.toUpperCase();
-      if (!targetSet.has(upper)) {
-        targetSet.add(upper);
-        changed = true;
-      }
-    }
-    if (changed) {
-      this.updateStatus({
-        subscribedSymbolsCount: this.spotSubscribedSymbols.size + this.futuresSubscribedSymbols.size
-      });
-      if (this.status.connected) {
-        if (marketType === "SPOT") this.reconnectSpotWs();
-        else this.reconnectFuturesWs();
-      }
-    }
-  }
-  unsubscribeSymbols(symbols, marketType) {
-    const targetSet = marketType === "SPOT" ? this.spotSubscribedSymbols : this.futuresSubscribedSymbols;
-    for (const sym of symbols) {
-      targetSet.delete(sym.toUpperCase());
-    }
-    this.updateStatus({
-      subscribedSymbolsCount: this.spotSubscribedSymbols.size + this.futuresSubscribedSymbols.size
-    });
-  }
-  async fetchInitialRestData() {
-    try {
-      const fetchWithTimeout = async (url, ms = 3500) => {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), ms);
-        try {
-          const res = await fetch(url, { signal: controller.signal });
-          clearTimeout(timeoutId);
-          return res;
-        } catch (e) {
-          clearTimeout(timeoutId);
-          return null;
-        }
-      };
-      let activeCount = 0;
-      const spotRes = await fetchWithTimeout("https://api.binance.com/api/v3/ticker/24hr", 1e4);
-      if (spotRes && spotRes.ok) {
-        const data = await spotRes.json();
-        for (const item of data) {
-          const lastPrice = parseFloat(item.lastPrice || "0");
-          const quoteVol = parseFloat(item.quoteVolume || "0");
-          const baseVol = parseFloat(item.volume || "0");
-          if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.spotSubscribedSymbols.has(item.symbol))) {
-            this.spotSymbols.add(String(item.symbol).toUpperCase());
-            const ticker = this.normalizeBinance24hr(item, "SPOT");
-            this.emitTicker(ticker);
-            activeCount++;
-          }
-        }
-      }
-      const fapiPremiumRes = await fetchWithTimeout("https://fapi.binance.com/fapi/v1/premiumIndex", 1e4);
-      if (fapiPremiumRes && fapiPremiumRes.ok) {
-        const premiumData = await fapiPremiumRes.json();
-        for (const p of premiumData) {
-          this.futuresMarkPrices.set(p.symbol, {
-            markPrice: parseFloat(p.markPrice),
-            fundingRate: parseFloat(p.lastFundingRate),
-            nextFundingTime: p.nextFundingTime
-          });
-        }
-      }
-      const fapiBookRes = await fetchWithTimeout("https://fapi.binance.com/fapi/v1/ticker/bookTicker", 1e4);
-      if (fapiBookRes && fapiBookRes.ok) {
-        const bookData = await fapiBookRes.json();
-        for (const b of bookData) {
-          const bid = parseFloat(b.bidPrice || "0");
-          const ask = parseFloat(b.askPrice || "0");
-          if (bid > 0 && ask > 0) {
-            this.futuresBookTickers.set(b.symbol, { bid, ask });
-          }
-        }
-      }
-      const futuresRes = await fetchWithTimeout("https://fapi.binance.com/fapi/v1/ticker/24hr", 1e4);
-      if (futuresRes && futuresRes.ok) {
-        const fData = await futuresRes.json();
-        for (const item of fData) {
-          const lastPrice = parseFloat(item.lastPrice || "0");
-          const quoteVol = parseFloat(item.quoteVolume || "0");
-          const baseVol = parseFloat(item.volume || "0");
-          if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(item.symbol))) {
-            const ticker = this.normalizeBinance24hr(item, "FUTURES");
-            this.emitTicker(ticker);
-            activeCount++;
-          }
-        }
-      }
-      const alphaCount = await this.fetchBinanceAlphaTokens();
-      activeCount += alphaCount;
-      if (activeCount > 0) {
-        this.updateStatus({ subscribedSymbolsCount: activeCount });
-      }
-    } catch (err) {
-      console.warn("[BinanceConnector] Initial REST fetch notice:", err.message);
-    }
-  }
-  initSpotWebSocket() {
-    const streams = ["!ticker@arr"];
-    for (const symbol of this.spotSubscribedSymbols) {
-      const s = symbol.toLowerCase();
-      streams.push(`${s}@depth20@100ms`);
-      streams.push(`${s}@trade`);
-    }
-    if (streams.length === 0) return;
-    const url = `wss://stream.binance.com:9443/stream?streams=${streams.join("/")}`;
-    const startTime = Date.now();
-    try {
-      this.spotWs = new import_ws.default(url);
-      this.spotWs.on("open", () => {
-        const latency = Date.now() - startTime;
-        this.reconnectAttempts = 0;
-        this.updateStatus({ connected: true, status: "CONNECTED", pingMs: latency, lastMessageAt: Date.now() });
-        console.log(`[BinanceConnector] Spot WebSocket connected (${streams.length} streams, ping: ${latency}ms)`);
-      });
-      this.spotWs.on("message", (rawData) => {
-        try {
-          const msg = JSON.parse(rawData.toString());
-          this.handleSpotMessage(msg);
-          this.updateStatus({ lastMessageAt: Date.now() });
-        } catch (err) {
-        }
-      });
-      this.spotWs.on("error", (err) => {
-        console.error("[BinanceConnector] Spot WS Error:", err.message);
-        this.updateStatus({ status: "ERROR", error: err.message });
-      });
-      this.spotWs.on("close", () => {
-        console.warn("[BinanceConnector] Spot WS closed");
-        this.updateStatus({ connected: false, status: "DISCONNECTED" });
-        this.scheduleReconnect();
-      });
-    } catch (e) {
-      console.error("[BinanceConnector] Could not create Spot WebSocket:", e.message);
-    }
-  }
-  initFuturesWebSocket() {
-    const streams = ["!ticker@arr", "!markPrice@arr@1s", "!bookTicker"];
-    for (const symbol of this.futuresSubscribedSymbols) {
-      const s = symbol.toLowerCase();
-      streams.push(`${s}@depth20@100ms`);
-      streams.push(`${s}@aggTrade`);
-    }
-    if (streams.length === 0) return;
-    const url = `wss://fstream.binance.com/stream?streams=${streams.join("/")}`;
-    try {
-      this.futuresWs = new import_ws.default(url);
-      this.futuresWs.on("open", () => {
-        console.log(`[BinanceConnector] Futures WebSocket connected (${streams.length} streams)`);
-      });
-      this.futuresWs.on("message", (rawData) => {
-        try {
-          const msg = JSON.parse(rawData.toString());
-          this.handleFuturesMessage(msg);
-          this.updateStatus({ lastMessageAt: Date.now() });
-        } catch (err) {
-        }
-      });
-      this.futuresWs.on("error", (err) => {
-        console.error("[BinanceConnector] Futures WS Error:", err.message);
-      });
-      this.futuresWs.on("close", () => {
-        console.warn("[BinanceConnector] Futures WS closed");
-        setTimeout(() => this.reconnectFuturesWs(), 3e3);
-      });
-    } catch (e) {
-      console.error("[BinanceConnector] Could not create Futures WS:", e.message);
-    }
-  }
-  handleSpotMessage(msg) {
-    if (!msg || !msg.stream || !msg.data) return;
-    const stream = msg.stream;
-    const data = msg.data;
-    if (stream === "!ticker@arr" && Array.isArray(data)) {
-      for (let i = 0; i < data.length; i++) {
-        const raw = data[i];
-        const quoteVol = parseFloat(raw.q || "0");
-        const baseVol = parseFloat(raw.v || "0");
-        const lastPrice = parseFloat(raw.c || "0");
-        if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.spotSubscribedSymbols.has(raw.s))) {
-          this.spotSymbols.add(String(raw.s).toUpperCase());
-          this.emitTicker(this.normalizeWsTicker(raw, "SPOT"));
-        }
-      }
-    } else if (stream.endsWith("@ticker")) {
-      const ticker = this.normalizeWsTicker(data, "SPOT");
-      this.emitTicker(ticker);
-    } else if (stream.endsWith("@depth20@100ms")) {
-      const symbol = stream.split("@")[0].toUpperCase();
-      const orderBook = this.normalizeWsDepth(symbol, data, "SPOT");
-      this.emitOrderBook(orderBook);
-    } else if (stream.endsWith("@trade")) {
-      const trade = this.normalizeWsTrade(data, "SPOT");
-      this.emitTrade(trade);
-    }
-  }
-  handleFuturesMessage(msg) {
-    if (!msg || !msg.stream || !msg.data) return;
-    const stream = msg.stream;
-    const data = msg.data;
-    if (stream === "!bookTicker" && data && data.s) {
-      const bid = parseFloat(data.b || "0");
-      const ask = parseFloat(data.a || "0");
-      if (bid > 0 && ask > 0) {
-        this.futuresBookTickers.set(data.s, { bid, ask });
-      }
-    } else if (stream === "!markPrice@arr@1s" && Array.isArray(data)) {
-      for (let i = 0; i < data.length; i++) {
-        const d = data[i];
-        this.futuresMarkPrices.set(d.s, {
-          markPrice: parseFloat(d.p),
-          fundingRate: parseFloat(d.r),
-          nextFundingTime: d.T
-        });
-      }
-    } else if (stream === "!ticker@arr" && Array.isArray(data)) {
-      for (let i = 0; i < data.length; i++) {
-        const raw = data[i];
-        const quoteVol = parseFloat(raw.q || "0");
-        const baseVol = parseFloat(raw.v || "0");
-        const lastPrice = parseFloat(raw.c || "0");
-        if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(raw.s))) {
-          this.emitTicker(this.normalizeWsTicker(raw, "FUTURES"));
-        }
-      }
-    } else if (stream.endsWith("@markPrice@1s")) {
-      this.futuresMarkPrices.set(data.s, {
-        markPrice: parseFloat(data.p),
-        fundingRate: parseFloat(data.r),
-        nextFundingTime: data.T
-      });
-    } else if (stream.endsWith("@ticker")) {
-      const ticker = this.normalizeWsTicker(data, "FUTURES");
-      this.emitTicker(ticker);
-    } else if (stream.endsWith("@depth20@100ms")) {
-      const symbol = stream.split("@")[0].toUpperCase();
-      const orderBook = this.normalizeWsDepth(symbol, data, "FUTURES");
-      this.emitOrderBook(orderBook);
-    } else if (stream.endsWith("@aggTrade")) {
-      const trade = this.normalizeWsTrade(data, "FUTURES");
-      this.emitTrade(trade);
-    }
-  }
-  normalizeBinance24hr(raw, marketType) {
-    const parsed = parseSymbolPair(raw.symbol);
-    const symbol = raw.symbol;
-    const baseAsset = parsed.baseAsset;
-    const quoteAsset = parsed.quoteAsset;
-    const lastPrice = parseFloat(raw.lastPrice || raw.c || "0");
-    const priceChangePercent = parseFloat(raw.priceChangePercent || raw.P || "0");
-    const volumeBase = parseFloat(raw.volume || raw.v || "0");
-    const volumeQuote = parseFloat(raw.quoteVolume || raw.q || "0");
-    const high24h = parseFloat(raw.highPrice || raw.h || "0");
-    const low24h = parseFloat(raw.lowPrice || raw.l || "0");
-    let spreadPercent = computeSpreadPercent(parseFloat(raw.bidPrice || raw.b || "0"), parseFloat(raw.askPrice || raw.a || "0"));
-    if (spreadPercent === void 0 && marketType === "FUTURES") {
-      const bt = this.futuresBookTickers.get(symbol);
-      if (bt) spreadPercent = computeSpreadPercent(bt.bid, bt.ask);
-    }
-    const markData = this.futuresMarkPrices.get(symbol);
-    const markPrice = marketType === "FUTURES" ? markData ? markData.markPrice : lastPrice : void 0;
-    const fundingRate = marketType === "FUTURES" ? markData ? markData.fundingRate : 1e-4 : void 0;
-    const nextFundingTime = marketType === "FUTURES" ? markData ? markData.nextFundingTime : Date.now() + 4 * 3600 * 1e3 : void 0;
-    const timestamp = Date.now();
-    this.candleEngine.recordPriceUpdate("BINANCE", marketType, symbol, lastPrice, volumeBase, timestamp, volumeQuote);
-    const indicators = this.candleEngine.computeIndicators("BINANCE", marketType, symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINANCE", marketType, symbol, lastPrice, priceChangePercent);
-    return {
-      symbol,
-      baseAsset,
-      quoteAsset,
-      exchange: "BINANCE",
-      marketType,
-      category: "CRYPTO",
-      lastPrice,
-      markPrice,
-      percentageChange: priceChangePercent,
-      changesByTimeframe: timeframeChanges,
-      volumeUsd: volumeQuote,
-      volume24h: volumeBase,
-      high24h,
-      low24h,
-      spreadPercent,
-      fundingRate,
-      nextFundingTime,
-      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
-      timestamp,
-      isLive: true
-    };
-  }
-  normalizeWsTicker(raw, marketType) {
-    const parsed = parseSymbolPair(raw.s);
-    const symbol = raw.s;
-    const baseAsset = parsed.baseAsset;
-    const quoteAsset = parsed.quoteAsset;
-    const lastPrice = parseFloat(raw.c);
-    const priceChangePercent = parseFloat(raw.P);
-    const volumeBase = parseFloat(raw.v);
-    const volumeQuote = parseFloat(raw.q);
-    const high24h = parseFloat(raw.h);
-    const low24h = parseFloat(raw.l);
-    let spreadPercent = computeSpreadPercent(parseFloat(raw.b || "0"), parseFloat(raw.a || "0"));
-    if (spreadPercent === void 0 && marketType === "FUTURES") {
-      const bt = this.futuresBookTickers.get(symbol);
-      if (bt) spreadPercent = computeSpreadPercent(bt.bid, bt.ask);
-    }
-    const markData = this.futuresMarkPrices.get(symbol);
-    const markPrice = marketType === "FUTURES" ? markData ? markData.markPrice : lastPrice : void 0;
-    const fundingRate = marketType === "FUTURES" ? markData ? markData.fundingRate : 1e-4 : void 0;
-    const nextFundingTime = marketType === "FUTURES" ? markData ? markData.nextFundingTime : void 0 : void 0;
-    const timestamp = raw.E || Date.now();
-    this.candleEngine.recordPriceUpdate("BINANCE", marketType, symbol, lastPrice, volumeBase, timestamp, volumeQuote);
-    const indicators = this.candleEngine.computeIndicators("BINANCE", marketType, symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINANCE", marketType, symbol, lastPrice, priceChangePercent);
-    return {
-      symbol,
-      baseAsset,
-      quoteAsset,
-      exchange: "BINANCE",
-      marketType,
-      category: "CRYPTO",
-      lastPrice,
-      markPrice,
-      percentageChange: priceChangePercent,
-      changesByTimeframe: timeframeChanges,
-      volumeUsd: volumeQuote,
-      volume24h: volumeBase,
-      high24h,
-      low24h,
-      spreadPercent,
-      fundingRate,
-      nextFundingTime,
-      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
-      timestamp,
-      isLive: true
-    };
-  }
-  normalizeWsDepth(symbol, raw, marketType) {
-    const bids = (raw.bids || raw.b || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0 && l.price > 0);
-    const asks = (raw.asks || raw.a || []).map((a) => {
-      const price = parseFloat(a[0]);
-      const amount = parseFloat(a[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0 && l.price > 0);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(4) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
-    return {
-      symbol,
-      exchange: "BINANCE",
-      marketType,
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.E || Date.now(),
-      lastUpdateId: raw.lastUpdateId || raw.u
-    };
-  }
-  normalizeWsTrade(raw, marketType) {
-    const price = parseFloat(raw.p);
-    const amount = parseFloat(raw.q);
-    return {
-      id: String(raw.t || raw.a || Date.now()),
-      symbol: raw.s,
-      exchange: "BINANCE",
-      marketType,
-      price,
-      amount,
-      usdVolume: price * amount,
-      side: raw.m ? "SELL" : "BUY",
-      timestamp: raw.T || raw.E || Date.now()
-    };
-  }
-  reconnectSpotWs() {
-    if (this.spotWs) {
-      this.spotWs.removeAllListeners();
-      this.spotWs.close();
-      this.spotWs = null;
-    }
-    this.initSpotWebSocket();
-  }
-  reconnectFuturesWs() {
-    if (this.futuresWs) {
-      this.futuresWs.removeAllListeners();
-      this.futuresWs.close();
-      this.futuresWs = null;
-    }
-    this.initFuturesWebSocket();
-  }
-  scheduleReconnect() {
-    if (this.reconnectAttempts >= 10) return;
-    this.reconnectAttempts++;
-    const delay = Math.min(this.maxReconnectDelay, 1e3 * Math.pow(1.5, this.reconnectAttempts)) + Math.random() * 1e3;
-    console.log(`[BinanceConnector] Reconnecting in ${(delay / 1e3).toFixed(1)}s (attempt ${this.reconnectAttempts})...`);
-    setTimeout(() => {
-      this.connect();
-    }, delay);
-  }
-  startHeartbeat() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    this.pingInterval = setInterval(() => {
-      if (this.spotWs && this.spotWs.readyState === import_ws.default.OPEN) {
-        const start = Date.now();
-        this.spotWs.ping(() => {
-          const latency = Date.now() - start;
-          this.updateStatus({ pingMs: latency });
-        });
-      }
-    }, 15e3);
-  }
-  async fetchBinanceAlphaTokens() {
-    try {
-      const res = await fetch(
-        "https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list",
-        { signal: AbortSignal.timeout(1e4) }
-      );
-      if (!res.ok) return 0;
-      const json = await res.json();
-      const list = Array.isArray(json?.data) ? json.data : [];
-      if (list.length === 0) return 0;
-      const emittedInPass = /* @__PURE__ */ new Set();
-      const timestamp = Date.now();
-      let count = 0;
-      for (const item of list) {
-        if (item.fullyDelisted) continue;
-        const lastPrice = parseFloat(item.price || "0");
-        if (!Number.isFinite(lastPrice) || lastPrice <= 0) continue;
-        const rawSym = String(item.symbol || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-        if (!rawSym) continue;
-        const baseCandidate = rawSym.endsWith("USDT") ? rawSym : `${rawSym}USDT`;
-        if (this.spotSymbols.has(baseCandidate)) continue;
-        let symbol = baseCandidate;
-        if (emittedInPass.has(symbol)) {
-          const chainTag = String(item.chainName || item.chainId || "A").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
-          symbol = `${rawSym}_${chainTag}USDT`;
-          if (emittedInPass.has(symbol)) continue;
-        }
-        emittedInPass.add(symbol);
-        if (item.alphaId) {
-          this.candleEngine.registerBinanceAlphaSymbol(symbol, `${item.alphaId}USDT`);
-        }
-        const priceChangePercent = parseFloat(item.percentChange24h || "0") || 0;
-        const volumeQuote = parseFloat(item.volume24h || "0") || 0;
-        const volumeBase = lastPrice > 0 ? volumeQuote / lastPrice : 0;
-        const high24h = parseFloat(item.priceHigh24h || "0") || lastPrice;
-        const low24h = parseFloat(item.priceLow24h || "0") || lastPrice;
-        this.candleEngine.recordPriceUpdate("BINANCE", "SPOT", symbol, lastPrice, volumeBase, timestamp, volumeQuote);
-        const indicators = this.candleEngine.computeIndicators("BINANCE", "SPOT", symbol, lastPrice);
-        const timeframeChanges = this.candleEngine.computeTimeframeChanges(
-          "BINANCE",
-          "SPOT",
-          symbol,
-          lastPrice,
-          priceChangePercent
-        );
-        const ticker = {
-          symbol,
-          baseAsset: rawSym,
-          quoteAsset: "USDT",
-          exchange: "BINANCE",
-          marketType: "SPOT",
-          category: "CRYPTO",
-          lastPrice,
-          percentageChange: priceChangePercent,
-          changesByTimeframe: timeframeChanges,
-          volumeUsd: volumeQuote,
-          volume24h: volumeBase,
-          high24h,
-          low24h,
-          volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-          atr: indicators.atr,
-          bbWidth: indicators.bbWidth,
-          ma20Distance: indicators.ma20Distance,
-          ma50Distance: indicators.ma50Distance,
-          ma200Distance: indicators.ma200Distance,
-          macd: indicators.macd,
-          timestamp,
-          isLive: true
-        };
-        this.emitTicker(ticker);
-        count++;
-      }
-      if (count > 0) {
-        console.log(`[BinanceConnector] Synced ${count} Binance Alpha tokens`);
-      }
-      return count;
-    } catch (err) {
-      console.warn("[BinanceConnector] Binance Alpha fetch notice:", err?.message || err);
-      return 0;
-    }
-  }
-  startRestPoller() {
-    if (this.pollingInterval) clearInterval(this.pollingInterval);
-    this.pollingInterval = setInterval(async () => {
-      try {
-        const premiumRes = await fetch("https://fapi.binance.com/fapi/v1/premiumIndex", { signal: AbortSignal.timeout(8e3) });
-        if (premiumRes.ok) {
-          const pData = await premiumRes.json();
-          for (const p of pData) {
-            this.futuresMarkPrices.set(p.symbol, {
-              markPrice: parseFloat(p.markPrice),
-              fundingRate: parseFloat(p.lastFundingRate),
-              nextFundingTime: p.nextFundingTime
-            });
-          }
-        }
-        const fTickerRes = await fetch("https://fapi.binance.com/fapi/v1/ticker/24hr", { signal: AbortSignal.timeout(8e3) });
-        if (fTickerRes.ok) {
-          const fData = await fTickerRes.json();
-          for (const item of fData) {
-            const lastPrice = parseFloat(item.lastPrice || "0");
-            const quoteVol = parseFloat(item.quoteVolume || "0");
-            const baseVol = parseFloat(item.volume || "0");
-            if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(item.symbol))) {
-              this.emitTicker(this.normalizeBinance24hr(item, "FUTURES"));
-            }
-          }
-        }
-        await this.fetchBinanceAlphaTokens();
-      } catch (e) {
-      }
-    }, 3e4);
-  }
-};
-
-// src/services/connectors/OtherConnectors.ts
-var import_ws2 = __toESM(require("ws"));
-var BybitConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "BYBIT";
-    this.name = "Bybit (Spot & Linear)";
-    this.isProductionReady = true;
-    this.spotWs = null;
-    this.linearWs = null;
-    this.pingInterval = null;
-    this.restPollInterval = null;
-    this.activeSymbols = [
-      "BTCUSDT",
-      "ETHUSDT",
-      "SOLUSDT",
-      "BNBUSDT",
-      "XRPUSDT",
-      "DOGEUSDT",
-      "ADAUSDT",
-      "AVAXUSDT",
-      "LINKUSDT",
-      "SUIUSDT",
-      "TONUSDT",
-      "NEARUSDT",
-      "APTUSDT",
-      "ARBUSDT",
-      "OPUSDT",
-      "LTCUSDT",
-      "AAVEUSDT",
-      "TAOUSDT",
-      "WIFUSDT",
-      "ENAUSDT"
-    ];
-    this.orderBookCache = /* @__PURE__ */ new Map();
-    this.reconnectAttemptsSpot = 0;
-    this.reconnectAttemptsLinear = 0;
-    this.maxReconnectAttempts = 10;
-    this.reconnectTimerSpot = null;
-    this.reconnectTimerLinear = null;
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "BYBIT",
-      name: "Bybit (Spot & Linear)",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: this.activeSymbols.length * 2,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.initSpotWs();
-      this.initLinearWs();
-      this.startPing();
-      this.startRestSync();
-    } catch (err) {
-      console.warn("[BybitConnector] Connection issue:", err.message);
-      this.updateStatus({ status: "ERROR", error: err.message });
-    }
-  }
-  async disconnect() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    if (this.spotWs) {
-      this.spotWs.removeAllListeners();
-      this.spotWs.close();
-      this.spotWs = null;
-    }
-    if (this.linearWs) {
-      this.linearWs.removeAllListeners();
-      this.linearWs.close();
-      this.linearWs = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, marketType) {
-    for (const s of symbols) {
-      const upper = s.toUpperCase();
-      if (!this.activeSymbols.includes(upper)) {
-        this.activeSymbols.push(upper);
-      }
-    }
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
-  }
-  unsubscribeSymbols(symbols, marketType) {
-    const removals = new Set(symbols.map((s) => s.toUpperCase()));
-    const args = [];
-    for (const s of removals) {
-      const idx = this.activeSymbols.indexOf(s);
-      if (idx >= 0) {
-        this.activeSymbols.splice(idx, 1);
-        args.push(`tickers.${s}`, `orderbook.25.${s}`);
-      }
-    }
-    if (args.length === 0) return;
-    const payload = JSON.stringify({ op: "unsubscribe", args });
-    if (this.spotWs && this.spotWs.readyState === import_ws2.default.OPEN) this.spotWs.send(payload);
-    if (this.linearWs && this.linearWs.readyState === import_ws2.default.OPEN) this.linearWs.send(payload);
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
-  }
-  async fetchRestSnapshot() {
-    try {
-      let totalLoaded = 0;
-      const spotRes = await fetch("https://api.bybit.com/v5/market/tickers?category=spot", {
-        signal: AbortSignal.timeout(8e3)
-      });
-      if (spotRes.ok) {
-        const spotJson = await spotRes.json();
-        if (spotJson.retCode === 0 && spotJson.result?.list) {
-          for (const item of spotJson.result.list) {
-            const turnover = parseFloat(item.turnover24h || "0");
-            if (turnover >= 1e3 || this.activeSymbols.includes(item.symbol)) {
-              this.handleBybitTicker(item, "SPOT");
-              totalLoaded++;
-            }
-          }
-        }
-      }
-      const linearRes = await fetch("https://api.bybit.com/v5/market/tickers?category=linear", {
-        signal: AbortSignal.timeout(8e3)
-      });
-      if (linearRes.ok) {
-        const linearJson = await linearRes.json();
-        if (linearJson.retCode === 0 && linearJson.result?.list) {
-          for (const item of linearJson.result.list) {
-            const turnover = parseFloat(item.turnover24h || "0");
-            if (turnover >= 1e3 || this.activeSymbols.includes(item.symbol)) {
-              this.handleBybitTicker(item, "FUTURES");
-              totalLoaded++;
-            }
-          }
-        }
-      }
-      for (const sym of this.activeSymbols) {
-        this.fetchOrderBookRest(sym, "SPOT");
-        this.fetchOrderBookRest(sym, "FUTURES");
-      }
-      this.updateStatus({
-        connected: true,
-        status: "CONNECTED",
-        lastMessageAt: Date.now(),
-        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
-      });
-    } catch (e) {
-      console.warn("[BybitConnector] REST fetch note:", e.message);
-    }
-  }
-  async fetchOrderBookRest(symbol, marketType) {
-    try {
-      const category = marketType === "FUTURES" ? "linear" : "spot";
-      const res = await fetch(`https://api.bybit.com/v5/market/orderbook?category=${category}&symbol=${symbol}&limit=25`, {
-        signal: AbortSignal.timeout(3e3)
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.retCode === 0 && json.result) {
-          this.handleBybitOrderBook(json.result, marketType);
-        }
-      }
-    } catch (e) {
-    }
-  }
-  initSpotWs() {
-    try {
-      this.spotWs = new import_ws2.default("wss://stream.bybit.com/v5/public/spot");
-      this.spotWs.on("open", () => {
-        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
-        const args = [
-          ...this.activeSymbols.map((s) => `tickers.${s}`),
-          ...this.activeSymbols.map((s) => `orderbook.50.${s}`)
-        ];
-        for (let i = 0; i < args.length; i += 10) {
-          this.spotWs?.send(JSON.stringify({ op: "subscribe", args: args.slice(i, i + 10) }));
-        }
-      });
-      this.spotWs.on("message", (data) => {
-        try {
-          const msg = JSON.parse(data.toString());
-          if (msg.topic?.startsWith("tickers.")) {
-            this.handleBybitTicker(msg.data, "SPOT");
-          } else if (msg.topic?.startsWith("orderbook.")) {
-            this.handleBybitOrderBook(msg.data, "SPOT");
-          }
-        } catch (e) {
-        }
-      });
-      this.spotWs.on("error", (err) => {
-        console.warn("[BybitConnector] Spot WS Error:", err.message);
-      });
-      this.spotWs.on("close", () => {
-        setTimeout(() => {
-          if (this.status.status !== "DISCONNECTED") this.initSpotWs();
-        }, 5e3);
-      });
-    } catch (e) {
-      console.warn("[BybitConnector] Failed to initialize Spot WS:", e.message);
-    }
-  }
-  initLinearWs() {
-    try {
-      this.linearWs = new import_ws2.default("wss://stream.bybit.com/v5/public/linear");
-      this.linearWs.on("open", () => {
-        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
-        const args = [
-          ...this.activeSymbols.map((s) => `tickers.${s}`),
-          ...this.activeSymbols.map((s) => `orderbook.50.${s}`)
-        ];
-        for (let i = 0; i < args.length; i += 10) {
-          this.linearWs?.send(JSON.stringify({ op: "subscribe", args: args.slice(i, i + 10) }));
-        }
-      });
-      this.linearWs.on("message", (data) => {
-        try {
-          const msg = JSON.parse(data.toString());
-          if (msg.topic?.startsWith("tickers.")) {
-            this.handleBybitTicker(msg.data, "FUTURES");
-          } else if (msg.topic?.startsWith("orderbook.")) {
-            this.handleBybitOrderBook(msg.data, "FUTURES");
-          }
-        } catch (e) {
-        }
-      });
-      this.linearWs.on("error", (err) => {
-        console.warn("[BybitConnector] Linear WS Error:", err.message);
-      });
-      this.linearWs.on("close", () => {
-        setTimeout(() => {
-          if (this.status.status !== "DISCONNECTED") this.initLinearWs();
-        }, 5e3);
-      });
-    } catch (e) {
-      console.warn("[BybitConnector] Failed to initialize Linear WS:", e.message);
-    }
-  }
-  handleBybitTicker(raw, marketType) {
-    const symbol = raw.symbol || raw.s;
-    if (!symbol) return;
-    const lastPrice = parseFloat(raw.lastPrice || raw.lp || "0");
-    if (!lastPrice || isNaN(lastPrice)) return;
-    const price24hPcnt = parseFloat(raw.price24hPcnt || "0") * 100;
-    const volume24h = parseFloat(raw.volume24h || raw.v || "0");
-    const turnover24h = parseFloat(raw.turnover24h || "0");
-    const high24h = parseFloat(raw.highPrice24h || raw.h || String(lastPrice));
-    const low24h = parseFloat(raw.lowPrice24h || raw.l || String(lastPrice));
-    const markPrice = raw.markPrice ? parseFloat(raw.markPrice) : void 0;
-    const indexPrice = raw.indexPrice ? parseFloat(raw.indexPrice) : void 0;
-    const fundingRate = raw.fundingRate ? parseFloat(raw.fundingRate) : void 0;
-    const nextFundingTime = raw.nextFundingTime ? parseInt(raw.nextFundingTime, 10) : void 0;
-    const openInterest = raw.openInterestValue ? parseFloat(raw.openInterestValue) : void 0;
-    const spreadPercent = computeSpreadPercent(parseFloat(raw.bid1Price || "0"), parseFloat(raw.ask1Price || "0"));
-    const parsed = parseSymbolPair(symbol);
-    const volumeUsd = turnover24h > 0 ? turnover24h : volume24h * lastPrice;
-    const timestamp = Date.now();
-    this.candleEngine.recordPriceUpdate("BYBIT", marketType, symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
-    const indicators = this.candleEngine.computeIndicators("BYBIT", marketType, symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("BYBIT", marketType, symbol, lastPrice, price24hPcnt);
-    const ticker = {
-      symbol,
-      baseAsset: parsed.baseAsset,
-      quoteAsset: parsed.quoteAsset,
-      exchange: "BYBIT",
-      marketType,
-      category: "CRYPTO",
-      lastPrice,
-      markPrice,
-      indexPrice,
-      percentageChange: +price24hPcnt.toFixed(2),
-      changesByTimeframe: timeframeChanges,
-      volumeUsd,
-      volume24h,
-      high24h,
-      low24h,
-      spreadPercent,
-      fundingRate,
-      nextFundingTime,
-      openInterest,
-      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
-      timestamp,
-      isLive: true
-    };
-    this.updateStatus({ lastMessageAt: timestamp });
-    this.emitTicker(ticker);
-  }
-  handleBybitOrderBook(raw, marketType) {
-    const symbol = raw.s || raw.symbol;
-    if (!symbol) return;
-    const bids = (raw.b || raw.bids || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const asks = (raw.a || raw.asks || []).map((a) => {
-      const price = parseFloat(a[0]);
-      const amount = parseFloat(a[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(4) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "BYBIT",
-      marketType,
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.ts || Date.now(),
-      lastUpdateId: raw.u || raw.seq
-    };
-    this.emitOrderBook(snapshot);
-  }
-  startPing() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    this.pingInterval = setInterval(() => {
-      if (this.spotWs && this.spotWs.readyState === import_ws2.default.OPEN) {
-        this.spotWs.send(JSON.stringify({ op: "ping" }));
-      }
-      if (this.linearWs && this.linearWs.readyState === import_ws2.default.OPEN) {
-        this.linearWs.send(JSON.stringify({ op: "ping" }));
-      }
-    }, 2e4);
-  }
-  startRestSync() {
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-var OKXConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "OKX";
-    this.name = "OKX (Spot & Futures)";
-    this.isProductionReady = true;
-    this.ws = null;
-    this.pingInterval = null;
-    this.restPollInterval = null;
-    this.activeSymbols = [
-      "BTC-USDT",
-      "ETH-USDT",
-      "SOL-USDT",
-      "XRP-USDT",
-      "DOGE-USDT",
-      "BNB-USDT",
-      "SUI-USDT",
-      "AVAX-USDT",
-      "LINK-USDT",
-      "ADA-USDT",
-      "AAVE-USDT",
-      "NEAR-USDT"
-    ];
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "OKX",
-      name: "OKX (Spot & Futures)",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: this.activeSymbols.length,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.initWs();
-      this.startPing();
-      this.startRestSync();
-    } catch (err) {
-      console.warn("[OKXConnector] Connection issue:", err.message);
-      this.updateStatus({ status: "ERROR", error: err.message });
-    }
-  }
-  async disconnect() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    if (this.ws) {
-      this.ws.removeAllListeners();
-      this.ws.close();
-      this.ws = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, marketType) {
-    for (const s of symbols) {
-      const okxSym = s.toUpperCase().replace(/_/g, "-");
-      if (!this.activeSymbols.includes(okxSym)) {
-        this.activeSymbols.push(okxSym);
-      }
-    }
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  unsubscribeSymbols(symbols, marketType) {
-    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/_/g, "-")));
-    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  async fetchRestSnapshot() {
-    try {
-      let totalLoaded = 0;
-      const res = await fetch("https://www.okx.com/api/v5/market/tickers?instType=SPOT", {
-        signal: AbortSignal.timeout(8e3)
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.code === "0" && Array.isArray(json.data)) {
-          for (const item of json.data) {
-            const volCcy = parseFloat(item.volCcy24h || "0");
-            if (volCcy >= 1e3 || this.activeSymbols.includes(item.instId)) {
-              this.handleOkxTicker(item, "SPOT");
-              totalLoaded++;
-            }
-          }
-        }
-      }
-      const swapRes = await fetch("https://www.okx.com/api/v5/market/tickers?instType=SWAP", {
-        signal: AbortSignal.timeout(8e3)
-      });
-      if (swapRes.ok) {
-        const swapJson = await swapRes.json();
-        if (swapJson.code === "0" && Array.isArray(swapJson.data)) {
-          for (const item of swapJson.data) {
-            const last = parseFloat(item.last || "0");
-            const volCcy = parseFloat(item.volCcy24h || "0") * last;
-            if (last > 0 && (volCcy >= 1e3 || this.activeSymbols.includes(item.instId))) {
-              this.handleOkxTicker(item, "FUTURES");
-              totalLoaded++;
-            }
-          }
-        }
-      }
-      for (const sym of this.activeSymbols) {
-        await this.fetchOrderBookRest(sym);
-      }
-      this.updateStatus({
-        connected: true,
-        status: "CONNECTED",
-        lastMessageAt: Date.now(),
-        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
-      });
-    } catch (e) {
-      console.warn("[OKXConnector] REST fetch note:", e.message);
-    }
-  }
-  async fetchOrderBookRest(symbol) {
-    try {
-      const res = await fetch(
-        `https://www.okx.com/api/v5/market/books?instId=${symbol}&sz=5`,
-        { signal: AbortSignal.timeout(3e3) }
-      );
-      if (res.ok) {
-        const json = await res.json();
-        if (json.code === "0" && Array.isArray(json.data) && json.data.length > 0) {
-          this.handleOkxOrderBook(json.data[0], symbol);
-        }
-      }
-    } catch (e) {
-    }
-  }
-  initWs() {
-    try {
-      this.ws = new import_ws2.default("wss://ws.okx.com:8443/ws/v5/public");
-      this.ws.on("open", () => {
-        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
-        const args = [
-          ...this.activeSymbols.map((s) => ({ channel: "tickers", instId: s })),
-          ...this.activeSymbols.map((s) => ({ channel: "books5", instId: s }))
-        ];
-        this.ws?.send(JSON.stringify({ op: "subscribe", args }));
-      });
-      this.ws.on("message", (data) => {
-        try {
-          const msg = JSON.parse(data.toString());
-          if (msg.event === "pong" || msg.op === "pong") return;
-          if (msg.event === "subscribe") return;
-          const arg = msg.arg;
-          if (!arg) return;
-          const channel = arg.channel;
-          const rawData = msg.data;
-          if (!Array.isArray(rawData) || rawData.length === 0) return;
-          if (channel === "tickers") {
-            this.handleOkxTicker(rawData[0], "SPOT");
-          } else if (channel === "books5") {
-            this.handleOkxOrderBook(rawData[0], arg.instId);
-          }
-        } catch (e) {
-        }
-      });
-      this.ws.on("error", (err) => {
-        console.warn("[OKXConnector] WS Error:", err.message);
-      });
-      this.ws.on("close", () => {
-        setTimeout(() => {
-          if (this.status.status !== "DISCONNECTED") this.initWs();
-        }, 5e3);
-      });
-    } catch (e) {
-      console.warn("[OKXConnector] Failed to initialize WS:", e.message);
-    }
-  }
-  handleOkxTicker(raw, marketType) {
-    const symbol = raw.instId;
-    if (!symbol) return;
-    const lastPrice = parseFloat(raw.last || "0");
-    if (!lastPrice || isNaN(lastPrice)) return;
-    const open24h = parseFloat(raw.open24h || "0");
-    const price24hPcnt = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
-    const volume24h = parseFloat(raw.vol24h || "0");
-    const volCcy24h = parseFloat(raw.volCcy24h || "0");
-    const high24h = parseFloat(raw.high24h || String(lastPrice));
-    const low24h = parseFloat(raw.low24h || String(lastPrice));
-    const timestamp = raw.ts ? parseInt(raw.ts, 10) : Date.now();
-    this.candleEngine.recordPriceUpdate("OKX", marketType, symbol, lastPrice, volume24h, timestamp);
-    const indicators = this.candleEngine.computeIndicators("OKX", marketType, symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("OKX", marketType, symbol, lastPrice, price24hPcnt);
-    const parsed = parseSymbolPair(symbol);
-    const spreadPercent = computeSpreadPercent(parseFloat(raw.bidPx || "0"), parseFloat(raw.askPx || "0"));
-    const ticker = {
-      symbol,
-      baseAsset: parsed.baseAsset,
-      quoteAsset: parsed.quoteAsset,
-      exchange: "OKX",
-      marketType,
-      category: "CRYPTO",
-      lastPrice,
-      spreadPercent,
-      percentageChange: price24hPcnt,
-      changesByTimeframe: timeframeChanges,
-      volumeUsd: volCcy24h > 0 ? volCcy24h : volume24h * lastPrice,
-      volume24h,
-      high24h,
-      low24h,
-      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      rsi: indicators.rsi,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
-      timestamp,
-      isLive: true
-    };
-    this.updateStatus({ lastMessageAt: timestamp });
-    this.emitTicker(ticker);
-  }
-  handleOkxOrderBook(raw, symbol) {
-    const bids = (raw.bids || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const asks = (raw.asks || []).map((a) => {
-      const price = parseFloat(a[0]);
-      const amount = parseFloat(a[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "OKX",
-      marketType: "SPOT",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.ts ? parseInt(raw.ts, 10) : Date.now(),
-      lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
-  }
-  startPing() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    this.pingInterval = setInterval(() => {
-      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
-        this.ws.send(JSON.stringify({ op: "ping" }));
-      }
-    }, 2e4);
-  }
-  startRestSync() {
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-var MEXCConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "MEXC";
-    this.name = "MEXC Global";
-    this.isProductionReady = true;
-    this.ws = null;
-    this.pingInterval = null;
-    this.restPollInterval = null;
-    this.activeSymbols = [
-      "BTCUSDT",
-      "ETHUSDT",
-      "SOLUSDT",
-      "XRPUSDT",
-      "DOGEUSDT",
-      "BNBUSDT",
-      "SUIUSDT",
-      "AVAXUSDT",
-      "LINKUSDT",
-      "ADAUSDT",
-      "AAVEUSDT",
-      "NEARUSDT"
-    ];
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "MEXC",
-      name: "MEXC Global",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: this.activeSymbols.length,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.initWs();
-      this.startPing();
-      this.startRestSync();
-    } catch (err) {
-      console.warn("[MEXCConnector] Connection issue:", err.message);
-      this.updateStatus({ status: "ERROR", error: err.message });
-    }
-  }
-  async disconnect() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    if (this.ws) {
-      this.ws.removeAllListeners();
-      this.ws.close();
-      this.ws = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, marketType) {
-    for (const s of symbols) {
-      const upper = s.toUpperCase().replace(/-/g, "");
-      if (!this.activeSymbols.includes(upper)) {
-        this.activeSymbols.push(upper);
-      }
-    }
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  unsubscribeSymbols(symbols, marketType) {
-    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/-/g, "")));
-    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  async fetchRestSnapshot() {
-    try {
-      let totalLoaded = 0;
-      const res = await fetch("https://api.mexc.com/api/v3/ticker/24hr", {
-        signal: AbortSignal.timeout(8e3)
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json)) {
-          for (const item of json) {
-            const quoteVol = parseFloat(item.quoteVolume || "0");
-            const lastPrice = parseFloat(item.lastPrice || "0");
-            if (lastPrice > 0 && (quoteVol >= 1e3 || this.activeSymbols.includes(item.symbol))) {
-              this.handleMexcTicker(item);
-              totalLoaded++;
-            }
-          }
-        }
-      }
-      for (const sym of this.activeSymbols) {
-        await this.fetchOrderBookRest(sym);
-      }
-      this.updateStatus({
-        connected: true,
-        status: "CONNECTED",
-        lastMessageAt: Date.now(),
-        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
-      });
-    } catch (e) {
-      console.warn("[MEXCConnector] REST fetch note:", e.message);
-    }
-  }
-  async fetchOrderBookRest(symbol) {
-    try {
-      const res = await fetch(
-        `https://api.mexc.com/api/v3/depth?symbol=${symbol}&limit=5`,
-        { signal: AbortSignal.timeout(3e3) }
-      );
-      if (res.ok) {
-        const json = await res.json();
-        if (json && Array.isArray(json.bids) && Array.isArray(json.asks)) {
-          this.handleMexcOrderBook(json, symbol);
-        }
-      }
-    } catch (e) {
-    }
-  }
-  initWs() {
-    try {
-      this.ws = new import_ws2.default("wss://wbs.mexc.com/ws");
-      this.ws.on("open", () => {
-        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
-        const params = [
-          ...this.activeSymbols.map((s) => `spot@public.ticker.v3.api@${s}`),
-          ...this.activeSymbols.map((s) => `spot@public.limit.depth.v3.api@${s}@5`)
-        ];
-        this.ws?.send(JSON.stringify({ method: "SUBSCRIPTION", params, id: 1 }));
-      });
-      this.ws.on("message", (data) => {
-        try {
-          const msg = JSON.parse(data.toString());
-          if (msg.method === "PING") {
-            this.ws?.send(JSON.stringify({ method: "PONG" }));
-            return;
-          }
-          if (msg.id !== void 0 && msg.code !== void 0 && msg.msg !== void 0) return;
-          const channel = msg.c;
-          const d = msg.d;
-          if (!channel || !d) return;
-          if (channel.includes("ticker")) {
-            this.handleMexcTicker(d);
-          } else if (channel.includes("depth")) {
-            const symbol = d.s;
-            if (symbol) this.handleMexcOrderBook(d, symbol);
-          }
-        } catch (e) {
-        }
-      });
-      this.ws.on("error", (err) => {
-        console.warn("[MEXCConnector] WS Error:", err.message);
-      });
-      this.ws.on("close", () => {
-        setTimeout(() => {
-          if (this.status.status !== "DISCONNECTED") this.initWs();
-        }, 5e3);
-      });
-    } catch (e) {
-      console.warn("[MEXCConnector] Failed to initialize WS:", e.message);
-    }
-  }
-  handleMexcTicker(raw, marketType = "SPOT") {
-    const symbol = raw.s || raw.symbol;
-    if (!symbol) return;
-    const lastPrice = parseFloat(raw.c || raw.lastPrice || "0");
-    if (!lastPrice || isNaN(lastPrice)) return;
-    const open24h = parseFloat(raw.o || raw.openPrice || "0");
-    const price24hPcnt = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
-    const volume24h = parseFloat(raw.v || raw.volume || "0");
-    const quoteVolume = parseFloat(raw.V || raw.quoteVolume || "0");
-    const high24h = parseFloat(raw.h || raw.highPrice || String(lastPrice));
-    const low24h = parseFloat(raw.l || raw.lowPrice || String(lastPrice));
-    const timestamp = raw.t ? parseInt(raw.t, 10) : Date.now();
-    this.candleEngine.recordPriceUpdate("MEXC", marketType, symbol, lastPrice, volume24h, timestamp);
-    const indicators = this.candleEngine.computeIndicators("MEXC", marketType, symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("MEXC", marketType, symbol, lastPrice, price24hPcnt);
-    const parsed = parseSymbolPair(symbol);
-    const spreadPercent = computeSpreadPercent(parseFloat(raw.bidPrice || "0"), parseFloat(raw.askPrice || "0"));
-    const ticker = {
-      symbol,
-      baseAsset: parsed.baseAsset,
-      quoteAsset: parsed.quoteAsset,
-      exchange: "MEXC",
-      marketType,
-      category: "CRYPTO",
-      lastPrice,
-      spreadPercent,
-      percentageChange: price24hPcnt,
-      changesByTimeframe: timeframeChanges,
-      volumeUsd: quoteVolume > 0 ? quoteVolume : volume24h * lastPrice,
-      volume24h,
-      high24h,
-      low24h,
-      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      rsi: indicators.rsi,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
-      timestamp,
-      isLive: true
-    };
-    this.updateStatus({ lastMessageAt: timestamp });
-    this.emitTicker(ticker);
-  }
-  handleMexcOrderBook(raw, symbol) {
-    const bids = (raw.b || raw.bids || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const asks = (raw.a || raw.asks || []).map((a) => {
-      const price = parseFloat(a[0]);
-      const amount = parseFloat(a[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "MEXC",
-      marketType: "SPOT",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.t ? parseInt(raw.t, 10) : Date.now(),
-      lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
-  }
-  startPing() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    this.pingInterval = setInterval(() => {
-      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
-        this.ws.send(JSON.stringify({ method: "PING" }));
-      }
-    }, 15e3);
-  }
-  startRestSync() {
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-var GateConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "GATE";
-    this.name = "Gate.io";
-    this.isProductionReady = true;
-    this.ws = null;
-    this.pingInterval = null;
-    this.restPollInterval = null;
-    this.activeSymbols = ["BTC_USDT", "ETH_USDT", "SOL_USDT", "XRP_USDT"];
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "GATE",
-      name: "Gate.io",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: this.activeSymbols.length,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.initWs();
-      this.startPing();
-      this.startRestSync();
-    } catch (err) {
-      console.warn("[GateConnector] Connection issue:", err.message);
-      this.updateStatus({ status: "ERROR", error: err.message });
-    }
-  }
-  async disconnect() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    if (this.ws) {
-      this.ws.removeAllListeners();
-      this.ws.close();
-      this.ws = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, marketType) {
-    for (const s of symbols) {
-      const gated = s.toUpperCase().replace(/USDT$/, "_USDT");
-      if (!this.activeSymbols.includes(gated)) this.activeSymbols.push(gated);
-    }
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  unsubscribeSymbols(symbols, marketType) {
-    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/USDT$/, "_USDT")));
-    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  async fetchRestSnapshot() {
-    try {
-      let totalLoaded = 0;
-      const res = await fetch("https://api.gateio.ws/api/v4/spot/tickers", { signal: AbortSignal.timeout(8e3) });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json)) {
-          for (const item of json) {
-            const quoteVol = parseFloat(item.quote_volume || "0");
-            if (quoteVol >= 1e3 || this.activeSymbols.includes(item.currency_pair)) {
-              this.handleGateTicker(item);
-              totalLoaded++;
-            }
-          }
-        }
-      }
-      for (const sym of this.activeSymbols) {
-        await this.fetchOrderBookRest(sym);
-      }
-      this.updateStatus({
-        connected: true,
-        status: "CONNECTED",
-        lastMessageAt: Date.now(),
-        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
-      });
-    } catch (e) {
-      console.warn("[GateConnector] REST fetch note:", e.message);
-    }
-  }
-  async fetchOrderBookRest(symbol) {
-    try {
-      const res = await fetch(
-        `https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${symbol}&limit=5`,
-        { signal: AbortSignal.timeout(3e3) }
-      );
-      if (res.ok) {
-        const json = await res.json();
-        if (json && Array.isArray(json.bids) && Array.isArray(json.asks)) {
-          this.handleGateOrderBook({ ...json, s: symbol }, symbol);
-        }
-      }
-    } catch (e) {
-    }
-  }
-  initWs() {
-    try {
-      this.ws = new import_ws2.default("wss://api.gateio.ws/ws/v4/");
-      this.ws.on("open", () => {
-        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
-        const time = Math.floor(Date.now() / 1e3);
-        this.ws?.send(JSON.stringify({ time, channel: "spot.tickers", event: "subscribe", payload: this.activeSymbols }));
-        this.ws?.send(JSON.stringify({ time, channel: "spot.order_book", event: "subscribe", payload: this.activeSymbols.map((s) => [s, "5", "100ms"].join(",")) }));
-      });
-      this.ws.on("message", (data) => {
-        try {
-          const msg = JSON.parse(data.toString());
-          if (msg.channel === "spot.pong") return;
-          if (msg.event !== "update" || !msg.result) return;
-          if (msg.channel === "spot.tickers") {
-            this.handleGateTicker(msg.result);
-          } else if (msg.channel === "spot.order_book") {
-            this.handleGateOrderBook(msg.result, msg.result.s || msg.result.currency_pair);
-          }
-        } catch (e) {
-        }
-      });
-      this.ws.on("error", (err) => console.warn("[GateConnector] WS Error:", err.message));
-      this.ws.on("close", () => {
-        setTimeout(() => {
-          if (this.status.status !== "DISCONNECTED") this.initWs();
-        }, 5e3);
-      });
-    } catch (e) {
-      console.warn("[GateConnector] Failed to initialize WS:", e.message);
-    }
-  }
-  handleGateTicker(raw) {
-    const symbol = raw.currency_pair;
-    if (!symbol) return;
-    const lastPrice = parseFloat(raw.last || "0");
-    if (!lastPrice || isNaN(lastPrice)) return;
-    const changePercent = parseFloat(raw.change_percentage || "0");
-    const baseVolume = parseFloat(raw.base_volume || "0");
-    const quoteVolume = parseFloat(raw.quote_volume || "0");
-    const high24h = parseFloat(raw.high_24h || String(lastPrice));
-    const low24h = parseFloat(raw.low_24h || String(lastPrice));
-    const timestamp = Date.now();
-    this.candleEngine.recordPriceUpdate("GATE", "SPOT", symbol, lastPrice, baseVolume, timestamp);
-    const indicators = this.candleEngine.computeIndicators("GATE", "SPOT", symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("GATE", "SPOT", symbol, lastPrice, changePercent);
-    const ticker = {
-      symbol,
-      baseAsset: symbol.split("_")[0],
-      quoteAsset: symbol.split("_")[1] || "USDT",
-      exchange: "GATE",
-      marketType: "SPOT",
-      category: "CRYPTO",
-      lastPrice,
-      percentageChange: changePercent,
-      changesByTimeframe: timeframeChanges,
-      volumeUsd: quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice,
-      volume24h: baseVolume,
-      high24h,
-      low24h,
-      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      rsi: indicators.rsi,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
-      timestamp,
-      isLive: true
-    };
-    this.updateStatus({ lastMessageAt: timestamp });
-    this.emitTicker(ticker);
-  }
-  handleGateOrderBook(raw, symbol) {
-    if (!symbol || !this.activeSymbols.includes(symbol)) return;
-    const mapLevels = (arr) => (arr || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const bids = mapLevels(raw.bids);
-    const asks = mapLevels(raw.asks);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "GATE",
-      marketType: "SPOT",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.t || Date.now(),
-      lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
-  }
-  startPing() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    this.pingInterval = setInterval(() => {
-      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
-        this.ws.send(JSON.stringify({ time: Math.floor(Date.now() / 1e3), channel: "spot.ping" }));
-      }
-    }, 15e3);
-  }
-  startRestSync() {
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-var BitgetConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "BITGET";
-    this.name = "Bitget";
-    this.isProductionReady = true;
-    this.ws = null;
-    this.pingInterval = null;
-    this.restPollInterval = null;
-    this.activeSymbols = [
-      "BTCUSDT",
-      "ETHUSDT",
-      "SOLUSDT",
-      "XRPUSDT",
-      "DOGEUSDT",
-      "BNBUSDT",
-      "SUIUSDT",
-      "AVAXUSDT",
-      "LINKUSDT",
-      "ADAUSDT",
-      "AAVEUSDT",
-      "NEARUSDT"
-    ];
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "BITGET",
-      name: "Bitget",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: this.activeSymbols.length,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.initWs();
-      this.startPing();
-      this.startRestSync();
-    } catch (err) {
-      console.warn("[BitgetConnector] Connection issue:", err.message);
-      this.updateStatus({ status: "ERROR", error: err.message });
-    }
-  }
-  async disconnect() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    if (this.ws) {
-      this.ws.removeAllListeners();
-      this.ws.close();
-      this.ws = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, marketType) {
-    for (const s of symbols) {
-      const upper = s.toUpperCase().replace(/-/g, "");
-      if (!this.activeSymbols.includes(upper)) this.activeSymbols.push(upper);
-    }
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  unsubscribeSymbols(symbols, marketType) {
-    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/-/g, "")));
-    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  async fetchRestSnapshot() {
-    try {
-      let totalLoaded = 0;
-      const res = await fetch("https://api.bitget.com/api/v2/spot/market/tickers", { signal: AbortSignal.timeout(8e3) });
-      if (res.ok) {
-        const json = await res.json();
-        if (json && json.code === "00000" && Array.isArray(json.data)) {
-          for (const item of json.data) {
-            const quoteVol = parseFloat(item.quoteVolume || item.usdtVolume || "0");
-            if (quoteVol >= 1e3 || this.activeSymbols.includes(item.symbol)) {
-              this.handleBitgetTicker(item);
-              totalLoaded++;
-            }
-          }
-        }
-      }
-      for (const sym of this.activeSymbols) {
-        await this.fetchOrderBookRest(sym);
-      }
-      this.updateStatus({
-        connected: true,
-        status: "CONNECTED",
-        lastMessageAt: Date.now(),
-        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
-      });
-    } catch (e) {
-      console.warn("[BitgetConnector] REST fetch note:", e.message);
-    }
-  }
-  async fetchOrderBookRest(symbol) {
-    try {
-      const res = await fetch(
-        `https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${symbol}&limit=5`,
-        { signal: AbortSignal.timeout(3e3) }
-      );
-      if (res.ok) {
-        const json = await res.json();
-        if (json && json.code === "00000" && json.data && Array.isArray(json.data.bids) && Array.isArray(json.data.asks)) {
-          this.handleBitgetOrderBook(json.data, symbol);
-        }
-      }
-    } catch (e) {
-    }
-  }
-  initWs() {
-    try {
-      this.ws = new import_ws2.default("wss://ws.bitget.com/v2/ws/public");
-      this.ws.on("open", () => {
-        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
-        const args = [];
-        for (const s of this.activeSymbols) {
-          args.push({ instType: "SPOT", channel: "ticker", instId: s });
-          args.push({ instType: "SPOT", channel: "books5", instId: s });
-        }
-        this.ws?.send(JSON.stringify({ op: "subscribe", args }));
-      });
-      this.ws.on("message", (data) => {
-        try {
-          const msg = JSON.parse(data.toString());
-          if (msg.ping) {
-            this.ws?.send(JSON.stringify({ pong: msg.ping }));
-            return;
-          }
-          const channel = msg.arg && msg.arg.channel;
-          if (!channel || !Array.isArray(msg.data)) return;
-          if (channel === "ticker") {
-            for (const t of msg.data) this.handleBitgetTicker(t);
-          } else if (channel === "books5") {
-            for (const d of msg.data) this.handleBitgetOrderBook(d, msg.arg.instId);
-          }
-        } catch (e) {
-        }
-      });
-      this.ws.on("error", (err) => console.warn("[BitgetConnector] WS Error:", err.message));
-      this.ws.on("close", () => {
-        setTimeout(() => {
-          if (this.status.status !== "DISCONNECTED") this.initWs();
-        }, 5e3);
-      });
-    } catch (e) {
-      console.warn("[BitgetConnector] Failed to initialize WS:", e.message);
-    }
-  }
-  handleBitgetTicker(raw) {
-    const symbol = raw.symbol || raw.instId;
-    if (!symbol) return;
-    const lastPrice = parseFloat(raw.lastPr || "0");
-    if (!lastPrice || isNaN(lastPrice)) return;
-    const open24h = parseFloat(raw.open24h || "0");
-    const changePercent = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
-    const baseVolume = parseFloat(raw.baseVolume || "0");
-    const quoteVolume = parseFloat(raw.quoteVolume || raw.usdtVolume || "0");
-    const high24h = parseFloat(raw.high24h || String(lastPrice));
-    const low24h = parseFloat(raw.low24h || String(lastPrice));
-    const timestamp = parseInt(raw.ts) || Date.now();
-    this.candleEngine.recordPriceUpdate("BITGET", "SPOT", symbol, lastPrice, baseVolume, timestamp);
-    const indicators = this.candleEngine.computeIndicators("BITGET", "SPOT", symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("BITGET", "SPOT", symbol, lastPrice, changePercent);
-    const ticker = {
-      symbol,
-      baseAsset: symbol.replace(/USDT$/, "") || symbol,
-      quoteAsset: "USDT",
-      exchange: "BITGET",
-      marketType: "SPOT",
-      category: "CRYPTO",
-      lastPrice,
-      percentageChange: changePercent,
-      changesByTimeframe: timeframeChanges,
-      volumeUsd: quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice,
-      volume24h: baseVolume,
-      high24h,
-      low24h,
-      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      rsi: indicators.rsi,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
-      timestamp,
-      isLive: true
-    };
-    this.updateStatus({ lastMessageAt: timestamp });
-    this.emitTicker(ticker);
-  }
-  handleBitgetOrderBook(raw, symbol) {
-    if (!symbol || !this.activeSymbols.includes(symbol)) return;
-    const mapLevels = (arr) => (arr || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const bids = mapLevels(raw.bids);
-    const asks = mapLevels(raw.asks);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "BITGET",
-      marketType: "SPOT",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: parseInt(raw.ts) || Date.now(),
-      lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
-  }
-  startPing() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    this.pingInterval = setInterval(() => {
-      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
-        this.ws.send(JSON.stringify({ ping: String(Date.now()) }));
-      }
-    }, 2e4);
-  }
-  startRestSync() {
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-var KuCoinConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "KUCOIN";
-    this.name = "KuCoin";
-    this.isProductionReady = true;
-    this.ws = null;
-    this.wsUrl = null;
-    this.pingInterval = null;
-    this.restPollInterval = null;
-    this.activeSymbols = [
-      "BTC-USDT",
-      "ETH-USDT",
-      "SOL-USDT",
-      "XRP-USDT",
-      "DOGE-USDT",
-      "BNB-USDT",
-      "SUI-USDT",
-      "AVAX-USDT",
-      "LINK-USDT",
-      "ADA-USDT",
-      "AAVE-USDT",
-      "NEAR-USDT"
-    ];
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "KUCOIN",
-      name: "KuCoin",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: this.activeSymbols.length,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.initWs();
-      this.startPing();
-      this.startRestSync();
-    } catch (err) {
-      console.warn("[KuCoinConnector] Connection issue:", err.message);
-      this.updateStatus({ status: "ERROR", error: err.message });
-    }
-  }
-  async disconnect() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    if (this.ws) {
-      this.ws.removeAllListeners();
-      this.ws.close();
-      this.ws = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, marketType) {
-    for (const s of symbols) {
-      const kc = s.toUpperCase().replace(/-/g, "-");
-      if (kc.includes("USDT")) {
-        const base = kc.replace(/USDT$/, "");
-        const formatted = base + "-USDT";
-        if (!this.activeSymbols.includes(formatted)) this.activeSymbols.push(formatted);
-      } else if (!this.activeSymbols.includes(kc)) {
-        this.activeSymbols.push(kc);
-      }
-    }
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  unsubscribeSymbols(symbols, marketType) {
-    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/(USDT)$/, "-$1")));
-    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  async resolveWsEndpoint() {
-    if (this.wsUrl) return this.wsUrl;
-    const res = await fetch("https://api.kucoin.com/api/v1/bullet-public", { method: "POST", signal: AbortSignal.timeout(6e3) });
-    const json = await res.json();
-    if (json && json.code === "200000" && json.data && Array.isArray(json.data.instanceServers) && json.data.instanceServers.length > 0) {
-      const endpoint = json.data.instanceServers[0].endpoint;
-      const token = json.data.token || "";
-      const connectId = `${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
-      const sep = endpoint.includes("?") ? "&" : "?";
-      this.wsUrl = `${endpoint}${sep}token=${token}&connectId=${connectId}`;
-      return this.wsUrl;
-    }
-    throw new Error("KuCoin bullet-public token resolution failed");
-  }
-  async fetchRestSnapshot() {
-    try {
-      let totalLoaded = 0;
-      const res = await fetch("https://api.kucoin.com/api/v1/market/allTickers", { signal: AbortSignal.timeout(8e3) });
-      if (res.ok) {
-        const json = await res.json();
-        if (json && json.code === "200000" && json.data && Array.isArray(json.data.ticker)) {
-          for (const item of json.data.ticker) {
-            const volVal = parseFloat(item.volValue || "0");
-            if (volVal >= 1e3 || this.activeSymbols.includes(item.symbol)) {
-              this.handleKuCoinTicker(item);
-              totalLoaded++;
-            }
-          }
-        }
-      }
-      for (const sym of this.activeSymbols) {
-        await this.fetchOrderBookRest(sym);
-      }
-      this.updateStatus({
-        connected: true,
-        status: "CONNECTED",
-        lastMessageAt: Date.now(),
-        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
-      });
-    } catch (e) {
-      console.warn("[KuCoinConnector] REST fetch note:", e.message);
-    }
-  }
-  async fetchOrderBookRest(symbol) {
-    try {
-      const res = await fetch(
-        `https://api.kucoin.com/api/v1/market/orderbook/level2_5?symbol=${symbol}`,
-        { signal: AbortSignal.timeout(6e3) }
-      );
-      if (res.ok) {
-        const json = await res.json();
-        if (json && json.code === "200000" && json.data && Array.isArray(json.data.bids) && Array.isArray(json.data.asks)) {
-          this.handleKuCoinOrderBook({ ...json.data, s: symbol });
-        }
-      }
-    } catch (e) {
-    }
-  }
-  initWs() {
-    this.resolveWsEndpoint().then((url) => {
-      try {
-        this.ws = new import_ws2.default(url);
-        this.ws.on("open", () => {
-          this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
-          let id = 1;
-          for (const s of this.activeSymbols) {
-            this.ws?.send(JSON.stringify({ id: id++, type: "subscribe", topic: `/market/ticker:${s}`, privateChannel: false, response: true }));
-            this.ws?.send(JSON.stringify({ id: id++, type: "subscribe", topic: `/spotMarket/level2Depth5:${s}`, privateChannel: false, response: true }));
-          }
-        });
-        this.ws.on("message", (data) => {
-          try {
-            const msg = JSON.parse(data.toString());
-            if (!msg.type || msg.type === "welcome" || msg.type === "ack" || msg.type === "pong" || msg.type === "error") return;
-            if (msg.type !== "message" || !msg.topic) return;
-            if (msg.topic.startsWith("/market/ticker:")) {
-              this.handleKuCoinTicker({ ...msg.data, symbol: msg.topic.split(":")[1] });
-            } else if (msg.topic.startsWith("/spotMarket/level2Depth5:")) {
-              this.handleKuCoinOrderBook({ ...msg.data, s: msg.topic.split(":")[1] });
-            }
-          } catch (e) {
-          }
-        });
-        this.ws.on("error", (err) => console.warn("[KuCoinConnector] WS Error:", err.message));
-        this.ws.on("close", () => {
-          setTimeout(() => {
-            if (this.status.status !== "DISCONNECTED") this.initWs();
-          }, 5e3);
-        });
-      } catch (e) {
-        console.warn("[KuCoinConnector] Failed to initialize WS:", e.message);
-      }
-    }).catch((e) => console.warn("[KuCoinConnector] WS endpoint resolution failed:", e.message));
-  }
-  handleKuCoinTicker(raw) {
-    const symbol = raw.symbol;
-    if (!symbol) return;
-    const lastPrice = parseFloat(raw.price ?? raw.last ?? "0");
-    if (!lastPrice || isNaN(lastPrice)) return;
-    const changePercent = raw.changeRate ? +(parseFloat(raw.changeRate) * 100).toFixed(2) : 0;
-    const baseVolume = parseFloat(raw.vol || "0");
-    const quoteVolume = parseFloat(raw.volValue || "0");
-    const high24h = parseFloat(raw.high || String(lastPrice));
-    const low24h = parseFloat(raw.low || String(lastPrice));
-    const timestamp = parseInt(raw.time) || Date.now();
-    this.candleEngine.recordPriceUpdate("KUCOIN", "SPOT", symbol, lastPrice, baseVolume, timestamp);
-    const indicators = this.candleEngine.computeIndicators("KUCOIN", "SPOT", symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("KUCOIN", "SPOT", symbol, lastPrice, changePercent);
-    const ticker = {
-      symbol,
-      baseAsset: symbol.split("-")[0],
-      quoteAsset: symbol.split("-")[1] || "USDT",
-      exchange: "KUCOIN",
-      marketType: "SPOT",
-      category: "CRYPTO",
-      lastPrice,
-      percentageChange: changePercent,
-      changesByTimeframe: timeframeChanges,
-      volumeUsd: quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice,
-      volume24h: baseVolume,
-      high24h,
-      low24h,
-      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      rsi: indicators.rsi,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
-      timestamp,
-      isLive: true
-    };
-    this.updateStatus({ lastMessageAt: timestamp });
-    this.emitTicker(ticker);
-  }
-  handleKuCoinOrderBook(raw) {
-    const symbol = raw.s;
-    if (!symbol || !this.activeSymbols.includes(symbol)) return;
-    const mapLevels = (arr) => (arr || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const bids = mapLevels(raw.bids);
-    const asks = mapLevels(raw.asks);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "KUCOIN",
-      marketType: "SPOT",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: parseInt(raw.time) || Date.now(),
-      lastUpdateId: parseInt(raw.sequence) || 0
-    };
-    this.emitOrderBook(snapshot);
-  }
-  startPing() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    this.pingInterval = setInterval(() => {
-      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
-        this.ws.send(JSON.stringify({ id: Date.now(), type: "ping" }));
-      }
-    }, 18e3);
-  }
-  startRestSync() {
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-var HyperliquidConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "HYPERLIQUID";
-    this.name = "Hyperliquid";
-    this.isProductionReady = true;
-    this.ws = null;
-    this.pingInterval = null;
-    this.restPollInterval = null;
-    this.activeSymbols = [
-      "BTC",
-      "ETH",
-      "SOL",
-      "XRP",
-      "DOGE",
-      "BNB",
-      "SUI",
-      "AVAX",
-      "LINK",
-      "ADA",
-      "AAVE",
-      "NEAR"
-    ];
-    this.assetCtx = /* @__PURE__ */ new Map();
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "HYPERLIQUID",
-      name: "Hyperliquid",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: this.activeSymbols.length,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.initWs();
-      this.startPing();
-      this.startRestSync();
-    } catch (err) {
-      console.warn("[HyperliquidConnector] Connection issue:", err.message);
-      this.updateStatus({ status: "ERROR", error: err.message });
-    }
-  }
-  async disconnect() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    if (this.ws) {
-      this.ws.removeAllListeners();
-      this.ws.close();
-      this.ws = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, marketType) {
-    for (const s of symbols) {
-      const coin = s.toUpperCase().replace(/USDT$/, "").replace(/USD$/, "");
-      if (!this.activeSymbols.includes(coin)) this.activeSymbols.push(coin);
-    }
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  unsubscribeSymbols(symbols, marketType) {
-    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/USDT$/, "").replace(/USD$/, "")));
-    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  async fetchRestSnapshot() {
-    try {
-      const res = await fetch("https://api.hyperliquid.xyz/info", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "allMids" }),
-        signal: AbortSignal.timeout(3500)
-      });
-      if (res.ok) {
-        const mids = await res.json();
-        if (mids && typeof mids === "object") {
-          for (const coin of this.activeSymbols) {
-            const mid = parseFloat(mids[coin]);
-            if (mid && mid > 0) {
-              this.handleHyperliquidTicker({ coin, mid: String(mid) });
-            }
-          }
-        }
-      }
-      for (const coin of this.activeSymbols) {
-        await this.fetchOrderBookRest(coin);
-      }
-      await this.fetchAssetContexts();
-      this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
-    } catch (e) {
-      console.warn("[HyperliquidConnector] REST fetch note:", e.message);
-    }
-  }
-  async fetchAssetContexts() {
-    try {
-      const res = await fetch("https://api.hyperliquid.xyz/info", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "metaAndAssetCtxs" }),
-        signal: AbortSignal.timeout(3500)
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      if (!Array.isArray(json) || !json[0]?.universe || !Array.isArray(json[1])) return;
-      const universe = json[0].universe;
-      const ctxs = json[1];
-      for (let i = 0; i < universe.length; i++) {
-        const name = universe[i]?.name;
-        const ctx = ctxs[i];
-        if (!name || !ctx) continue;
-        const markPx = parseFloat(ctx.markPx) || 0;
-        const dayNtlVlm = parseFloat(ctx.dayNtlVlm) || 0;
-        if (markPx <= 0) continue;
-        this.assetCtx.set(name, {
-          prevDayPx: parseFloat(ctx.prevDayPx) || 0,
-          dayNtlVlm,
-          dayBaseVlm: parseFloat(ctx.dayBaseVlm) || 0,
-          openInterest: (parseFloat(ctx.openInterest) || 0) * markPx,
-          funding: parseFloat(ctx.funding) || 0,
-          markPx
-        });
-        if (dayNtlVlm >= 1e3 || this.activeSymbols.includes(name)) {
-          this.handleHyperliquidTicker({ coin: name, mid: String(markPx) });
-        }
-      }
-      this.updateStatus({ subscribedSymbolsCount: this.assetCtx.size });
-    } catch (e) {
-    }
-  }
-  async fetchOrderBookRest(coin) {
-    try {
-      const res = await fetch("https://api.hyperliquid.xyz/info", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "l2Book", coin }),
-        signal: AbortSignal.timeout(3e3)
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json && json.levels && json.coin) {
-          this.handleHyperliquidOrderBook(json);
-        }
-      }
-    } catch (e) {
-    }
-  }
-  initWs() {
-    try {
-      this.ws = new import_ws2.default("wss://api.hyperliquid.xyz/ws");
-      this.ws.on("open", () => {
-        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
-        this.ws?.send(JSON.stringify({ method: "subscribe", subscription: { type: "allMids" } }));
-        for (const coin of this.activeSymbols) {
-          this.ws?.send(JSON.stringify({ method: "subscribe", subscription: { type: "l2Book", coin } }));
-        }
-      });
-      this.ws.on("message", (data) => {
-        try {
-          const msg = JSON.parse(data.toString());
-          if (msg.channel === "pong" || msg.channel === "info") return;
-          if (msg.channel === "allMids" && msg.data && msg.data.mids) {
-            for (const coin of this.activeSymbols) {
-              const mid = msg.data.mids[coin];
-              if (mid) {
-                this.handleHyperliquidTicker({ coin, mid });
-              }
-            }
-          } else if (msg.channel === "l2Book" && msg.data && msg.data.coin && Array.isArray(msg.data.levels)) {
-            this.handleHyperliquidOrderBook(msg.data);
-          }
-        } catch (e) {
-        }
-      });
-      this.ws.on("error", (err) => console.warn("[HyperliquidConnector] WS Error:", err.message));
-      this.ws.on("close", () => {
-        setTimeout(() => {
-          if (this.status.status !== "DISCONNECTED") this.initWs();
-        }, 5e3);
-      });
-    } catch (e) {
-      console.warn("[HyperliquidConnector] Failed to initialize WS:", e.message);
-    }
-  }
-  handleHyperliquidTicker(raw) {
-    const coin = raw.coin;
-    if (!coin) return;
-    const lastPrice = parseFloat(raw.mid || raw.last || "0");
-    if (!lastPrice || isNaN(lastPrice)) return;
-    const timestamp = Date.now();
-    this.candleEngine.recordPriceUpdate("HYPERLIQUID", "FUTURES", coin, lastPrice, 0, timestamp);
-    const ctx = this.assetCtx.get(coin);
-    const prevDayPx = ctx?.prevDayPx || 0;
-    const changePercent = prevDayPx > 0 ? +((lastPrice - prevDayPx) / prevDayPx * 100).toFixed(2) : 0;
-    const dayNtlVlm = ctx?.dayNtlVlm || 0;
-    const dayBaseVlm = ctx?.dayBaseVlm || 0;
-    const highLow = this.candleEngine.get24hHighLow("HYPERLIQUID", "FUTURES", coin);
-    const high24h = highLow ? Math.max(highLow.high, lastPrice) : prevDayPx || lastPrice;
-    const low24h = highLow ? Math.min(highLow.low, lastPrice) : prevDayPx || lastPrice;
-    const indicators = this.candleEngine.computeIndicators("HYPERLIQUID", "FUTURES", coin, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("HYPERLIQUID", "FUTURES", coin, lastPrice, changePercent);
-    const ticker = {
-      symbol: coin,
-      baseAsset: coin,
-      quoteAsset: "USD",
-      exchange: "HYPERLIQUID",
-      marketType: "FUTURES",
-      category: "CRYPTO",
-      lastPrice,
-      markPrice: ctx && ctx.markPx > 0 ? ctx.markPx : void 0,
-      percentageChange: changePercent,
-      changesByTimeframe: timeframeChanges,
-      volumeUsd: dayNtlVlm,
-      volume24h: dayBaseVlm,
-      high24h,
-      low24h,
-      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      fundingRate: ctx && ctx.funding ? ctx.funding : void 0,
-      openInterest: ctx && ctx.openInterest > 0 ? ctx.openInterest : void 0,
-      rsi: indicators.rsi,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
-      timestamp,
-      isLive: true
-    };
-    this.updateStatus({ lastMessageAt: timestamp });
-    this.emitTicker(ticker);
-  }
-  handleHyperliquidOrderBook(raw) {
-    const coin = raw.coin;
-    if (!coin || !this.activeSymbols.includes(coin)) return;
-    const mapLevels = (arr) => (arr || []).map((b) => {
-      const price = parseFloat(b.px || b[0]);
-      const amount = parseFloat(b.sz || b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const levels2 = raw.levels;
-    const bids = mapLevels(Array.isArray(levels2) ? levels2[0] : []);
-    const asks = mapLevels(Array.isArray(levels2) ? levels2[1] : []);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol: coin,
-      exchange: "HYPERLIQUID",
-      marketType: "FUTURES",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.time || Date.now(),
-      lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
-  }
-  startPing() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    this.pingInterval = setInterval(() => {
-      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
-        this.ws.send(JSON.stringify({ method: "ping" }));
-      }
-    }, 3e4);
-  }
-  startRestSync() {
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-var AsterDEXConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "ASTERDEX";
-    this.name = "AsterDEX";
-    this.isProductionReady = true;
-    this.ws = null;
-    this.pingInterval = null;
-    this.restPollInterval = null;
-    this.activeSymbols = [
-      "BTCUSDT",
-      "ETHUSDT",
-      "SOLUSDT",
-      "BNBUSDT",
-      "XRPUSDT",
-      "DOGEUSDT",
-      "ADAUSDT",
-      "AVAXUSDT",
-      "LINKUSDT",
-      "SUIUSDT",
-      "TONUSDT",
-      "NEARUSDT",
-      "APTUSDT",
-      "ARBUSDT",
-      "OPUSDT",
-      "LTCUSDT",
-      "AAVEUSDT",
-      "TAOUSDT",
-      "WIFUSDT",
-      "ENAUSDT"
-    ];
-    this.orderBookCache = /* @__PURE__ */ new Map();
-    this.reconnectAttempts = 0;
-    this.maxReconnectAttempts = 10;
-    this.reconnectTimer = null;
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "ASTERDEX",
-      name: "AsterDEX",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: this.activeSymbols.length,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.initWs();
-      this.startPing();
-      this.startRestSync();
-    } catch (err) {
-      console.warn("[AsterDEXConnector] Connection issue:", err.message);
-      this.updateStatus({ status: "ERROR", error: err.message });
-    }
-  }
-  async disconnect() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    if (this.ws) {
-      this.ws.removeAllListeners();
-      this.ws.close();
-      this.ws = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, marketType) {
-    for (const s of symbols) {
-      const upper = s.toUpperCase().replace(/-/g, "");
-      if (!this.activeSymbols.includes(upper)) this.activeSymbols.push(upper);
-    }
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  unsubscribeSymbols(symbols, marketType) {
-    const keep = new Set(symbols.map((s) => s.toUpperCase().replace(/-/g, "")));
-    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  async fetchRestSnapshot() {
-    try {
-      let totalLoaded = 0;
-      const res = await fetch("https://sapi.asterdex.com/api/v3/ticker/24hr", { signal: AbortSignal.timeout(8e3) });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json)) {
-          for (const item of json) {
-            const quoteVol = parseFloat(item.quoteVolume || "0");
-            if (quoteVol >= 1e3 || this.activeSymbols.includes(item.symbol)) {
-              this.handleAsterDEXTicker(item);
-              totalLoaded++;
-            }
-          }
-        }
-      }
-      for (const sym of this.activeSymbols) {
-        await this.fetchOrderBookRest(sym);
-      }
-      this.updateStatus({
-        connected: true,
-        status: "CONNECTED",
-        lastMessageAt: Date.now(),
-        ...totalLoaded > 0 ? { subscribedSymbolsCount: totalLoaded } : {}
-      });
-    } catch (e) {
-      console.warn("[AsterDEXConnector] REST fetch note:", e.message);
-    }
-  }
-  async fetchOrderBookRest(symbol) {
-    try {
-      const res = await fetch(
-        `https://sapi.asterdex.com/api/v3/depth?symbol=${symbol}&limit=5`,
-        { signal: AbortSignal.timeout(3e3) }
-      );
-      if (res.ok) {
-        const json = await res.json();
-        if (json && Array.isArray(json.bids) && Array.isArray(json.asks)) {
-          this.handleAsterDEXOrderBook({ ...json, s: symbol });
-        }
-      }
-    } catch (e) {
-    }
-  }
-  initWs() {
-    try {
-      this.ws = new import_ws2.default("wss://sstream.asterdex.com/stream");
-      this.ws.on("open", () => {
-        this.reconnectAttempts = 0;
-        this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
-        const streams = [];
-        for (const s of this.activeSymbols) {
-          const lower = s.toLowerCase();
-          streams.push(`${lower}@ticker`);
-          streams.push(`${lower}@depth@100ms`);
-        }
-        this.ws?.send(JSON.stringify({ method: "SUBSCRIBE", params: streams, id: 1 }));
-        this.logError("WebSocket connected and subscribed");
-      });
-      this.ws.on("message", (data) => {
-        try {
-          const msg = JSON.parse(data.toString());
-          if (msg.result === null || msg.id || msg.pong) return;
-          if (!msg.stream || !msg.data) return;
-          if (msg.stream.endsWith("@ticker")) {
-            this.handleAsterDEXTicker(msg.data);
-          } else if (msg.stream.endsWith("@depth@100ms")) {
-            this.handleAsterDEXOrderBook(msg.data);
-          }
-        } catch (e) {
-          this.logError("Message parsing error", e);
-        }
-      });
-      this.ws.on("error", (err) => {
-        this.logError(`WebSocket error: ${err.message}`, err);
-        this.updateStatus({ status: "ERROR", error: err.message });
-      });
-      this.ws.on("close", () => {
-        this.logError("WebSocket closed");
-        if (this.status.status !== "DISCONNECTED" && this.reconnectAttempts < this.maxReconnectAttempts) {
-          const delay = Math.min(3e4, 1e3 * Math.pow(2, this.reconnectAttempts));
-          this.reconnectAttempts++;
-          this.logError(`Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`);
-          this.reconnectTimer = setTimeout(() => {
-            this.initWs();
-          }, delay);
-        } else if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-          this.logError("Max reconnect attempts reached, giving up");
-          this.updateStatus({ status: "ERROR", error: "Max reconnect attempts reached" });
-        }
-      });
-    } catch (e) {
-      this.logError(`Failed to initialize WebSocket: ${e.message}`, e);
-      this.updateStatus({ status: "ERROR", error: e.message });
-    }
-  }
-  handleAsterDEXTicker(raw) {
-    const symbol = raw.s || raw.symbol;
-    if (!symbol) return;
-    const lastPrice = parseFloat(raw.c || raw.lastPrice || "0");
-    if (!lastPrice || isNaN(lastPrice)) return;
-    const changePercent = parseFloat(raw.P || raw.priceChangePercent || "0");
-    const baseVolume = parseFloat(raw.v || raw.volume || "0");
-    const quoteVolume = parseFloat(raw.q || raw.quoteVolume || "0");
-    const high24h = parseFloat(raw.h || raw.highPrice || String(lastPrice));
-    const low24h = parseFloat(raw.l || raw.lowPrice || String(lastPrice));
-    const timestamp = parseInt(raw.E || raw.closeTime) || Date.now();
-    this.candleEngine.recordPriceUpdate("ASTERDEX", "SPOT", symbol, lastPrice, baseVolume, timestamp);
-    const indicators = this.candleEngine.computeIndicators("ASTERDEX", "SPOT", symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("ASTERDEX", "SPOT", symbol, lastPrice, changePercent);
-    const ticker = {
-      symbol,
-      baseAsset: symbol.replace(/USDT$/, "") || symbol,
-      quoteAsset: "USDT",
-      exchange: "ASTERDEX",
-      marketType: "SPOT",
-      category: "CRYPTO",
-      lastPrice,
-      percentageChange: changePercent,
-      changesByTimeframe: timeframeChanges,
-      volumeUsd: quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice,
-      volume24h: baseVolume,
-      high24h,
-      low24h,
-      volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      rsi: indicators.rsi,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
-      timestamp,
-      isLive: true
-    };
-    this.updateStatus({ lastMessageAt: timestamp });
-    this.emitTicker(ticker);
-  }
-  handleAsterDEXOrderBook(raw) {
-    const symbol = raw.s;
-    if (!symbol || !this.activeSymbols.includes(symbol)) return;
-    let book = this.orderBookCache.get(symbol);
-    if (!book) {
-      book = { bids: /* @__PURE__ */ new Map(), asks: /* @__PURE__ */ new Map() };
-      this.orderBookCache.set(symbol, book);
-    }
-    const isFullSnapshot = Array.isArray(raw.bids) && Array.isArray(raw.asks);
-    if (isFullSnapshot) {
-      book.bids.clear();
-      book.asks.clear();
-      for (const [price, qty] of raw.bids) book.bids.set(parseFloat(price), parseFloat(qty));
-      for (const [price, qty] of raw.asks) book.asks.set(parseFloat(price), parseFloat(qty));
-    } else {
-      const applyUpdate = (levels2, side) => {
-        if (!Array.isArray(levels2)) return;
-        for (const [price, qty] of levels2) {
-          const p = parseFloat(price);
-          const q = parseFloat(qty);
-          if (q <= 0) side.delete(p);
-          else side.set(p, q);
-        }
-      };
-      applyUpdate(raw.b, book.bids);
-      applyUpdate(raw.a, book.asks);
-    }
-    const bids = [...book.bids.entries()].filter(([p, q]) => p > 0 && q > 0).map(([price, amount]) => ({ price, amount, usdVolume: price * amount })).sort((a, b) => b.price - a.price);
-    const asks = [...book.asks.entries()].filter(([p, q]) => p > 0 && q > 0).map(([price, amount]) => ({ price, amount, usdVolume: price * amount })).sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "ASTERDEX",
-      marketType: "SPOT",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: parseInt(raw.E || raw.lastUpdateId) || Date.now(),
-      lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
-  }
-  startPing() {
-    if (this.pingInterval) clearInterval(this.pingInterval);
-    this.pingInterval = setInterval(() => {
-      if (this.ws && this.ws.readyState === import_ws2.default.OPEN) {
-        this.ws.send(JSON.stringify({ method: "PING" }));
-      }
-    }, 6e4);
-  }
-  startRestSync() {
-    if (this.restPollInterval) clearInterval(this.restPollInterval);
-    this.restPollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-var DEFAULT_STOCK_SYMBOLS = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "TSLA", "META"];
-var StockExchangeConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "STOCK_EXCHANGE";
-    this.name = "Stock Markets (NASDAQ / NYSE)";
-    this.isProductionReady = true;
-    this.activeSymbols = [...DEFAULT_STOCK_SYMBOLS];
-    this.pollInterval = null;
-    this.pollMs = 3e4;
-    this.status = {
-      exchange: "STOCK_EXCHANGE",
-      name: "US Equities (NASDAQ / NYSE)",
-      connected: false,
-      status: "NOT_CONFIGURED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: 0,
-      error: "Real stock data provider key (FINNHUB_API_KEY / POLYGON_API_KEY) required in environment. Synthetic stock data is strictly disabled.",
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    this.finnhubKey = process.env.FINNHUB_API_KEY || void 0;
-    this.polygonKey = process.env.POLYGON_API_KEY || void 0;
-    if (!this.finnhubKey && !this.polygonKey) {
-      this.updateStatus({
-        connected: false,
-        status: "NOT_CONFIGURED",
-        error: "Stock Data Provider Key required in settings. Synthetic stock data is disabled."
-      });
-      return;
-    }
-    await this.poll();
-    if (this.pollInterval) clearInterval(this.pollInterval);
-    this.pollInterval = setInterval(() => {
-      this.poll().catch(() => void 0);
-    }, this.pollMs);
-  }
-  async disconnect() {
-    if (this.pollInterval) {
-      clearInterval(this.pollInterval);
-      this.pollInterval = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, marketType) {
-    for (const s of symbols) {
-      const upper = s.toUpperCase();
-      if (!this.activeSymbols.includes(upper)) this.activeSymbols.push(upper);
-    }
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-    this.poll().catch(() => void 0);
-  }
-  unsubscribeSymbols(symbols, marketType) {
-    const keep = new Set(symbols.map((s) => s.toUpperCase()));
-    this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
-    this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
-  }
-  async poll() {
-    if (!this.finnhubKey && !this.polygonKey) return;
-    try {
-      const snapshots = this.finnhubKey ? await this.fetchFinnhubQuotes(this.activeSymbols, this.finnhubKey) : await this.fetchPolygonSnapshots(this.activeSymbols, this.polygonKey);
-      if (snapshots.length > 0) {
-        const now = Date.now();
-        for (const s of snapshots) {
-          this.emitStockTicker(s, now);
-        }
-        this.updateStatus({
-          connected: true,
-          status: "CONNECTED",
-          lastMessageAt: now,
-          pingMs: 0,
-          error: void 0,
-          subscribedSymbolsCount: this.activeSymbols.length
-        });
-      } else {
-        this.updateStatus({ status: "ERROR", error: "Stock provider returned no quotes for configured symbols." });
-      }
-    } catch (e) {
-      this.updateStatus({ connected: false, status: "ERROR", error: `Stock provider error: ${e.message}` });
-    }
-  }
-  emitStockTicker(s, timestamp) {
-    const changePercent = s.changePercent;
-    const ticker = {
-      symbol: s.symbol,
-      baseAsset: s.symbol,
-      quoteAsset: "USD",
-      exchange: "STOCK_EXCHANGE",
-      marketType: "SPOT",
-      category: "STOCKS",
-      lastPrice: s.lastPrice,
-      percentageChange: changePercent,
-      changesByTimeframe: { "1d": changePercent },
-      volumeUsd: s.quoteVolumeUsd,
-      volume24h: s.volume24h,
-      high24h: s.high24h,
-      low24h: s.low24h,
-      volatility24h: s.low24h > 0 ? +((s.high24h - s.low24h) / s.low24h * 100).toFixed(2) : void 0,
-      timestamp,
-      isLive: true,
-      dataFreshness: "LIVE"
-    };
-    this.emitTicker(ticker);
-  }
-  async fetchFinnhubQuotes(symbols, key) {
-    const results = [];
-    await Promise.all(symbols.map(async (symbol) => {
-      try {
-        const quoteRes = await fetch(
-          `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol)}&token=${key}`,
-          { signal: AbortSignal.timeout(4e3) }
-        );
-        if (!quoteRes.ok) return;
-        const q = await quoteRes.json();
-        if (!q || typeof q.c !== "number" || q.c <= 0) return;
-        const lastPrice = q.c;
-        const prevClose = q.pc && q.pc > 0 ? q.pc : lastPrice;
-        const changePercent = +((lastPrice - prevClose) / prevClose * 100).toFixed(2);
-        let volume24h = 0;
-        try {
-          const now = Math.floor(Date.now() / 1e3);
-          const candleRes = await fetch(
-            `https://finnhub.io/api/v1/stock/candle?symbol=${encodeURIComponent(symbol)}&resolution=60&from=${now - 86400}&to=${now}&token=${key}`,
-            { signal: AbortSignal.timeout(4e3) }
-          );
-          if (candleRes.ok) {
-            const c = await candleRes.json();
-            if (c && Array.isArray(c.v)) {
-              volume24h = c.v.reduce((a, b) => a + (b || 0), 0);
-            }
-          }
-        } catch {
-        }
-        results.push({
-          symbol,
-          lastPrice,
-          changePercent,
-          open24h: q.o || lastPrice,
-          high24h: q.h || lastPrice,
-          low24h: q.l || lastPrice,
-          prevClose,
-          volume24h,
-          quoteVolumeUsd: lastPrice * volume24h
-        });
-      } catch {
-      }
-    }));
-    return results;
-  }
-  async fetchPolygonSnapshots(symbols, key) {
-    const res = await fetch(
-      `https://api.polygon.io/v2/snapshot/locale/us/markets/stocks/tickers?tickers=${symbols.join(",")}&apiKey=${key}`,
-      { signal: AbortSignal.timeout(5e3) }
-    );
-    if (!res.ok) return [];
-    const json = await res.json();
-    const list = json?.tickers;
-    if (!Array.isArray(list)) return [];
-    const results = [];
-    for (const t of list) {
-      const symbol = t.ticker;
-      const day = t.day || {};
-      const prevClose = t.prevDay?.c;
-      const lastPrice = day.c || prevClose;
-      if (!lastPrice || lastPrice <= 0) continue;
-      const volume24h = day.v || 0;
-      results.push({
-        symbol,
-        lastPrice,
-        changePercent: typeof t.todaysChangePerc === "number" ? +t.todaysChangePerc.toFixed(2) : 0,
-        open24h: day.o || lastPrice,
-        high24h: day.h || lastPrice,
-        low24h: day.l || lastPrice,
-        prevClose: prevClose || lastPrice,
-        volume24h,
-        quoteVolumeUsd: lastPrice * volume24h
-      });
-    }
-    return results;
-  }
-};
-
-// src/services/connectors/NewExchangeConnectors.ts
-function normalizeKrakenSymbol(raw) {
-  const s = raw.toUpperCase();
-  const map = {
-    XXBTZUSD: "BTCUSD",
-    XBTUSDT: "BTCUSDT",
-    XBTUSDC: "BTCUSDC",
-    XETHZUSD: "ETHUSD",
-    XETHXXBT: "ETHBTC",
-    XXRPZUSD: "XRPUSD",
-    XLTCZUSD: "LTCUSD",
-    XXLMZUSD: "XLMUSD",
-    XZECZUSD: "ZECUSD",
-    XXMRZUSD: "XMRUSD",
-    XDGUSD: "DOGEUSD",
-    XDGUSDT: "DOGEUSDT"
-  };
-  if (map[s]) return map[s];
-  return s.replace(/^PF_/, "").replace(/^PI_/, "").replace(/^XBT/, "BTC").replace(/^XXBT/, "BTC").replace(/^XETH/, "ETH").replace(/^XDG/, "DOGE").replace(/ZUSD$/, "USD").replace(/ZEUR$/, "EUR").replace(/ZGBP$/, "GBP");
-}
-var KrakenConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "KRAKEN";
-    this.name = "Kraken (Spot & Futures)";
-    this.isProductionReady = true;
-    this.pollInterval = null;
-    this.topOrderBookPairs = ["XBTUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT"];
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "KRAKEN",
-      name: "Kraken (Spot & Futures)",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: 0,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.startRestSync();
-    } catch (e) {
-      console.warn("[KrakenConnector] Connection issue:", e.message);
-      this.updateStatus({ status: "ERROR", error: e.message });
-    }
-  }
-  async disconnect() {
-    if (this.pollInterval) {
-      clearInterval(this.pollInterval);
-      this.pollInterval = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, _marketType) {
-    for (const s of symbols) {
-      const up = s.toUpperCase();
-      if (!this.topOrderBookPairs.includes(up)) this.topOrderBookPairs.push(up);
-    }
-  }
-  unsubscribeSymbols(symbols, _marketType) {
-    const rem = new Set(symbols.map((s) => s.toUpperCase()));
-    this.topOrderBookPairs = this.topOrderBookPairs.filter((s) => !rem.has(s));
-  }
-  async fetchRestSnapshot() {
-    const start = Date.now();
-    let totalLoaded = 0;
-    try {
-      const spotRes = await fetch("https://api.kraken.com/0/public/Ticker", { signal: AbortSignal.timeout(9e3) });
-      if (spotRes.ok) {
-        const json = await spotRes.json();
-        const result = json?.result;
-        if (result && typeof result === "object") {
-          const now = Date.now();
-          for (const [rawPair, d] of Object.entries(result)) {
-            const lastPrice = parseFloat(d.c?.[0] || "0");
-            if (!lastPrice || isNaN(lastPrice)) continue;
-            const open24h = parseFloat(d.o || "0");
-            const high24h = parseFloat(d.h?.[1] || String(lastPrice));
-            const low24h = parseFloat(d.l?.[1] || String(lastPrice));
-            const volBase = parseFloat(d.v?.[1] || "0");
-            const volUsd = volBase * lastPrice;
-            if (volUsd < 1e3) continue;
-            const symbol = normalizeKrakenSymbol(rawPair);
-            const parsed = parseSymbolPair(symbol);
-            const changePct = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
-            const spreadPercent = computeSpreadPercent(parseFloat(d.b?.[0] || "0"), parseFloat(d.a?.[0] || "0"));
-            this.candleEngine.recordPriceUpdate("KRAKEN", "SPOT", symbol, lastPrice, volBase, now, volUsd);
-            const timeframeChanges = this.candleEngine.computeTimeframeChanges("KRAKEN", "SPOT", symbol, lastPrice, changePct);
-            const ticker = {
-              symbol,
-              baseAsset: parsed.baseAsset,
-              quoteAsset: parsed.quoteAsset,
-              exchange: "KRAKEN",
-              marketType: "SPOT",
-              category: "CRYPTO",
-              lastPrice,
-              percentageChange: changePct,
-              changesByTimeframe: timeframeChanges,
-              volumeUsd: volUsd,
-              volume24h: volBase,
-              high24h,
-              low24h,
-              spreadPercent,
-              volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-              timestamp: now,
-              isLive: true
-            };
-            this.emitTicker(ticker);
-            totalLoaded++;
-          }
-        }
-      }
-      const futRes = await fetch("https://futures.kraken.com/derivatives/api/v3/tickers", { signal: AbortSignal.timeout(9e3) });
-      if (futRes.ok) {
-        const json = await futRes.json();
-        const list = Array.isArray(json?.tickers) ? json.tickers : [];
-        const now = Date.now();
-        for (const item of list) {
-          const rawSym = String(item.symbol || "");
-          if (!rawSym.startsWith("PF_") && !rawSym.startsWith("PI_")) continue;
-          const lastPrice = parseFloat(item.last || item.markPrice || "0");
-          if (!lastPrice || isNaN(lastPrice)) continue;
-          const volQuote = parseFloat(item.volumeQuote || "0");
-          const volBase = parseFloat(item.vol24h || "0");
-          const volUsd = volQuote > 0 ? volQuote : volBase * lastPrice;
-          if (volUsd < 1e3) continue;
-          const symbol = normalizeKrakenSymbol(rawSym);
-          const parsed = parseSymbolPair(symbol);
-          const open24h = parseFloat(item.open24h || "0");
-          const changePct = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
-          const markPrice = item.markPrice ? parseFloat(item.markPrice) : lastPrice;
-          const fundingRate = item.fundingRate !== void 0 ? parseFloat(item.fundingRate) : void 0;
-          const openInterest = item.openInterest ? parseFloat(item.openInterest) * lastPrice : void 0;
-          const spreadPercent = computeSpreadPercent(parseFloat(item.bid || "0"), parseFloat(item.ask || "0"));
-          this.candleEngine.recordPriceUpdate("KRAKEN", "FUTURES", symbol, lastPrice, volBase, now, volUsd, openInterest);
-          const timeframeChanges = this.candleEngine.computeTimeframeChanges("KRAKEN", "FUTURES", symbol, lastPrice, changePct);
-          const ticker = {
-            symbol,
-            baseAsset: parsed.baseAsset,
-            quoteAsset: parsed.quoteAsset,
-            exchange: "KRAKEN",
-            marketType: "FUTURES",
-            category: "CRYPTO",
-            lastPrice,
-            markPrice,
-            percentageChange: changePct,
-            changesByTimeframe: timeframeChanges,
-            volumeUsd: volUsd,
-            volume24h: volBase,
-            high24h: lastPrice,
-            low24h: lastPrice,
-            spreadPercent,
-            fundingRate,
-            openInterest,
-            timestamp: now,
-            isLive: true
-          };
-          this.emitTicker(ticker);
-          totalLoaded++;
-        }
-      }
-      for (const pair of this.topOrderBookPairs.slice(0, 5)) {
-        this.fetchOrderBookRest(pair);
-      }
-      if (totalLoaded > 0) {
-        this.updateStatus({
-          connected: true,
-          status: "CONNECTED",
-          pingMs: Date.now() - start,
-          lastMessageAt: Date.now(),
-          subscribedSymbolsCount: totalLoaded
-        });
-      }
-    } catch (e) {
-      console.warn("[KrakenConnector] REST fetch note:", e.message);
-    }
-  }
-  async fetchOrderBookRest(pair) {
-    try {
-      const res = await fetch(`https://api.kraken.com/0/public/Depth?pair=${encodeURIComponent(pair)}&count=25`, {
-        signal: AbortSignal.timeout(4e3)
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      const book = json?.result ? Object.values(json.result)[0] : null;
-      if (!book || !Array.isArray(book.bids) || !Array.isArray(book.asks)) return;
-      const bids = book.bids.map((b) => {
-        const price = parseFloat(b[0]);
-        const amount = parseFloat(b[1]);
-        return { price, amount, usdVolume: price * amount };
-      }).filter((l) => l.price > 0 && l.amount > 0).sort((a, b) => b.price - a.price);
-      const asks = book.asks.map((a) => {
-        const price = parseFloat(a[0]);
-        const amount = parseFloat(a[1]);
-        return { price, amount, usdVolume: price * amount };
-      }).filter((l) => l.price > 0 && l.amount > 0).sort((a, b) => a.price - b.price);
-      const bestBid = bids[0]?.price || 0;
-      const bestAsk = asks[0]?.price || 0;
-      const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(4) : 0;
-      const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
-      const snapshot = {
-        symbol: normalizeKrakenSymbol(pair),
-        exchange: "KRAKEN",
-        marketType: "SPOT",
-        bids,
-        asks,
-        spread,
-        spreadPercent,
-        timestamp: Date.now()
-      };
-      this.emitOrderBook(snapshot);
-    } catch {
-    }
-  }
-  startRestSync() {
-    if (this.pollInterval) clearInterval(this.pollInterval);
-    this.pollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-var BingXConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "BINGX";
-    this.name = "BingX (Spot & Futures)";
-    this.isProductionReady = true;
-    this.pollInterval = null;
-    this.topOrderBookPairs = ["BTC-USDT", "ETH-USDT", "SOL-USDT", "XRP-USDT", "DOGE-USDT"];
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "BINGX",
-      name: "BingX (Spot & Futures)",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: 0,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.startRestSync();
-    } catch (e) {
-      console.warn("[BingXConnector] Connection issue:", e.message);
-      this.updateStatus({ status: "ERROR", error: e.message });
-    }
-  }
-  async disconnect() {
-    if (this.pollInterval) {
-      clearInterval(this.pollInterval);
-      this.pollInterval = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(symbols, _marketType) {
-    for (const s of symbols) {
-      const formatted = s.includes("-") ? s.toUpperCase() : s.toUpperCase().replace(/USDT$/, "-USDT");
-      if (!this.topOrderBookPairs.includes(formatted)) this.topOrderBookPairs.push(formatted);
-    }
-  }
-  unsubscribeSymbols(symbols, _marketType) {
-    const rem = new Set(symbols.map((s) => s.toUpperCase()));
-    this.topOrderBookPairs = this.topOrderBookPairs.filter((s) => !rem.has(s) && !rem.has(s.replace("-", "")));
-  }
-  async fetchRestSnapshot() {
-    const start = Date.now();
-    let totalLoaded = 0;
-    try {
-      const spotRes = await fetch("https://open-api.bingx.com/openApi/spot/v1/ticker/24hr", {
-        signal: AbortSignal.timeout(9e3)
-      });
-      if (spotRes.ok) {
-        const json = await spotRes.json();
-        const list = Array.isArray(json?.data) ? json.data : [];
-        const now = Date.now();
-        for (const item of list) {
-          const lastPrice = parseFloat(item.lastPrice || "0");
-          if (!lastPrice || isNaN(lastPrice)) continue;
-          const volBase = parseFloat(item.volume || "0");
-          const quoteVol = parseFloat(item.quoteVolume || "0");
-          const volUsd = quoteVol > 0 ? quoteVol : volBase * lastPrice;
-          if (volUsd < 1e3) continue;
-          const parsed = parseSymbolPair(String(item.symbol || ""));
-          const symbol = parsed.symbol;
-          const rawPct = String(item.priceChangePercent || "0").replace("%", "");
-          const changePct = parseFloat(rawPct) || 0;
-          const high24h = parseFloat(item.highPrice || String(lastPrice));
-          const low24h = parseFloat(item.lowPrice || String(lastPrice));
-          const spreadPercent = computeSpreadPercent(parseFloat(item.bidPrice || "0"), parseFloat(item.askPrice || "0"));
-          this.candleEngine.recordPriceUpdate("BINGX", "SPOT", symbol, lastPrice, volBase, now, volUsd);
-          const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINGX", "SPOT", symbol, lastPrice, changePct);
-          this.emitTicker({
-            symbol,
-            baseAsset: parsed.baseAsset,
-            quoteAsset: parsed.quoteAsset,
-            exchange: "BINGX",
-            marketType: "SPOT",
-            category: "CRYPTO",
-            lastPrice,
-            percentageChange: +changePct.toFixed(2),
-            changesByTimeframe: timeframeChanges,
-            volumeUsd: volUsd,
-            volume24h: volBase,
-            high24h,
-            low24h,
-            spreadPercent,
-            volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-            timestamp: now,
-            isLive: true
-          });
-          totalLoaded++;
-        }
-      }
-      const swapRes = await fetch("https://open-api.bingx.com/openApi/swap/v2/quote/ticker", {
-        signal: AbortSignal.timeout(9e3)
-      });
-      if (swapRes.ok) {
-        const json = await swapRes.json();
-        const list = Array.isArray(json?.data) ? json.data : [];
-        const now = Date.now();
-        for (const item of list) {
-          const lastPrice = parseFloat(item.lastPrice || "0");
-          if (!lastPrice || isNaN(lastPrice)) continue;
-          const volBase = parseFloat(item.volume || "0");
-          const quoteVol = parseFloat(item.quoteVolume || "0");
-          const volUsd = quoteVol > 0 ? quoteVol : volBase * lastPrice;
-          if (volUsd < 1e3) continue;
-          const parsed = parseSymbolPair(String(item.symbol || ""));
-          const symbol = parsed.symbol;
-          const changePct = parseFloat(String(item.priceChangePercent || "0").replace("%", "")) || 0;
-          const high24h = parseFloat(item.highPrice || String(lastPrice));
-          const low24h = parseFloat(item.lowPrice || String(lastPrice));
-          const spreadPercent = computeSpreadPercent(parseFloat(item.bidPrice || "0"), parseFloat(item.askPrice || "0"));
-          this.candleEngine.recordPriceUpdate("BINGX", "FUTURES", symbol, lastPrice, volBase, now, volUsd);
-          const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINGX", "FUTURES", symbol, lastPrice, changePct);
-          this.emitTicker({
-            symbol,
-            baseAsset: parsed.baseAsset,
-            quoteAsset: parsed.quoteAsset,
-            exchange: "BINGX",
-            marketType: "FUTURES",
-            category: "CRYPTO",
-            lastPrice,
-            markPrice: lastPrice,
-            percentageChange: +changePct.toFixed(2),
-            changesByTimeframe: timeframeChanges,
-            volumeUsd: volUsd,
-            volume24h: volBase,
-            high24h,
-            low24h,
-            spreadPercent,
-            volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-            timestamp: now,
-            isLive: true
-          });
-          totalLoaded++;
-        }
-      }
-      for (const pair of this.topOrderBookPairs.slice(0, 5)) {
-        this.fetchOrderBookRest(pair);
-      }
-      if (totalLoaded > 0) {
-        this.updateStatus({
-          connected: true,
-          status: "CONNECTED",
-          pingMs: Date.now() - start,
-          lastMessageAt: Date.now(),
-          subscribedSymbolsCount: totalLoaded
-        });
-      }
-    } catch (e) {
-      console.warn("[BingXConnector] REST fetch note:", e.message);
-    }
-  }
-  async fetchOrderBookRest(pair) {
-    try {
-      const res = await fetch(`https://open-api.bingx.com/openApi/swap/v2/quote/depth?symbol=${encodeURIComponent(pair)}&limit=20`, {
-        signal: AbortSignal.timeout(4e3)
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      const data = json?.data;
-      if (!data || !Array.isArray(data.bids) || !Array.isArray(data.asks)) return;
-      const bids = data.bids.map((b) => {
-        const price = parseFloat(b[0]);
-        const amount = parseFloat(b[1]);
-        return { price, amount, usdVolume: price * amount };
-      }).filter((l) => l.price > 0 && l.amount > 0).sort((a, b) => b.price - a.price);
-      const asks = data.asks.map((a) => {
-        const price = parseFloat(a[0]);
-        const amount = parseFloat(a[1]);
-        return { price, amount, usdVolume: price * amount };
-      }).filter((l) => l.price > 0 && l.amount > 0).sort((a, b) => a.price - b.price);
-      const bestBid = bids[0]?.price || 0;
-      const bestAsk = asks[0]?.price || 0;
-      const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(4) : 0;
-      const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
-      this.emitOrderBook({
-        symbol: parseSymbolPair(pair).symbol,
-        exchange: "BINGX",
-        marketType: "FUTURES",
-        bids,
-        asks,
-        spread,
-        spreadPercent,
-        timestamp: Date.now()
-      });
-    } catch {
-    }
-  }
-  startRestSync() {
-    if (this.pollInterval) clearInterval(this.pollInterval);
-    this.pollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-var LighterConnector = class extends BaseExchangeConnector {
-  constructor() {
-    super();
-    this.exchangeId = "LIGHTER";
-    this.name = "Lighter (Perp DEX)";
-    this.isProductionReady = true;
-    this.pollInterval = null;
-    this.candleEngine = CandleEngine.getInstance();
-    this.status = {
-      exchange: "LIGHTER",
-      name: "Lighter (Perp DEX)",
-      connected: false,
-      status: "DISCONNECTED",
-      pingMs: 0,
-      lastMessageAt: 0,
-      subscribedSymbolsCount: 0,
-      isProductionReady: true
-    };
-  }
-  async connect() {
-    this.updateStatus({ status: "CONNECTING" });
-    try {
-      await this.fetchRestSnapshot();
-      this.startRestSync();
-    } catch (e) {
-      console.warn("[LighterConnector] Connection issue:", e.message);
-      this.updateStatus({ status: "ERROR", error: e.message });
-    }
-  }
-  async disconnect() {
-    if (this.pollInterval) {
-      clearInterval(this.pollInterval);
-      this.pollInterval = null;
-    }
-    this.updateStatus({ connected: false, status: "DISCONNECTED" });
-  }
-  subscribeSymbols(_symbols, _marketType) {
-  }
-  unsubscribeSymbols(_symbols, _marketType) {
-  }
-  async fetchRestSnapshot() {
-    const start = Date.now();
-    let totalLoaded = 0;
-    try {
-      const res = await fetch("https://mainnet.zklighter.elliot.ai/api/v1/orderBookDetails", {
-        signal: AbortSignal.timeout(9e3)
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      const details = Array.isArray(json?.order_book_details) ? json.order_book_details : Array.isArray(json) ? json : [];
-      const now = Date.now();
-      for (const m of details) {
-        if (m.status && m.status !== "active") continue;
-        const lastPrice = parseFloat(m.last_trade_price || "0");
-        if (!lastPrice || isNaN(lastPrice)) continue;
-        const rawSym = String(m.symbol || "").toUpperCase();
-        if (!rawSym) continue;
-        const symbol = rawSym.endsWith("USDC") || rawSym.endsWith("USDT") ? rawSym : `${rawSym}USDC`;
-        const parsed = parseSymbolPair(symbol);
-        const volQuote = parseFloat(m.daily_quote_token_volume || "0");
-        const volBase = parseFloat(m.daily_base_token_volume || "0");
-        const volUsd = volQuote > 0 ? volQuote : volBase * lastPrice;
-        const changePct = parseFloat(m.daily_price_change || "0") || 0;
-        const high24h = parseFloat(m.daily_price_high || String(lastPrice));
-        const low24h = parseFloat(m.daily_price_low || String(lastPrice));
-        const openInterest = m.open_interest ? parseFloat(m.open_interest) * lastPrice : void 0;
-        this.candleEngine.recordPriceUpdate("LIGHTER", "FUTURES", symbol, lastPrice, volBase, now, volUsd, openInterest);
-        const timeframeChanges = this.candleEngine.computeTimeframeChanges("LIGHTER", "FUTURES", symbol, lastPrice, changePct);
-        this.emitTicker({
-          symbol,
-          baseAsset: parsed.baseAsset,
-          quoteAsset: parsed.quoteAsset,
-          exchange: "LIGHTER",
-          marketType: "FUTURES",
-          category: "CRYPTO",
-          lastPrice,
-          markPrice: lastPrice,
-          percentageChange: +changePct.toFixed(2),
-          changesByTimeframe: timeframeChanges,
-          volumeUsd: volUsd,
-          volume24h: volBase,
-          high24h,
-          low24h,
-          openInterest,
-          volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-          timestamp: now,
-          isLive: true
-        });
-        totalLoaded++;
-      }
-      if (totalLoaded > 0) {
-        this.updateStatus({
-          connected: true,
-          status: "CONNECTED",
-          pingMs: Date.now() - start,
-          lastMessageAt: Date.now(),
-          subscribedSymbolsCount: totalLoaded
-        });
-      }
-    } catch (e) {
-      console.warn("[LighterConnector] REST fetch note:", e.message);
-    }
-  }
-  startRestSync() {
-    if (this.pollInterval) clearInterval(this.pollInterval);
-    this.pollInterval = setInterval(() => {
-      this.fetchRestSnapshot();
-    }, 15e3);
-  }
-};
-
-// src/services/connectors/ConnectorManager.ts
-var ConnectorManager = class _ConnectorManager {
-  constructor() {
-    this.connectors = /* @__PURE__ */ new Map();
-    this.tickerListeners = [];
-    this.orderBookListeners = [];
-    this.tradeListeners = [];
-    this.registerConnectors();
-  }
-  static getInstance() {
-    if (!_ConnectorManager.instance) {
-      _ConnectorManager.instance = new _ConnectorManager();
-    }
-    return _ConnectorManager.instance;
-  }
-  registerConnectors() {
-    const binance = new BinanceConnector();
-    this.connectors.set("BINANCE", binance);
-    const bybit = new BybitConnector();
-    this.connectors.set("BYBIT", bybit);
-    const stocks = new StockExchangeConnector();
-    this.connectors.set("STOCK_EXCHANGE", stocks);
-    const okx = new OKXConnector();
-    this.connectors.set("OKX", okx);
-    const mexc = new MEXCConnector();
-    this.connectors.set("MEXC", mexc);
-    const gate = new GateConnector();
-    this.connectors.set("GATE", gate);
-    const bitget = new BitgetConnector();
-    this.connectors.set("BITGET", bitget);
-    const kucoin = new KuCoinConnector();
-    this.connectors.set("KUCOIN", kucoin);
-    const hyperliquid = new HyperliquidConnector();
-    this.connectors.set("HYPERLIQUID", hyperliquid);
-    const asterdex = new AsterDEXConnector();
-    this.connectors.set("ASTERDEX", asterdex);
-    const kraken = new KrakenConnector();
-    this.connectors.set("KRAKEN", kraken);
-    const bingx = new BingXConnector();
-    this.connectors.set("BINGX", bingx);
-    const lighter = new LighterConnector();
-    this.connectors.set("LIGHTER", lighter);
-    for (const connector of this.connectors.values()) {
-      connector.onTicker((ticker) => {
-        this.tickerListeners.forEach((l) => l(ticker));
-      });
-      connector.onOrderBook((ob) => {
-        this.orderBookListeners.forEach((l) => l(ob));
-      });
-      connector.onTrade((tr) => {
-        this.tradeListeners.forEach((l) => l(tr));
-      });
-    }
-  }
-  async startAll(enabledExchanges) {
-    console.log(`[ConnectorManager] Starting connectors for: ${enabledExchanges.join(", ")}`);
-    for (const [id, connector] of this.connectors.entries()) {
-      if (enabledExchanges.includes(id)) {
-        try {
-          await connector.connect();
-        } catch (e) {
-          console.error(`[ConnectorManager] Failed starting ${id}:`, e.message);
-        }
-      }
-    }
-  }
-  async stopAll() {
-    for (const connector of this.connectors.values()) {
-      await connector.disconnect();
-    }
-  }
-  getConnectorStatuses() {
-    const list = [];
-    for (const connector of this.connectors.values()) {
-      list.push(connector.getStatus());
-    }
-    return list;
-  }
-  subscribeSymbols(exchange, symbols, marketType) {
-    const connector = this.connectors.get(exchange);
-    if (connector) {
-      connector.subscribeSymbols(symbols, marketType);
-    }
-  }
-  onTicker(listener) {
-    this.tickerListeners.push(listener);
-  }
-  onOrderBook(listener) {
-    this.orderBookListeners.push(listener);
-  }
-  onTrade(listener) {
-    this.tradeListeners.push(listener);
-  }
-};
 
 // src/controllers/connector.ts
 var connectorController = {
@@ -15241,6 +17332,8 @@ var tradingController = {
 var trading_default = tradingController;
 
 // src/services/user.ts
+init_repositories();
+init_appError();
 var userService = {
   async exportData(userId) {
     return user_default.exportUserData(userId);
@@ -15281,19 +17374,23 @@ var userController = {
 var user_default2 = userController;
 
 // src/controllers/realtime.ts
+init_repositories();
+init_MarketStateService();
 var realtimeController = {
   stream: catchAsync_default(async (req, res) => {
-    const user = req.user;
     const sseManager = SSEManager.getInstance();
     const wallEngine = WallEngine.getInstance();
+    const guestId = `guest_${Math.random().toString(36).substring(2, 10)}`;
+    const user = req.user ?? { id: guestId, role: "USER", email: "" };
     let allowedExchanges;
-    if ((user.role || "").toUpperCase() !== "ADMIN") {
+    if (req.user && (user.role || "").toUpperCase() !== "ADMIN") {
       const subscription = await subscription_default.getByUser(user.id);
       allowedExchanges = getPlanDefinition(subscription.plan).limits.allowedExchanges;
     }
     const clientId = `sse_${user.id}_${Math.random().toString(36).substring(2, 9)}`;
     const supportsDelta = req.query.delta === "1";
-    const added = sseManager.addClient(clientId, user, res, allowedExchanges, supportsDelta);
+    const skipSnapshot = req.query.skipSnapshot === "1";
+    const added = sseManager.addClient(clientId, user, res, allowedExchanges, supportsDelta, skipSnapshot);
     if (added) {
       const activeWalls = wallEngine.getActiveWalls();
       const filteredWalls = allowedExchanges ? activeWalls.filter((w) => allowedExchanges.includes(w.exchange)) : activeWalls;
@@ -15311,6 +17408,7 @@ var realtimeController = {
     }
     const marketState = MarketStateService.getInstance();
     const wallEngine = WallEngine.getInstance();
+    ConnectorManager.getInstance().subscribeSymbols(exchange, [symbol], marketType);
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache, no-transform",
@@ -15336,7 +17434,7 @@ var realtimeController = {
         const wallSig = walls.map((w) => `${w.id}:${w.volumeUsd}:${w.state}`).join("|");
         tickCount++;
         const includeCandles = force || tickCount % 8 === 0;
-        const candles = includeCandles ? marketState.getCandles(exchange, marketType, symbol, 100, timeframe) : void 0;
+        const candles = includeCandles ? await marketState.getCandlesAsync(exchange, marketType, symbol, 100, timeframe) : void 0;
         const changed = force || obTs !== lastObTs || tradeKey !== lastTradeKey || wallSig !== lastWallSig || candles !== void 0 && candles.length !== lastCandleCount;
         if (!changed) return;
         lastObTs = obTs;
@@ -15381,9 +17479,13 @@ var realtime_default = realtimeController;
 // src/controllers/content.ts
 var contentController = {
   publicContent: catchAsync_default(async (_req, res) => {
-    const data = await cmsService.getPublicContent();
     res.set("Cache-Control", "no-store, no-cache, must-revalidate");
-    res.json(data);
+    try {
+      const data = await cmsService.getPublicContent();
+      res.json(data);
+    } catch {
+      res.json({ hero: null, sections: [], reviews: [], settings: {} });
+    }
   })
 };
 var content_default = contentController;
@@ -15475,6 +17577,7 @@ var controllers_default = {
 };
 
 // src/middleware/access.ts
+init_repositories();
 async function requireActiveAccess(req, res, next) {
   if (!req.user) {
     res.status(401).json({ error: "UNAUTHORIZED", message: "Authentication required" });
@@ -15749,18 +17852,21 @@ var auth_default2 = router;
 // src/routes/realtime.ts
 var import_express2 = require("express");
 var router2 = (0, import_express2.Router)();
-router2.get("/stream", requireAuth, requireActiveAccess, controllers_default.realtime.stream);
-router2.get("/focus", requireAuth, requireActiveAccess, controllers_default.realtime.focus);
+router2.get("/stream", optionalAuth, controllers_default.realtime.stream);
+router2.get("/focus", optionalAuth, controllers_default.realtime.focus);
 var realtime_default2 = router2;
 
 // src/routes/market.ts
 var import_express3 = require("express");
 var router3 = (0, import_express3.Router)();
+router3.get("/diagnostics", requireAuth, requireRole("ADMIN"), controllers_default.market.diagnostics);
 router3.get("/tickers", optionalAuth, controllers_default.market.tickers);
 router3.get("/symbol/:symbol", controllers_default.market.symbolDetail);
 router3.get("/candles/:symbol", controllers_default.market.candles);
 router3.get("/whales/:symbol", controllers_default.market.whaleTrades);
 router3.get("/whale-flows", controllers_default.market.whaleFlows);
+router3.get("/arb-ratio", controllers_default.market.arbRatio);
+router3.post("/arb-ratios", controllers_default.market.arbRatiosBatch);
 router3.get("/wallet/:address", controllers_default.market.traceWallet);
 var market_default2 = router3;
 
@@ -16178,7 +18284,13 @@ function registerApi(app2) {
 }
 var api_default = registerApi;
 
+// src/utils/server.ts
+init_models();
+init_db();
+init_repositories();
+
 // src/services/auth/AdminSeeder.ts
+init_repositories();
 async function seedAdmin(authService = AuthService.getInstance()) {
   const email = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
   const password = (process.env.ADMIN_PASSWORD || "").trim();
@@ -16210,7 +18322,15 @@ async function seedAdmin(authService = AuthService.getInstance()) {
   console.log(`[AdminSeed] Created administrator account: ${email}`);
 }
 
+// src/utils/server.ts
+init_MarketStateService();
+
+// src/services/alert-engine/AlertEngine.ts
+init_repositories();
+init_MarketStateService();
+
 // src/services/notifications/NotificationQueue.ts
+init_repositories();
 var NotificationQueue = class _NotificationQueue {
   constructor() {
   }
@@ -16515,6 +18635,9 @@ var AlertEngine = class _AlertEngine {
     }
   }
 };
+
+// src/services/notifications/NotificationWorker.ts
+init_repositories();
 
 // src/services/notifications/ResilientNotifiers.ts
 var import_crypto23 = __toESM(require("crypto"));
@@ -16845,11 +18968,12 @@ function wireDomainEvents() {
   const notificationWorker = NotificationWorker.getInstance();
   const metrics = MetricsService.getInstance();
   const tradingService = TradingService.getInstance();
-  notificationWorker.start(1e3);
   connectorManager.onTicker((ticker) => {
     metrics.inc("market_tickers_total", { exchange: ticker.exchange });
     marketState.updateTicker(ticker).catch((err) => console.error("[Ticker] Error:", err));
-    alertEngine.evaluateTicker(ticker).catch((err) => console.error("[Alert] Ticker eval error:", err));
+    if (isDbReady()) {
+      alertEngine.evaluateTicker(ticker).catch((err) => console.error("[Alert] Ticker eval error:", err));
+    }
   });
   connectorManager.onOrderBook((orderBook) => {
     marketState.updateOrderBook(orderBook).catch((err) => console.error("[OrderBook] Error:", err));
@@ -16861,7 +18985,9 @@ function wireDomainEvents() {
   wallEngine.onWallEvent((wall, eventType) => {
     metrics.inc("wall_events_total", { eventType });
     if (eventType === "CONFIRMED") {
-      alertEngine.evaluateWall(wall).catch((err) => console.error("[Alert] Wall eval error:", err));
+      if (isDbReady()) {
+        alertEngine.evaluateWall(wall).catch((err) => console.error("[Alert] Wall eval error:", err));
+      }
       sseManager.broadcastAll("wall_event", { wall, eventType });
     } else if (eventType === "FILLED" || eventType === "REMOVED" && wall.durationSeconds >= 10) {
       sseManager.broadcastAll("wall_event", { wall, eventType });
@@ -16899,26 +19025,45 @@ function wireDomainEvents() {
       if (broadcastingTickers || sseManager.getActiveClientCount() === 0) return;
       broadcastingTickers = true;
       try {
-        const tickers = await marketState.getAllTickers();
-        const grouped = /* @__PURE__ */ new Map();
-        for (const t of tickers) {
-          const bucket = grouped.get(t.exchange);
-          if (bucket) {
-            bucket.push(t);
-          } else {
-            grouped.set(t.exchange, [t]);
+        const dirty = marketState.drainDirtyTickers();
+        if (sseManager.hasClientsNeedingFullSnapshot()) {
+          const tickers = await marketState.getAllTickers();
+          if (tickers.length > 0) {
+            const grouped = /* @__PURE__ */ new Map();
+            for (const t of tickers) {
+              const bucket = grouped.get(t.exchange);
+              if (bucket) {
+                bucket.push(t);
+              } else {
+                grouped.set(t.exchange, [t]);
+              }
+            }
+            sseManager.broadcastTickers(tickers, grouped);
           }
+        } else if (dirty.length > 0) {
+          sseManager.broadcastDirtyTickers(dirty);
         }
-        sseManager.broadcastTickers(tickers, grouped);
       } catch (err) {
         console.error("[SSE] Broadcast tickers error:", err);
       } finally {
         broadcastingTickers = false;
       }
-    }, 200)
+    }, 300)
+  );
+  timers.push(
+    setInterval(() => {
+      if (sseManager.getActiveClientCount() === 0) return;
+      try {
+        const activeWalls = wallEngine.getActiveWalls();
+        sseManager.broadcastAll("walls_snapshot", activeWalls);
+      } catch (err) {
+        console.error("[SSE] Broadcast walls error:", err);
+      }
+    }, 5e3)
   );
   timers.push(
     setInterval(async () => {
+      if (!isDbReady()) return;
       try {
         await session_default.cleanupExpired();
       } catch (e) {
@@ -16928,6 +19073,7 @@ function wireDomainEvents() {
   );
   timers.push(
     setInterval(async () => {
+      if (!isDbReady()) return;
       try {
         await wall_default.cleanOldHistory(90);
       } catch (e) {
@@ -16937,6 +19083,7 @@ function wireDomainEvents() {
   );
   timers.push(
     setInterval(async () => {
+      if (!isDbReady()) return;
       try {
         await tradingService.refreshOpenOrders();
       } catch (e) {
@@ -17013,16 +19160,17 @@ function startServer(app2) {
       console.error(`[Server] Failed to listen on port ${PORT}:`, err);
     });
   };
+  timers = wireDomainEvents();
+  listenWithRetry();
   const connectWithRetry = (attempt = 1) => {
     initDb().then(async () => {
       console.log("DB connection ready");
       await seedAdmin(AuthService.getInstance());
-      timers = wireDomainEvents();
-      listenWithRetry();
+      NotificationWorker.getInstance().start(1e3);
     }).catch((e) => {
       const delay = Math.min(DB_RETRY_MAX_DELAY_MS, attempt * 3e3);
       console.error(
-        `DB init failed (attempt ${attempt}): ${e?.message || e}. Retrying in ${delay}ms`
+        `DB init failed (attempt ${attempt}): ${e?.message || e}. Retrying in ${delay}ms (market feeds remain active)`
       );
       setTimeout(() => connectWithRetry(attempt + 1), delay);
     });
@@ -17044,7 +19192,7 @@ function createApp() {
   app2.use(security_default.cors);
   app2.use(
     (0, import_compression.default)({
-      level: 4,
+      level: 1,
       threshold: 1024,
       filter: (req, res) => {
         if (req.headers["x-no-compression"] || req.path === "/api/realtime/stream") {

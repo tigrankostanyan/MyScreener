@@ -8,7 +8,7 @@ import { formatPrice, formatSignedPercent, formatVolume } from '@/lib/format';
 import { CandlestickChart } from '@/components/Focus/CandlestickChart';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/i18n';
-import { BlacklistButton, useTileCandles, WatchlistStarButton } from './DerivativesShared';
+import { BlacklistButton, CopySymbolButton, useTileCandles, WatchlistStarButton } from './DerivativesShared';
 import type { SpikeTf } from './spikesUtils';
 
 interface SpikeChartTileProps {
@@ -54,8 +54,17 @@ export const SpikeChartTile: React.FC<SpikeChartTileProps> = React.memo(({
           >
             {ticker.baseAsset || ticker.symbol}
           </button>
-          <Badge tone={ticker.marketType === 'FUTURES' ? 'purple' : 'sky'} size="sm" className="shrink-0">
-            {EXCHANGE_LABELS[ticker.exchange]} {ticker.marketType === 'FUTURES' ? 'PERP' : 'SPOT'}
+          <CopySymbolButton symbol={ticker.baseAsset || ticker.symbol} />
+          <Badge tone="neutral" bordered size="sm" className="shrink-0 !px-1.5 !py-0.5 !text-[10px] uppercase text-main">
+            {EXCHANGE_LABELS[ticker.exchange] || ticker.exchange}
+          </Badge>
+          <Badge
+            tone={ticker.marketType === 'FUTURES' ? 'purple' : 'sky'}
+            bordered
+            size="sm"
+            className="shrink-0 !px-1.5 !py-0.5 !text-[10px]"
+          >
+            {ticker.marketType === 'FUTURES' ? i18n('search.perp') : i18n('search.spot')}
           </Badge>
         </div>
         <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">

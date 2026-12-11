@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { CandleData, ExchangeId, MarketType } from '../../types/index.js';
 import {
   calculateATR,
@@ -21,12 +22,58 @@ export interface CalculatedIndicators {
   };
 }
 
+export interface MinuteBar {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  quoteVolume: number;
+  isExact?: boolean;
+}
+
 export class CandleEngine {
   private static instance: CandleEngine;
   
   private candleStore = new Map<string, CandleData[]>();
+  private minuteBarsStore = new Map<string, MinuteBar[]>();
   private timeframeCandleCache = new Map<string, { candles: CandleData[]; fetchedAt: number }>();
   private priceHistoryStore = new Map<string, { time: number; price: number; volumeUsd?: number; volDelta?: number; openInterest?: number }[]>();
+  // Running high/low seen for each instrument (loaded candles + live ticks). Backs ATH/ATL distance.
+  private extremesStore = new Map<string, { hi: number; lo: number }>();
+
+  /** % distance from the highest (<=0) and lowest (>=0) price known for the instrument. */
+  public computeExtremes(
+    exchange: ExchangeId,
+    marketType: MarketType,
+    symbol: string,
+    currentPrice: number,
+    high24h?: number,
+    low24h?: number,
+  ): { athDistance?: number; atlDistance?: number } {
+    if (!(currentPrice > 0)) return {};
+    const key = this.getKey(exchange, marketType, symbol);
+    let ex = this.extremesStore.get(key);
+    if (!ex) {
+      ex = { hi: currentPrice, lo: currentPrice };
+      const candles = this.candleStore.get(key);
+      if (candles) {
+        for (let i = 0; i < candles.length; i++) {
+          if (candles[i].high > ex.hi) ex.hi = candles[i].high;
+          if (candles[i].low > 0 && candles[i].low < ex.lo) ex.lo = candles[i].low;
+        }
+      }
+      this.extremesStore.set(key, ex);
+    }
+    if (high24h && high24h > ex.hi) ex.hi = high24h;
+    if (low24h && low24h > 0 && low24h < ex.lo) ex.lo = low24h;
+    if (currentPrice > ex.hi) ex.hi = currentPrice;
+    if (currentPrice < ex.lo) ex.lo = currentPrice;
+    return {
+      athDistance: +(((currentPrice - ex.hi) / ex.hi) * 100).toFixed(2),
+      atlDistance: +(((currentPrice - ex.lo) / ex.lo) * 100).toFixed(2),
+    };
+  }
   private lastVolumeUsdMap = new Map<string, number>();
   private inFlightFetches = new Map<string, Promise<CandleData[]>>();
   private binanceAlphaSymbols = new Map<string, string>();
@@ -35,7 +82,152 @@ export class CandleEngine {
     this.binanceAlphaSymbols.set(symbol.toUpperCase(), alphaTradeSymbol);
   }
 
-  private constructor() {}
+  public seedMinuteBars(
+    exchange: ExchangeId,
+    marketType: MarketType,
+    symbol: string,
+    bars: MinuteBar[],
+  ): void {
+    if (!bars || bars.length === 0) return;
+    const key = this.getKey(exchange, marketType, symbol);
+
+    const sorted = [...bars]
+      .filter((b) => Number.isFinite(b.time) && Number.isFinite(b.close) && b.close > 0)
+      .map((b) => ({ ...b, isExact: b.isExact ?? true }))
+      .sort((a, b) => a.time - b.time);
+    if (sorted.length === 0) return;
+
+    const existingBars = this.minuteBarsStore.get(key);
+    if (existingBars && existingBars.length > 0) {
+      const byTime = new Map<number, MinuteBar>();
+      for (const b of existingBars) byTime.set(b.time, b);
+      for (const b of sorted) byTime.set(b.time, b);
+      const merged = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+      this.minuteBarsStore.set(key, merged.slice(-250));
+    } else {
+      this.minuteBarsStore.set(key, sorted.slice(-250));
+    }
+
+    const existingHistory = this.priceHistoryStore.get(key) || [];
+    const firstLiveTime = existingHistory.length > 0 ? existingHistory[0].time : Infinity;
+    const historicalPts: { time: number; price: number }[] = [];
+
+    for (let i = 0; i < sorted.length; i++) {
+      const b = sorted[i];
+      if (i === 0 && b.open > 0 && b.time < firstLiveTime) {
+        historicalPts.push({ time: b.time, price: b.open });
+      }
+      const closeTime = b.time + 60_000;
+      if (closeTime < firstLiveTime) {
+        historicalPts.push({ time: closeTime, price: b.close });
+      }
+    }
+
+    if (historicalPts.length > 0) {
+      this.priceHistoryStore.set(key, [...historicalPts, ...existingHistory]);
+    }
+  }
+
+  public seedPriceHistory(
+    exchange: ExchangeId,
+    marketType: MarketType,
+    symbol: string,
+    points: Array<{ time: number; price: number }>,
+  ): void {
+    if (!points || points.length === 0) return;
+    const key = this.getKey(exchange, marketType, symbol);
+    const valid = points
+      .filter((p) => Number.isFinite(p.time) && Number.isFinite(p.price) && p.price > 0)
+      .sort((a, b) => a.time - b.time);
+    if (valid.length === 0) return;
+
+    const existing = this.priceHistoryStore.get(key) || [];
+    const firstLiveTime = existing.length > 0 ? existing[0].time : Infinity;
+    const older = valid.filter((p) => p.time < firstLiveTime);
+    if (older.length > 0) {
+      this.priceHistoryStore.set(key, [...older, ...existing]);
+    }
+  }
+
+  private static readonly HISTORY_CACHE_PATH = '/tmp/myscreener-price-history.json';
+  private persistTimer: NodeJS.Timeout | null = null;
+
+  private savingHistory = false;
+
+  private constructor() {
+    this.loadPersistedHistory();
+    this.persistTimer = setInterval(() => {
+      void this.savePersistedHistory();
+    }, 300_000);
+    if (this.persistTimer.unref) this.persistTimer.unref();
+  }
+
+  private loadPersistedHistory(): void {
+    try {
+      if (!fs.existsSync(CandleEngine.HISTORY_CACHE_PATH)) return;
+      const raw = JSON.parse(fs.readFileSync(CandleEngine.HISTORY_CACHE_PATH, 'utf8'));
+      if (!raw || typeof raw !== 'object') return;
+      const cutoff = Date.now() - 4.5 * 60 * 60 * 1000;
+      let loaded = 0;
+      for (const [key, pts] of Object.entries(raw)) {
+        if (!Array.isArray(pts)) continue;
+        const valid: Array<{ time: number; price: number }> = [];
+        for (const p of pts as Array<[number, number]>) {
+          if (Array.isArray(p) && p.length >= 2 && p[0] >= cutoff && p[1] > 0) {
+            valid.push({ time: p[0], price: p[1] });
+          }
+        }
+        if (valid.length > 0) {
+          this.priceHistoryStore.set(key, valid);
+          loaded++;
+        }
+      }
+      if (loaded > 0) {
+        console.log(`[CandleEngine] Restored price history for ${loaded} instruments from cache`);
+      }
+    } catch {
+      // Ignore corrupt or unreadable cache
+    }
+  }
+
+  private async savePersistedHistory(): Promise<void> {
+    if (this.savingHistory) return;
+    this.savingHistory = true;
+    try {
+      const cutoff = Date.now() - 4.5 * 60 * 60 * 1000;
+      const out: Record<string, Array<[number, number]>> = {};
+      let processed = 0;
+      for (const [key, pts] of this.priceHistoryStore.entries()) {
+        processed++;
+        if (processed % 2000 === 0) {
+          await new Promise<void>((r) => setImmediate(r));
+        }
+        if (!pts || pts.length < 2) continue;
+        const recent = pts.filter((p) => p.time >= cutoff && p.price > 0);
+        if (recent.length < 2) continue;
+        // Downsample to at most 18 points per instrument to keep file compact & fast.
+        const maxPts = 18;
+        if (recent.length <= maxPts) {
+          out[key] = recent.map((p) => [p.time, p.price]);
+        } else {
+          const sampled: Array<[number, number]> = [];
+          const step = (recent.length - 1) / (maxPts - 1);
+          for (let i = 0; i < maxPts; i++) {
+            const p = recent[Math.round(i * step)];
+            sampled.push([p.time, p.price]);
+          }
+          out[key] = sampled;
+        }
+      }
+      const tmpPath = `${CandleEngine.HISTORY_CACHE_PATH}.${process.pid}.tmp`;
+      await fs.promises.writeFile(tmpPath, JSON.stringify(out));
+      await fs.promises.rename(tmpPath, CandleEngine.HISTORY_CACHE_PATH);
+    } catch {
+      // Non-fatal
+    } finally {
+      this.savingHistory = false;
+    }
+  }
 
   public static getInstance(): CandleEngine {
     if (!CandleEngine.instance) {
@@ -88,7 +280,7 @@ export class CandleEngine {
       const alphaSym = marketType === 'SPOT' ? this.binanceAlphaSymbols.get(upperSym) : undefined;
       if (alphaSym) {
         const url = `https://www.binance.com/bapi/defi/v1/public/alpha-trade/klines?symbol=${encodeURIComponent(alphaSym)}&interval=${tf}&limit=${limit}`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+        const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
         if (res.ok) {
           const json: any = await res.json();
           const raw: any[] = Array.isArray(json?.data) ? json.data : [];
@@ -107,7 +299,7 @@ export class CandleEngine {
         ? 'https://fapi.binance.com/fapi/v1/klines'
         : 'https://api.binance.com/api/v3/klines';
       const url = `${baseUrl}?symbol=${encodeURIComponent(upperSym)}&interval=${tf}&limit=${limit}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (res.ok) {
         const raw: any[] = await res.json();
         if (Array.isArray(raw)) {
@@ -129,7 +321,7 @@ export class CandleEngine {
       const interval = bybitMap[tf] || '60';
       const category = marketType === 'FUTURES' ? 'linear' : 'spot';
       const url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (res.ok) {
         const json: any = await res.json();
         if (json.retCode === 0 && Array.isArray(json.result?.list)) {
@@ -159,7 +351,7 @@ export class CandleEngine {
         instId = marketType === 'FUTURES' ? `${base}-USDT-SWAP` : `${base}-USDT`;
       }
       const url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=${bar}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (res.ok) {
         const json: any = await res.json();
         if (json.code === '0' && Array.isArray(json.data)) {
@@ -182,7 +374,7 @@ export class CandleEngine {
         const interval = mexcFutMap[tf] || 'Min60';
         const pair = upperSym.includes('_') ? upperSym : upperSym.endsWith('USDT') ? `${upperSym.slice(0, -4)}_USDT` : upperSym;
         const url = `https://contract.mexc.com/api/v1/contract/kline/${encodeURIComponent(pair)}?interval=${interval}`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+        const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
         if (res.ok) {
           const json: any = await res.json();
           const d = json?.data;
@@ -208,7 +400,7 @@ export class CandleEngine {
       const mexcSpotMap: Record<string, string> = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '60m', '4h': '4h', '1d': '1d' };
       const interval = mexcSpotMap[tf] || '60m';
       const url = `https://api.mexc.com/api/v3/klines?symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (res.ok) {
         const raw: any[] = await res.json();
         if (Array.isArray(raw)) {
@@ -230,7 +422,7 @@ export class CandleEngine {
       const url = marketType === 'FUTURES'
         ? `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${encodeURIComponent(pair)}&interval=${tf}&limit=100`
         : `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (res.ok) {
         const raw: any[] = await res.json();
         if (Array.isArray(raw)) {
@@ -264,7 +456,7 @@ export class CandleEngine {
       const url = marketType === 'FUTURES'
         ? `https://api.bitget.com/api/v2/mix/market/candles?symbol=${encodeURIComponent(upperSym)}&productType=USDT-FUTURES&granularity=${bitgetFutMap[tf] || '1H'}&limit=100`
         : `https://api.bitget.com/api/v2/spot/market/candles?symbol=${encodeURIComponent(upperSym)}&granularity=${bitgetSpotMap[tf] || '1h'}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (res.ok) {
         const json: any = await res.json();
         if (json.code === '00000' && Array.isArray(json.data)) {
@@ -287,7 +479,7 @@ export class CandleEngine {
       const kucoinMap: Record<string, string> = { '1m': '1min', '5m': '5min', '15m': '15min', '30m': '30min', '1h': '1hour', '4h': '4hour', '1d': '1day' };
       const pair = upperSym.includes('-') ? upperSym : upperSym.endsWith('USDT') ? `${upperSym.slice(0, -4)}-USDT` : upperSym;
       const url = `https://api.kucoin.com/api/v1/market/candles?type=${kucoinMap[tf] || '1hour'}&symbol=${encodeURIComponent(pair)}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (res.ok) {
         const json: any = await res.json();
         if (json.code === '200000' && Array.isArray(json.data)) {
@@ -365,7 +557,7 @@ export class CandleEngine {
       const url = marketType === 'FUTURES'
         ? `https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100`
         : `https://open-api.bingx.com/openApi/spot/v2/market/kline?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       if (res.ok) {
         const json: any = await res.json();
         const list: any[] = Array.isArray(json?.data) ? json.data : [];
@@ -503,7 +695,7 @@ export class CandleEngine {
     }
 
     const lastPt = history[history.length - 1];
-    if (!lastPt || timestamp - lastPt.time >= 1000) {
+    if (!lastPt || timestamp - lastPt.time >= 2000) {
       history.push({ time: timestamp, price, volumeUsd, volDelta: tickVolDelta, openInterest });
     } else {
       lastPt.price = price;
@@ -512,10 +704,10 @@ export class CandleEngine {
       if (openInterest !== undefined) lastPt.openInterest = openInterest;
     }
 
-    const cutoff = timestamp - 24 * 60 * 60 * 1000;
-    if (history.length > 900 || (history.length > 0 && history[0].time < cutoff)) {
-      const recentCutoff = timestamp - 10 * 60 * 1000; // 1s resolution for last 10m
-      const midCutoff = timestamp - 2 * 60 * 60 * 1000; // 1m resolution for 10m..2h
+    const cutoff = timestamp - 4.5 * 60 * 60 * 1000;
+    if (history.length > 360 || (history.length > 0 && history[0].time < cutoff)) {
+      const recentCutoff = timestamp - 3 * 60 * 1000; // 2s resolution for last 3m
+      const midCutoff = timestamp - 30 * 60 * 1000; // 30s resolution for 3m..30m
       const compacted: typeof history = [];
       let lastBucket = -1;
       for (let i = 0; i < history.length; i++) {
@@ -524,7 +716,7 @@ export class CandleEngine {
         if (pt.time >= recentCutoff) {
           compacted.push(pt);
         } else {
-          const step = pt.time >= midCutoff ? 60_000 : 300_000;
+          const step = pt.time >= midCutoff ? 30_000 : 300_000;
           const bucket = Math.floor(pt.time / step);
           if (bucket !== lastBucket) {
             compacted.push({ ...pt });
@@ -540,6 +732,29 @@ export class CandleEngine {
         }
       }
       this.priceHistoryStore.set(key, compacted);
+    }
+
+    const minuteBars = this.minuteBarsStore.get(key);
+    if (minuteBars && minuteBars.length > 0) {
+      const minBucket = Math.floor(timestamp / 60_000) * 60_000;
+      const lastBar = minuteBars[minuteBars.length - 1];
+      if (lastBar.time === minBucket) {
+        lastBar.high = Math.max(lastBar.high, price);
+        lastBar.low = Math.min(lastBar.low, price);
+        lastBar.close = price;
+        if (tickVolDelta > 0) lastBar.quoteVolume += tickVolDelta;
+      } else if (minBucket > lastBar.time) {
+        minuteBars.push({
+          time: minBucket,
+          open: lastBar.close,
+          high: price,
+          low: price,
+          close: price,
+          quoteVolume: tickVolDelta > 0 ? tickVolDelta : 0,
+          isExact: false,
+        });
+        if (minuteBars.length > 250) minuteBars.shift();
+      }
     }
 
     const candles = this.candleStore.get(key);
@@ -678,7 +893,19 @@ export class CandleEngine {
     const candles = this.candleStore.get(key);
 
     if (!candles || candles.length === 0) {
-      return {};
+      const history = this.priceHistoryStore.get(key);
+      if (!history || history.length < 20) return {};
+      const closes = history.map((p) => p.price);
+      closes[closes.length - 1] = currentPrice;
+      const ma20 = calculateSMA(closes, 20);
+      const ma50 = calculateSMA(closes, 50);
+      const ma200 = calculateSMA(closes, 200);
+      return {
+        rsi: calculateRSI(closes, 14),
+        ma20Distance: ma20 !== undefined && ma20 > 0 ? +(((currentPrice - ma20) / ma20) * 100).toFixed(2) : undefined,
+        ma50Distance: ma50 !== undefined && ma50 > 0 ? +(((currentPrice - ma50) / ma50) * 100).toFixed(2) : undefined,
+        ma200Distance: ma200 !== undefined && ma200 > 0 ? +(((currentPrice - ma200) / ma200) * 100).toFixed(2) : undefined,
+      };
     }
 
     const closes = candles.map(c => c.close);
@@ -732,24 +959,49 @@ export class CandleEngine {
   } {
     const key = this.getKey(exchange, marketType, symbol);
     const history = this.priceHistoryStore.get(key);
+    const minuteBars = this.minuteBarsStore.get(key);
     const now = Date.now();
 
     const getExactChange = (ms: number): number | undefined => {
+      const targetTime = now - ms;
+
+      // For >= 1m windows, prefer exact exchange-seeded minute bars if they cover targetTime.
+      if (ms >= 60_000 && minuteBars && minuteBars.length >= 2) {
+        const oldestBar = minuteBars[0];
+        if (oldestBar.time <= targetTime + 60_000) {
+          let lo = 0;
+          let hi = minuteBars.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (minuteBars[mid].time < targetTime) lo = mid + 1;
+            else hi = mid;
+          }
+          let closestBar = minuteBars[lo];
+          if (lo > 0 && Math.abs(minuteBars[lo - 1].time - targetTime) <= Math.abs(closestBar.time - targetTime)) {
+            closestBar = minuteBars[lo - 1];
+          }
+          if (closestBar && closestBar.open > 0) {
+            return +(((currentPrice - closestBar.open) / closestBar.open) * 100).toFixed(2);
+          }
+        }
+      }
+
       if (history && history.length >= 2) {
-        const targetTime = now - ms;
         const oldest = history[0];
         const span = now - oldest.time;
         const minRequiredSpan = Math.min(ms * 0.2, 5_000);
         if (span >= minRequiredSpan) {
-          let closest = history[0];
-          let minDiff = Math.abs(closest.time - targetTime);
-
-          for (let i = 1; i < history.length; i++) {
-            const diff = Math.abs(history[i].time - targetTime);
-            if (diff < minDiff) {
-              minDiff = diff;
-              closest = history[i];
-            }
+          // History is time-sorted: binary search instead of a linear scan.
+          let lo = 0;
+          let hi = history.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (history[mid].time < targetTime) lo = mid + 1;
+            else hi = mid;
+          }
+          let closest = history[lo];
+          if (lo > 0 && Math.abs(history[lo - 1].time - targetTime) <= Math.abs(closest.time - targetTime)) {
+            closest = history[lo - 1];
           }
 
           if (closest && closest.price > 0) {
@@ -817,24 +1069,57 @@ export class CandleEngine {
     const scale = (ms: number) => Math.round((volume24hUsd * ms) / dayMs);
     const key = this.getKey(exchange, marketType, symbol);
     const history = this.priceHistoryStore.get(key);
+    const minuteBars = this.minuteBarsStore.get(key);
     const now = Date.now();
 
     const getRollingVol = (ms: number): number => {
-      if (history && history.length >= 2) {
-        const oldest = history[0];
-        const span = now - oldest.time;
-        if (span >= Math.min(ms * 0.5, 30_000)) {
+      if (ms >= 60_000 && minuteBars && minuteBars.length >= 2) {
+        const latestBar = minuteBars[minuteBars.length - 1];
+        const oldestBar = minuteBars[0];
+        if (now - latestBar.time <= 180_000 && now - oldestBar.time >= ms * 0.75) {
           const cutoff = now - ms;
           let sum = 0;
-          for (let i = history.length - 1; i >= 0; i--) {
-            const pt = history[i];
-            if (pt.time < cutoff) break;
-            if (pt.volDelta && pt.volDelta > 0) sum += pt.volDelta;
+          let exactCount = 0;
+          let totalCount = 0;
+          for (let i = minuteBars.length - 1; i >= 0; i--) {
+            const b = minuteBars[i];
+            const barEnd = b.time + 60_000;
+            if (barEnd <= cutoff) break;
+            totalCount++;
+            if (b.isExact) exactCount++;
+            if (b.quoteVolume <= 0) continue;
+            if (b.time >= cutoff) {
+              sum += b.quoteVolume;
+            } else {
+              const overlapFraction = Math.max(0, Math.min(1, (barEnd - cutoff) / 60_000));
+              sum += b.quoteVolume * overlapFraction;
+            }
           }
-          if (sum > 0) {
-            const covered = Math.min(span, ms);
-            const extrapolated = covered < ms ? (sum * ms) / covered : sum;
-            return Math.round(extrapolated);
+          if (sum > 0 && totalCount > 0 && exactCount / totalCount >= 0.75) {
+            return Math.round(sum);
+          }
+        }
+      }
+
+      const baseline = (volume24hUsd * ms) / dayMs;
+      if (history && history.length >= 2) {
+        const cutoff = now - ms;
+        let startPt: { time: number; volumeUsd?: number } | null = null;
+        for (let i = history.length - 1; i >= 0; i--) {
+          const pt = history[i];
+          if (pt.volumeUsd !== undefined && pt.volumeUsd > 0) {
+            startPt = pt;
+            if (pt.time <= cutoff) break;
+          }
+        }
+        if (startPt && startPt.volumeUsd && startPt.volumeUsd > 0) {
+          const covered = now - startPt.time;
+          if (covered >= Math.min(ms * 0.5, 30_000)) {
+            const deltaQ = volume24hUsd - startPt.volumeUsd;
+            const scaledDelta = covered < ms ? (deltaQ * ms) / covered : deltaQ;
+            const estimated = baseline + scaledDelta;
+            const floor = baseline * 0.15;
+            return Math.round(Math.max(floor, estimated));
           }
         }
       }
@@ -914,19 +1199,20 @@ export class CandleEngine {
 
   public getSparkline(exchange: ExchangeId, marketType: MarketType, symbol: string): number[] | undefined {
     const key = this.getKey(exchange, marketType, symbol);
+    const roundPt = (v: number) => Number(v.toPrecision(5));
     const candles = this.candleStore.get(key);
     if (candles && candles.length >= 4) {
-      const slice = candles.slice(-16);
-      return slice.map((c) => c.close);
+      const slice = candles.slice(-12);
+      return slice.map((c) => roundPt(c.close));
     }
     const history = this.priceHistoryStore.get(key);
     if (history && history.length >= 3) {
-      const maxPts = 16;
-      if (history.length <= maxPts) return history.map((p) => p.price);
+      const maxPts = 12;
+      if (history.length <= maxPts) return history.map((p) => roundPt(p.price));
       const step = (history.length - 1) / (maxPts - 1);
       const out: number[] = [];
       for (let i = 0; i < maxPts; i++) {
-        out.push(history[Math.round(i * step)].price);
+        out.push(roundPt(history[Math.round(i * step)].price));
       }
       return out;
     }

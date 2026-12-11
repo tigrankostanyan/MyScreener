@@ -72,7 +72,7 @@ export function connectRealtime(options: RealtimeOptions = {}): RealtimeSubscrip
     if (closedByUser) return;
     setStatus('connecting');
 
-    const url = apiUrl('/api/realtime/stream?delta=1');
+    const url = apiUrl('/api/realtime/stream?delta=1&skipSnapshot=1');
 
     try {
       source = new EventSource(url, { withCredentials: true });

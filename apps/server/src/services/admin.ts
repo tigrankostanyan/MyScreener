@@ -268,8 +268,8 @@ export const adminService = {
 
     const priceMap = new Map(plans.map((p) => [p.id, Number(p.priceMonthlyUsd || 0)]));
     const monthlyRecurringEstimateUsd =
-      (plansCount.PRO || 0) * (priceMap.get('PRO') || 29) +
-      (plansCount.ADVANCED || 0) * (priceMap.get('ADVANCED') || 79);
+      (plansCount.PRO || 0) * (priceMap.get('PRO') || 35) +
+      (plansCount.ADVANCED || 0) * (priceMap.get('ADVANCED') || 49);
 
     return {
       totalUsers: users.length,

@@ -22,6 +22,7 @@ import type { PlanDefinition, UserSubscription } from '@/types/index';
 import type { ActionResult } from '@/types/index';
 
 import { INITIAL_SCREENER_FILTERS } from '@/lib/constants';
+import { PUBLIC_SCREENER_PREVIEW } from '@/lib/publicPreview';
 
 import { applyThemeClass, useTheme } from '@/hooks/useTheme';
 import { useAuth } from '@/hooks/useAuth';
@@ -78,6 +79,7 @@ export interface AppContextValue {
 
   settings: UserSettings | null;
   connectors: ConnectorStatus[];
+  tickersLoading: boolean;
   handleSaveSettings: (patch: Partial<UserSettings>) => Promise<ActionResult>;
   handleRefreshHealth: () => Promise<ActionResult>;
 
@@ -157,8 +159,11 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     handleOpenBillingPortal,
   } = useBilling(isAuthenticated && !requiresUpgrade);
 
+  const marketFeedEnabled = (isAuthenticated && !requiresUpgrade) || (!isAuthenticated && PUBLIC_SCREENER_PREVIEW);
+
   const {
     tickers,
+    tickersLoading,
     setTickers,
     activeWalls,
     setActiveWalls,
@@ -172,7 +177,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     handleUpdateMinVolume,
     handleUpdateMaxDistance,
     handleToggleAggregation,
-  } = useMarketData(isAuthenticated && !requiresUpgrade);
+  } = useMarketData(marketFeedEnabled, isAuthenticated && !requiresUpgrade);
 
   const [filters, setFilters] = useState<ScreenerFilters>(INITIAL_SCREENER_FILTERS);
 
@@ -210,7 +215,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   }, [settings?.theme, handleSaveSettings]);
 
   useRealtimeAlerts({
-    enabled: isAuthenticated && !requiresUpgrade,
+    enabled: marketFeedEnabled,
     onTickers: setTickers,
     setActiveWalls,
     onAlertTrigger: (trigger) => {
@@ -269,6 +274,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       setFilters,
       settings,
       connectors,
+      tickersLoading,
       handleSaveSettings,
       handleRefreshHealth,
       minVolumeUsd,
@@ -290,7 +296,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       handleOpenBillingPortal, alertRules, watchlists,
       isSymbolWatchlisted, handleToggleWatchlist, refreshWatchlists, blacklist, handleAddBlacklist,
       handleRemoveBlacklist, presets, refreshPresets, handleSavePreset, handleDeletePreset, filters, setFilters,
-      settings, connectors, handleSaveSettings,
+      settings, connectors, tickersLoading, handleSaveSettings,
       handleRefreshHealth, minVolumeUsd, maxDistancePercent, crossExchangeAggregation,
       handleUpdateMinVolume, handleUpdateMaxDistance, handleToggleAggregation, handleSaveAlertRule,
       handleDeleteAlertRule, handleMarkAlertRead, handleClearAlertTriggers, handleTestSimulation,

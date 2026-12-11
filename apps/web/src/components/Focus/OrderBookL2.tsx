@@ -1,7 +1,42 @@
 import React from 'react';
 import type { MarketTicker, OrderBookSnapshot } from '@/types/index';
-import { formatUsd, formatUsdCompact, formatAmount, formatPercent } from '@/lib/format';
+import { formatPrice, formatUsdCompact, formatAmount, formatPercent } from '@/lib/format';
 import { useI18n } from '@/i18n';
+
+function inferTickDecimals(asks: Array<{ price: number }>, bids: Array<{ price: number }>, fallbackPrice: number): number {
+  let minStep = Infinity;
+  const check = (levels: Array<{ price: number }>) => {
+    for (let i = 1; i < Math.min(levels.length, 10); i++) {
+      const diff = Math.abs(levels[i].price - levels[i - 1].price);
+      if (diff > 1e-12 && diff < minStep) minStep = diff;
+    }
+  };
+  check(asks);
+  check(bids);
+  if (Number.isFinite(minStep) && minStep > 0) {
+    const dec = Math.ceil(-Math.log10(minStep) - 1e-9);
+    return Math.max(2, Math.min(8, dec));
+  }
+  if (fallbackPrice >= 1000) return 2;
+  if (fallbackPrice >= 10) return 3;
+  if (fallbackPrice >= 1) return 4;
+  if (fallbackPrice >= 0.01) return 5;
+  return 7;
+}
+
+function formatDomPrice(price: number, decimals: number): string {
+  if (!Number.isFinite(price) || price <= 0) return '--';
+  return `$${price.toLocaleString('en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })}`;
+}
+
+function formatDomUsd(usd: number): string {
+  if (!Number.isFinite(usd) || usd <= 0) return '$0';
+  if (usd < 1000) return `$${Math.round(usd)}`;
+  return formatUsdCompact(usd, 1);
+}
 
 interface OrderBookL2Props {
   orderBook: OrderBookSnapshot | null;
@@ -11,7 +46,7 @@ interface OrderBookL2Props {
 
 export const OrderBookL2: React.FC<OrderBookL2Props> = React.memo(({ orderBook, ticker, wallPriceSet }) => {
   const { t } = useI18n();
-  const { bids, asks, maxVol, bidPct, askPct } = React.useMemo(() => {
+  const { bids, asks, maxVol, bidPct, askPct, priceDecimals } = React.useMemo(() => {
     const b = orderBook?.bids || [];
     const a = orderBook?.asks || [];
     let max = 1;
@@ -29,8 +64,10 @@ export const OrderBookL2: React.FC<OrderBookL2Props> = React.memo(({ orderBook, 
     }
     const total = totalBidUsd + totalAskUsd;
     const bPct = total > 0 ? Math.round((totalBidUsd / total) * 100) : 50;
-    return { bids: b, asks: a, maxVol: max, bidPct: bPct, askPct: 100 - bPct };
-  }, [orderBook]);
+    const refPx = ticker?.lastPrice || b[0]?.price || a[0]?.price || 0;
+    const priceDecimals = inferTickDecimals(a, b, refPx);
+    return { bids: b, asks: a, maxVol: max, bidPct: bPct, askPct: 100 - bPct, priceDecimals };
+  }, [orderBook, ticker?.lastPrice]);
 
   return (
     <>
@@ -38,7 +75,7 @@ export const OrderBookL2: React.FC<OrderBookL2Props> = React.memo(({ orderBook, 
         <div className="flex items-center justify-between">
           <span className="font-semibold text-main text-xs uppercase tracking-wider">{t('orderBook.title')}</span>
           <span className="text-[11px] text-muted font-mono tabular-nums">
-            {t('orderBook.spread')} {formatAmount(orderBook?.spread ?? 0, 2)} ({formatPercent(orderBook?.spreadPercent ?? 0, 3)})
+            {t('orderBook.spread')} ${formatPrice(orderBook?.spread ?? 0)} ({formatPercent(orderBook?.spreadPercent ?? 0, 3)})
           </span>
         </div>
         <div className="space-y-1">
@@ -55,8 +92,8 @@ export const OrderBookL2: React.FC<OrderBookL2Props> = React.memo(({ orderBook, 
       </div>
 
       <div className="flex-1 flex flex-col p-2 overflow-y-auto space-y-1 font-mono text-xs tabular-nums">
-        <div className="flex-1 flex flex-col-reverse justify-end space-y-0.5">
-          {asks.slice(0, 10).map((ask, idx) => {
+        <div className="flex-1 flex flex-col justify-end space-y-0.5">
+          {[...asks.slice(0, 10)].reverse().map((ask, idx) => {
             const isWall = wallPriceSet.has(ask.price);
             const widthPct = ((ask.usdVolume || 1) / maxVol) * 100;
             return (
@@ -70,10 +107,10 @@ export const OrderBookL2: React.FC<OrderBookL2Props> = React.memo(({ orderBook, 
                   className="absolute right-0 top-0 bottom-0 bg-ask/15 pointer-events-none rounded"
                   style={{ width: `${widthPct}%` }}
                 />
-                <span className="text-ask font-semibold z-10">{formatUsd(ask.price)}</span>
+                <span className="text-ask font-semibold z-10">{formatDomPrice(ask.price, priceDecimals)}</span>
                 <span className="text-main z-10">{formatAmount(ask.amount)}</span>
                 <span className="text-muted z-10 text-[11px]">
-                  {formatUsdCompact(ask.usdVolume || (ask.price * ask.amount))}
+                  {formatDomUsd(ask.usdVolume || (ask.price * ask.amount))}
                 </span>
               </div>
             );
@@ -82,7 +119,7 @@ export const OrderBookL2: React.FC<OrderBookL2Props> = React.memo(({ orderBook, 
 
         <div className="py-1.5 px-3 bg-primary rounded-md border border-divider flex items-center justify-between font-semibold text-xs my-1">
           <span className="text-muted font-sans text-[11px]">{t('orderBook.lastPrice')}</span>
-          <span className="text-white text-[13px]">{formatUsd(ticker?.lastPrice ?? 0)}</span>
+          <span className="text-white text-[13px]">{formatDomPrice(ticker?.lastPrice ?? 0, priceDecimals)}</span>
         </div>
 
         <div className="flex-1 flex flex-col space-y-0.5">
@@ -100,10 +137,10 @@ export const OrderBookL2: React.FC<OrderBookL2Props> = React.memo(({ orderBook, 
                   className="absolute right-0 top-0 bottom-0 bg-bid/15 pointer-events-none rounded"
                   style={{ width: `${widthPct}%` }}
                 />
-                <span className="text-bid font-semibold z-10">{formatUsd(bid.price)}</span>
+                <span className="text-bid font-semibold z-10">{formatDomPrice(bid.price, priceDecimals)}</span>
                 <span className="text-main z-10">{formatAmount(bid.amount)}</span>
                 <span className="text-muted z-10 text-[11px]">
-                  {formatUsdCompact(bid.usdVolume || (bid.price * bid.amount))}
+                  {formatDomUsd(bid.usdVolume || (bid.price * bid.amount))}
                 </span>
               </div>
             );

@@ -18,12 +18,14 @@ import { ScreenerHeader, type ScreenerViewMode } from './ScreenerHeader';
 import { ScreenerTable } from './ScreenerTable';
 import { ScreenerChartsGrid } from './ScreenerChartsGrid';
 import { ScreenerBottomBar } from './ScreenerBottomBar';
+import { WhaleTracerModal } from './WhaleTracerModal';
 import { getTickerKey, pinHoveredTicker, type HoveredCoinPin } from './hoverPin';
 import { filterAndSortTickers } from './filterAndSortTickers';
 import { useScreenerSoundAlert } from './useScreenerSoundAlert';
 import { useScreenerLookups } from './useScreenerLookups';
 import { DEFAULT_SCREENER_FILTERS } from '@/lib/constants';
 import { fetchCandles, getCachedCandles } from '@/lib/api-market';
+import { getExchangeTerminalUrl, getTradingViewUrl } from '@/lib/terminalLinks';
 import { useI18n } from '@/i18n';
 
 interface MarketScreenerProps {
@@ -60,18 +62,17 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
   const { t } = useI18n();
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<ScreenerViewMode>(() => {
-    if (typeof window === 'undefined') return 'table';
-    const v = new URLSearchParams(window.location.search).get('view');
-    return v === 'charts' ? 'charts' : 'table';
-  });
+  const [viewMode, setViewMode] = useState<ScreenerViewMode>('table');
   const urlHydratedRef = useRef(false);
 
-  // Hydrate screener filters from URL search params on first mount.
+  // Hydrate screener viewMode and filters from URL search params on first mount (SSR-safe, zero hydration mismatch).
   useEffect(() => {
     if (urlHydratedRef.current || typeof window === 'undefined') return;
     urlHydratedRef.current = true;
     const sp = new URLSearchParams(window.location.search);
+    if (sp.get('view') === 'charts') {
+      setViewMode('charts');
+    }
     const patch: Partial<ScreenerFilters> = {};
     const market = sp.get('market');
     if (market === 'ALL' || market === 'SPOT' || market === 'FUTURES') patch.marketType = market;
@@ -88,6 +89,35 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
     } else if (chg !== null && chg !== '') {
       const parsed = parseFloat(chg);
       if (Number.isFinite(parsed) && parsed >= 0) patch.changeMin = parsed;
+    }
+    const vol = sp.get('vol');
+    if (vol === 'none') {
+      patch.volumeMinUsd = undefined;
+    } else if (vol !== null && vol !== '') {
+      const parsed = parseFloat(vol);
+      if (Number.isFinite(parsed) && parsed >= 0) patch.volumeMinUsd = parsed;
+    }
+    const vol24h = sp.get('vol24h');
+    if (vol24h === 'none') {
+      patch.volume24hMinUsd = undefined;
+    } else if (vol24h !== null && vol24h !== '') {
+      const parsed = parseFloat(vol24h);
+      if (Number.isFinite(parsed) && parsed >= 0) patch.volume24hMinUsd = parsed;
+    }
+    const natrParam = sp.get('natr');
+    if (natrParam !== null && natrParam !== '') {
+      const parsed = parseFloat(natrParam);
+      if (Number.isFinite(parsed) && parsed >= 0) patch.natrMin = parsed;
+    }
+    const btcCorrParam = sp.get('btcCorr');
+    if (btcCorrParam !== null && btcCorrParam !== '') {
+      const parsed = parseFloat(btcCorrParam);
+      if (Number.isFinite(parsed)) patch.btcCorrelationMax = parsed;
+    }
+    const frMaxParam = sp.get('frMax');
+    if (frMaxParam !== null && frMaxParam !== '') {
+      const parsed = parseFloat(frMaxParam);
+      if (Number.isFinite(parsed)) patch.fundingRateMax = parsed;
     }
     const q = sp.get('q');
     if (q !== null) patch.searchQuery = q;
@@ -128,7 +158,7 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
 
   // Keep viewMode and key filters synced in the URL so page refresh preserves state.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !urlHydratedRef.current) return;
     const sp = new URLSearchParams(window.location.search);
     if (viewMode === 'charts') sp.set('view', 'charts');
     else sp.delete('view');
@@ -146,6 +176,21 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
     if (filters.changeMin !== undefined) sp.set('chg', String(filters.changeMin));
     else sp.delete('chg');
 
+    if (filters.volumeMinUsd !== undefined) sp.set('vol', String(filters.volumeMinUsd));
+    else sp.delete('vol');
+
+    if (filters.volume24hMinUsd !== undefined) sp.set('vol24h', String(filters.volume24hMinUsd));
+    else sp.delete('vol24h');
+
+    if (filters.natrMin !== undefined) sp.set('natr', String(filters.natrMin));
+    else sp.delete('natr');
+
+    if (filters.btcCorrelationMax !== undefined) sp.set('btcCorr', String(filters.btcCorrelationMax));
+    else sp.delete('btcCorr');
+
+    if (filters.fundingRateMax !== undefined) sp.set('frMax', String(filters.fundingRateMax));
+    else sp.delete('frMax');
+
     if (filters.searchQuery?.trim()) sp.set('q', filters.searchQuery.trim());
     else sp.delete('q');
 
@@ -160,8 +205,9 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
     if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
       window.history.replaceState(window.history.state, '', nextUrl);
     }
-  }, [viewMode, filters.marketType, filters.category, filters.changeTimeframe, filters.timeframe, filters.changeMin, filters.searchQuery, filters.requiredVenues]);
+  }, [viewMode, filters.marketType, filters.category, filters.changeTimeframe, filters.timeframe, filters.changeMin, filters.volumeMinUsd, filters.volume24hMinUsd, filters.natrMin, filters.btcCorrelationMax, filters.fundingRateMax, filters.searchQuery, filters.requiredVenues]);
   const [hoveredCoin, setHoveredCoin] = useState<HoveredCoinPin | null>(null);
+  const [whaleModalSymbol, setWhaleModalSymbol] = useState<string | null>(null);
   const [hiddenToastSymbol, setHiddenToastSymbol] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const tableScrollRef = useRef<HTMLDivElement>(null);
@@ -182,6 +228,54 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
   useEffect(() => {
     setHoveredCoin(null);
   }, [viewMode]);
+
+  // Pro scalper keyboard hotkeys: 1-4 (TF), C (copy hovered symbol), T (TradingView), E (Exchange), F (Filters).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === '1' || key === '2' || key === '3' || key === '4') {
+        const tfMap = { '1': '1m', '2': '5m', '3': '15m', '4': '1h' } as const;
+        const nextTf = tfMap[key];
+        setFilters((prev) => ({
+          ...prev,
+          changeTimeframe: nextTf,
+          timeframe: nextTf,
+          // Keep volumeTimeframe untouched if user set a volume filter (e.g. 24h liquidity floor),
+          // so switching 1m/5m change timeframe never accidentally wipes the screener.
+          ...(prev.volumeMinUsd === undefined && prev.volumeMaxUsd === undefined ? { volumeTimeframe: nextTf } : {}),
+        }));
+      } else if (key === 'f') {
+        e.preventDefault();
+        setIsFilterDrawerOpen((v) => !v);
+      } else if (hoveredCoin?.ticker) {
+        const tk = hoveredCoin.ticker;
+        if (key === 'c') {
+          const base =
+            tk.baseAsset ||
+            tk.symbol.replace(/(-USDT-SWAP|-USD-SWAP|-SWAP|_USDT|-USDT|USDT)$/i, '') ||
+            tk.symbol;
+          navigator.clipboard?.writeText(base).catch(() => {});
+        } else if (key === 't') {
+          window.open(getTradingViewUrl(tk.exchange, tk.symbol, tk.marketType), '_blank', 'noopener,noreferrer');
+        } else if (key === 'e') {
+          window.open(getExchangeTerminalUrl(tk.exchange, tk.symbol, tk.marketType), '_blank', 'noopener,noreferrer');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hoveredCoin, setFilters]);
 
   const handleHoverCoinEnter = useCallback((ticker: MarketTicker, index: number) => {
     const key = getTickerKey(ticker);
@@ -292,26 +386,8 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
   // Filter inputs stay instant; the heavy filter pass runs at lower priority.
   const deferredFilters = useDeferredValue(filters);
 
-  // If the initial default venue (Binance Futures) has zero tickers (e.g. geo-blocked or still connecting)
-  // while other exchanges already have live data, seamlessly fall back to all available venues.
-  const effectiveFilters = useMemo(() => {
-    const req = deferredFilters.requiredVenues;
-    if (
-      deferredTickers.length > 0 &&
-      req &&
-      req.length === 1 &&
-      req[0].exchange === 'BINANCE' &&
-      req[0].marketType === 'FUTURES'
-    ) {
-      const hasBinanceFutures = deferredTickers.some(
-        (tk) => tk.exchange === 'BINANCE' && tk.marketType === 'FUTURES',
-      );
-      if (!hasBinanceFutures) {
-        return { ...deferredFilters, requiredVenues: [] };
-      }
-    }
-    return deferredFilters;
-  }, [deferredTickers, deferredFilters]);
+  // Always honour the user's selected venues strictly (never leak BingX/Gate tickers while Binance is loading).
+  const effectiveFilters = deferredFilters;
 
   const baseFilteredSorted = useMemo(
     () => filterAndSortTickers(deferredTickers, effectiveFilters, watchlistedKeys, blacklist),
@@ -326,11 +402,14 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
         return Boolean(wallData && wallData.bidWalls + wallData.askWalls > 0);
       });
     }
+    if (filters.onlyWithWhales) {
+      arr = arr.filter((tk) => Boolean(tk.whaleActivity));
+    }
     if (filters.maxCoins && filters.maxCoins > 0 && arr.length > filters.maxCoins) {
       arr = arr.slice(0, filters.maxCoins);
     }
     return pinHoveredTicker(arr, deferredTickers, hoveredCoin, filters.excludedSymbols);
-  }, [baseFilteredSorted, filters.onlyWithWalls, filters.maxCoins, filters.excludedSymbols, wallsBySymbol, deferredTickers, hoveredCoin]);
+  }, [baseFilteredSorted, filters.onlyWithWalls, filters.onlyWithWhales, filters.maxCoins, filters.excludedSymbols, wallsBySymbol, deferredTickers, hoveredCoin]);
 
   // Prefetch candles for top 8 matched coins (debounced, table mode only) in the active filter timeframe
   // so switching to Charts is instant without saturating the browser's connection pool.
@@ -345,21 +424,21 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
   const topPrefetchKey =
     viewMode === 'table'
       ? filteredAndSortedTickers
-          .slice(0, 8)
+          .slice(0, 4)
           .map((tk) => `${tk.exchange}:${tk.marketType}:${tk.symbol}`)
           .join('|')
       : '';
 
   useEffect(() => {
     if (!topPrefetchKey) return;
-    const top = filteredAndSortedTickers.slice(0, 8);
+    const top = filteredAndSortedTickers.slice(0, 4);
     const timer = window.setTimeout(() => {
       for (const tk of top) {
         if (!getCachedCandles(tk.symbol, tk.exchange, tk.marketType, prefetchTf, 80)) {
           fetchCandles(tk.symbol, tk.exchange, tk.marketType, prefetchTf, 80).catch(() => {});
         }
       }
-    }, 800);
+    }, 3000);
     return () => window.clearTimeout(timer);
   }, [topPrefetchKey, prefetchTf]);
 
@@ -399,6 +478,7 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
               onSelectSymbol={onSelectSymbol}
               onToggleWatchlist={onToggleWatchlist}
               onBlacklistSymbol={handleBlacklistSymbol}
+              onOpenWhales={setWhaleModalSymbol}
               onHoverCoinEnter={handleHoverCoinEnter}
               onHoverCoinLeave={handleHoverCoinLeave}
               scrollContainerRef={tableScrollRef}
@@ -458,6 +538,7 @@ const MarketScreenerComponent: React.FC<MarketScreenerProps> = ({
         symbolOptions={symbolOptions}
         matchedCount={filteredAndSortedTickers.length}
       />
+      <WhaleTracerModal symbol={whaleModalSymbol} onClose={() => setWhaleModalSymbol(null)} />
     </div>
   );
 };

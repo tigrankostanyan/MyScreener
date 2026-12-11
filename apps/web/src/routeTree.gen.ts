@@ -23,6 +23,7 @@ import { Route as AppBlacklistRouteImport } from './routes/_app/blacklist'
 import { Route as AppFocusRouteImport } from './routes/_app/focus'
 import { Route as AppFundingOiRouteImport } from './routes/_app/funding-oi'
 import { Route as AppHistoryRouteImport } from './routes/_app/history'
+import { Route as AppLiquidationsRouteImport } from './routes/_app/liquidations'
 import { Route as AppPricingRouteImport } from './routes/_app/pricing'
 import { Route as AppProfileRouteImport } from './routes/_app/profile'
 import { Route as AppScreenerRouteImport } from './routes/_app/screener'
@@ -113,6 +114,11 @@ const AppFundingOiRoute = AppFundingOiRouteImport.update({
 const AppHistoryRoute = AppHistoryRouteImport.update({
   id: '/history',
   path: '/history',
+  getParentRoute: () => AppRouteRoute,
+} as any)
+const AppLiquidationsRoute = AppLiquidationsRouteImport.update({
+  id: '/liquidations',
+  path: '/liquidations',
   getParentRoute: () => AppRouteRoute,
 } as any)
 const AppPricingRoute = AppPricingRouteImport.update({
@@ -240,6 +246,7 @@ export interface FileRoutesByFullPath {
   '/focus': typeof AppFocusRoute
   '/funding-oi': typeof AppFundingOiRoute
   '/history': typeof AppHistoryRoute
+  '/liquidations': typeof AppLiquidationsRoute
   '/pricing': typeof AppPricingRoute
   '/profile': typeof AppProfileRoute
   '/screener': typeof AppScreenerRoute
@@ -276,6 +283,7 @@ export interface FileRoutesByTo {
   '/focus': typeof AppFocusRoute
   '/funding-oi': typeof AppFundingOiRoute
   '/history': typeof AppHistoryRoute
+  '/liquidations': typeof AppLiquidationsRoute
   '/pricing': typeof AppPricingRoute
   '/profile': typeof AppProfileRoute
   '/screener': typeof AppScreenerRoute
@@ -315,6 +323,7 @@ export interface FileRoutesById {
   '/_app/focus': typeof AppFocusRoute
   '/_app/funding-oi': typeof AppFundingOiRoute
   '/_app/history': typeof AppHistoryRoute
+  '/_app/liquidations': typeof AppLiquidationsRoute
   '/_app/pricing': typeof AppPricingRoute
   '/_app/profile': typeof AppProfileRoute
   '/_app/screener': typeof AppScreenerRoute
@@ -354,6 +363,7 @@ export interface FileRouteTypes {
     | '/focus'
     | '/funding-oi'
     | '/history'
+    | '/liquidations'
     | '/pricing'
     | '/profile'
     | '/screener'
@@ -390,6 +400,7 @@ export interface FileRouteTypes {
     | '/focus'
     | '/funding-oi'
     | '/history'
+    | '/liquidations'
     | '/pricing'
     | '/profile'
     | '/screener'
@@ -428,6 +439,7 @@ export interface FileRouteTypes {
     | '/_app/focus'
     | '/_app/funding-oi'
     | '/_app/history'
+    | '/_app/liquidations'
     | '/_app/pricing'
     | '/_app/profile'
     | '/_app/screener'
@@ -562,6 +574,13 @@ declare module '@tanstack/react-router' {
       path: '/history'
       fullPath: '/history'
       preLoaderRoute: typeof AppHistoryRouteImport
+      parentRoute: typeof AppRouteRoute
+    }
+    '/_app/liquidations': {
+      id: '/_app/liquidations'
+      path: '/liquidations'
+      fullPath: '/liquidations'
+      preLoaderRoute: typeof AppLiquidationsRouteImport
       parentRoute: typeof AppRouteRoute
     }
     '/_app/pricing': {
@@ -728,6 +747,7 @@ interface AppRouteRouteChildren {
   AppFocusRoute: typeof AppFocusRoute
   AppFundingOiRoute: typeof AppFundingOiRoute
   AppHistoryRoute: typeof AppHistoryRoute
+  AppLiquidationsRoute: typeof AppLiquidationsRoute
   AppPricingRoute: typeof AppPricingRoute
   AppProfileRoute: typeof AppProfileRoute
   AppScreenerRoute: typeof AppScreenerRoute
@@ -747,6 +767,7 @@ const AppRouteRouteChildren: AppRouteRouteChildren = {
   AppFocusRoute: AppFocusRoute,
   AppFundingOiRoute: AppFundingOiRoute,
   AppHistoryRoute: AppHistoryRoute,
+  AppLiquidationsRoute: AppLiquidationsRoute,
   AppPricingRoute: AppPricingRoute,
   AppProfileRoute: AppProfileRoute,
   AppScreenerRoute: AppScreenerRoute,

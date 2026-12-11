@@ -1,7 +1,9 @@
 import WebSocket from 'ws';
 import { ConnectorStatus, ExchangeId, MarketTicker, MarketType, OrderBookLevel, OrderBookSnapshot, Trade } from '../../types/index.js';
 import { CandleEngine } from '../market-data/CandleEngine.js';
+import { LiquidationFeedService } from '../market-data/LiquidationFeedService.js';
 import { BaseExchangeConnector } from './ExchangeConnector.js';
+import { OrderBookManager } from './LocalOrderBook.js';
 import { computeSpreadPercent, parseSymbolPair } from '../../utils/symbolParser.js';
 
 export class BybitConnector extends BaseExchangeConnector {
@@ -22,7 +24,12 @@ export class BybitConnector extends BaseExchangeConnector {
     'LTCUSDT', 'AAVEUSDT', 'TAOUSDT', 'WIFUSDT', 'ENAUSDT'
   ];
 
-  private orderBookCache = new Map<string, { bids: Map<number, number>; asks: Map<number, number> }>();
+  private orderBookManager = new OrderBookManager('BYBIT', {
+    maxDistancePercent: 6.0,
+    maxEmitLevels: 500,
+    emitThrottleMs: 250,
+  });
+  private tickerCache = new Map<string, Record<string, any>>();
   private reconnectAttemptsSpot = 0;
   private reconnectAttemptsLinear = 0;
   private maxReconnectAttempts = 10;
@@ -48,7 +55,7 @@ export class BybitConnector extends BaseExchangeConnector {
     this.updateStatus({ status: 'CONNECTING' });
 
     try {
-      await this.fetchRestSnapshot();
+      await this.fetchRestSnapshot(true);
 
       this.initSpotWs();
       this.initLinearWs();
@@ -82,13 +89,31 @@ export class BybitConnector extends BaseExchangeConnector {
   }
 
   public subscribeSymbols(symbols: string[], marketType: MarketType): void {
+    const newlyAdded: string[] = [];
     for (const s of symbols) {
       const upper = s.toUpperCase();
       if (!this.activeSymbols.includes(upper)) {
         this.activeSymbols.push(upper);
+        newlyAdded.push(upper);
       }
     }
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
+    if (newlyAdded.length === 0) return;
+
+    const ws = marketType === 'SPOT' ? this.spotWs : this.linearWs;
+    const args: string[] = [];
+    for (const sym of newlyAdded) {
+      args.push(`tickers.${sym}`, `orderbook.200.${sym}`);
+      if (marketType === 'FUTURES') {
+        args.push(`allLiquidation.${sym}`);
+      }
+      void this.fetchOrderBookRest(sym, marketType);
+    }
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      for (let i = 0; i < args.length; i += 10) {
+        ws.send(JSON.stringify({ op: 'subscribe', args: args.slice(i, i + 10) }));
+      }
+    }
   }
 
   public unsubscribeSymbols(symbols: string[], marketType: MarketType): void {
@@ -98,7 +123,7 @@ export class BybitConnector extends BaseExchangeConnector {
       const idx = this.activeSymbols.indexOf(s);
       if (idx >= 0) {
         this.activeSymbols.splice(idx, 1);
-        args.push(`tickers.${s}`, `orderbook.25.${s}`);
+        args.push(`tickers.${s}`, `orderbook.200.${s}`);
       }
     }
     if (args.length === 0) return;
@@ -109,7 +134,7 @@ export class BybitConnector extends BaseExchangeConnector {
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
   }
 
-  private async fetchRestSnapshot(): Promise<void> {
+  private async fetchRestSnapshot(includeOrderBooks = false): Promise<void> {
     try {
       let totalLoaded = 0;
       const spotRes = await fetch('https://api.bybit.com/v5/market/tickers?category=spot', {
@@ -144,9 +169,11 @@ export class BybitConnector extends BaseExchangeConnector {
         }
       }
 
-      for (const sym of this.activeSymbols) {
-        this.fetchOrderBookRest(sym, 'SPOT');
-        this.fetchOrderBookRest(sym, 'FUTURES');
+      if (includeOrderBooks) {
+        for (const sym of this.activeSymbols) {
+          void this.fetchOrderBookRest(sym, 'SPOT');
+          void this.fetchOrderBookRest(sym, 'FUTURES');
+        }
       }
 
       this.updateStatus({
@@ -163,16 +190,17 @@ export class BybitConnector extends BaseExchangeConnector {
   private async fetchOrderBookRest(symbol: string, marketType: MarketType): Promise<void> {
     try {
       const category = marketType === 'FUTURES' ? 'linear' : 'spot';
-      const res = await fetch(`https://api.bybit.com/v5/market/orderbook?category=${category}&symbol=${symbol}&limit=25`, {
-        signal: AbortSignal.timeout(3000)
+      const res = await fetch(`https://api.bybit.com/v5/market/orderbook?category=${category}&symbol=${symbol}&limit=200`, {
+        signal: AbortSignal.timeout(5000)
       });
       if (res.ok) {
         const json = await res.json();
         if (json.retCode === 0 && json.result) {
-          this.handleBybitOrderBook(json.result, marketType);
+          this.handleBybitOrderBook(json.result, marketType, 'snapshot');
         }
       }
-    } catch (e) {
+    } catch (e: any) {
+      console.warn(`[BybitConnector] REST orderbook error (${marketType} ${symbol}):`, e?.message || e);
     }
   }
 
@@ -181,10 +209,11 @@ export class BybitConnector extends BaseExchangeConnector {
       this.spotWs = new WebSocket('wss://stream.bybit.com/v5/public/spot');
 
       this.spotWs.on('open', () => {
+        this.orderBookManager.resetAll('SPOT');
         this.updateStatus({ connected: true, status: 'CONNECTED', lastMessageAt: Date.now() });
         const args = [
           ...this.activeSymbols.map(s => `tickers.${s}`),
-          ...this.activeSymbols.map(s => `orderbook.50.${s}`)
+          ...this.activeSymbols.map(s => `orderbook.200.${s}`),
         ];
         for (let i = 0; i < args.length; i += 10) {
           this.spotWs?.send(JSON.stringify({ op: 'subscribe', args: args.slice(i, i + 10) }));
@@ -197,7 +226,7 @@ export class BybitConnector extends BaseExchangeConnector {
           if (msg.topic?.startsWith('tickers.')) {
             this.handleBybitTicker(msg.data, 'SPOT');
           } else if (msg.topic?.startsWith('orderbook.')) {
-            this.handleBybitOrderBook(msg.data, 'SPOT');
+            this.handleBybitOrderBook(msg.data, 'SPOT', msg.type);
           }
         } catch (e) {}
       });
@@ -221,10 +250,11 @@ export class BybitConnector extends BaseExchangeConnector {
       this.linearWs = new WebSocket('wss://stream.bybit.com/v5/public/linear');
 
       this.linearWs.on('open', () => {
+        this.orderBookManager.resetAll('FUTURES');
         this.updateStatus({ connected: true, status: 'CONNECTED', lastMessageAt: Date.now() });
         const args = [
           ...this.activeSymbols.map(s => `tickers.${s}`),
-          ...this.activeSymbols.map(s => `orderbook.50.${s}`)
+          ...this.activeSymbols.map(s => `orderbook.200.${s}`),
         ];
         for (let i = 0; i < args.length; i += 10) {
           this.linearWs?.send(JSON.stringify({ op: 'subscribe', args: args.slice(i, i + 10) }));
@@ -237,7 +267,26 @@ export class BybitConnector extends BaseExchangeConnector {
           if (msg.topic?.startsWith('tickers.')) {
             this.handleBybitTicker(msg.data, 'FUTURES');
           } else if (msg.topic?.startsWith('orderbook.')) {
-            this.handleBybitOrderBook(msg.data, 'FUTURES');
+            this.handleBybitOrderBook(msg.data, 'FUTURES', msg.type);
+          } else if (msg.topic?.startsWith('allLiquidation.') && Array.isArray(msg.data)) {
+            for (const item of msg.data) {
+              const px = parseFloat(item.p || '0');
+              const qty = parseFloat(item.v || '0');
+              const usd = px * qty;
+              if (item.s && Number.isFinite(usd) && usd > 0) {
+                // Bybit allLiquidation: S === 'Buy' means a LONG position was liquidated (or Sell -> SHORT)
+                const side: 'LONG' | 'SHORT' = String(item.S || '').toLowerCase() === 'buy' ? 'LONG' : 'SHORT';
+                LiquidationFeedService.getInstance().record({
+                  symbol: String(item.s).toUpperCase(),
+                  exchange: 'BYBIT',
+                  side,
+                  price: px,
+                  quantity: qty,
+                  usdVolume: usd,
+                  timestamp: Number(item.T) || Date.now(),
+                });
+              }
+            }
           }
         } catch (e) {}
       });
@@ -260,28 +309,39 @@ export class BybitConnector extends BaseExchangeConnector {
     const symbol = raw.symbol || raw.s;
     if (!symbol) return;
 
-    const lastPrice = parseFloat(raw.lastPrice || raw.lp || '0');
+    // Bybit V5 WS `tickers.<sym>` sends incremental delta packets containing only changed fields.
+    // Merge with cached snapshot so omitted fields (volume, funding, OI, 24h%, bid/ask) are preserved.
+    const cacheKey = `${marketType}:${symbol}`;
+    const prev = this.tickerCache.get(cacheKey);
+    const merged: Record<string, any> = prev ? { ...prev } : {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (v !== undefined && v !== null && v !== '') {
+        merged[k] = v;
+      }
+    }
+    this.tickerCache.set(cacheKey, merged);
+
+    const lastPrice = parseFloat(merged.lastPrice || merged.lp || '0');
     if (!lastPrice || isNaN(lastPrice)) return;
 
-    const price24hPcnt = parseFloat(raw.price24hPcnt || '0') * 100;
-    const volume24h = parseFloat(raw.volume24h || raw.v || '0');
-    const turnover24h = parseFloat(raw.turnover24h || '0');
-    const high24h = parseFloat(raw.highPrice24h || raw.h || String(lastPrice));
-    const low24h = parseFloat(raw.lowPrice24h || raw.l || String(lastPrice));
+    const price24hPcnt = parseFloat(merged.price24hPcnt || '0') * 100;
+    const volume24h = parseFloat(merged.volume24h || merged.v || '0');
+    const turnover24h = parseFloat(merged.turnover24h || '0');
+    const high24h = parseFloat(merged.highPrice24h || merged.h || String(lastPrice));
+    const low24h = parseFloat(merged.lowPrice24h || merged.l || String(lastPrice));
 
-    const markPrice = raw.markPrice ? parseFloat(raw.markPrice) : undefined;
-    const indexPrice = raw.indexPrice ? parseFloat(raw.indexPrice) : undefined;
-    const fundingRate = raw.fundingRate ? parseFloat(raw.fundingRate) : undefined;
-    const nextFundingTime = raw.nextFundingTime ? parseInt(raw.nextFundingTime, 10) : undefined;
-    const openInterest = raw.openInterestValue ? parseFloat(raw.openInterestValue) : undefined;
-    const spreadPercent = computeSpreadPercent(parseFloat(raw.bid1Price || '0'), parseFloat(raw.ask1Price || '0'));
+    const markPrice = merged.markPrice ? parseFloat(merged.markPrice) : undefined;
+    const indexPrice = merged.indexPrice ? parseFloat(merged.indexPrice) : undefined;
+    const fundingRate = merged.fundingRate ? parseFloat(merged.fundingRate) : undefined;
+    const nextFundingTime = merged.nextFundingTime ? parseInt(merged.nextFundingTime, 10) : undefined;
+    const openInterest = merged.openInterestValue ? parseFloat(merged.openInterestValue) : undefined;
+    const spreadPercent = computeSpreadPercent(parseFloat(merged.bid1Price || '0'), parseFloat(merged.ask1Price || '0'));
     const parsed = parseSymbolPair(symbol);
     const volumeUsd = turnover24h > 0 ? turnover24h : volume24h * lastPrice;
 
     const timestamp = Date.now();
-    this.candleEngine.recordPriceUpdate('BYBIT', marketType, symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
 
-    const indicators = this.candleEngine.computeIndicators('BYBIT', marketType, symbol, lastPrice);
+    const indicators: Record<string, any> = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('BYBIT', marketType, symbol, lastPrice, price24hPcnt);
 
     const ticker: MarketTicker = {
@@ -319,43 +379,26 @@ export class BybitConnector extends BaseExchangeConnector {
     this.emitTicker(ticker);
   }
 
-  private handleBybitOrderBook(raw: any, marketType: MarketType): void {
+  private handleBybitOrderBook(raw: any, marketType: MarketType, msgType?: string): void {
     const symbol = raw.s || raw.symbol;
     if (!symbol) return;
 
-    const bids: OrderBookLevel[] = (raw.b || raw.bids || []).map((b: string[]) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l: OrderBookLevel) => l.amount > 0);
+    const book = this.orderBookManager.getOrCreate(marketType, symbol);
+    const bids = raw.b || raw.bids || [];
+    const asks = raw.a || raw.asks || [];
+    const updateId = typeof raw.u === 'number' ? raw.u : (typeof raw.seq === 'number' ? raw.seq : 0);
+    const ts = raw.ts ? Number(raw.ts) : Date.now();
 
-    const asks: OrderBookLevel[] = (raw.a || raw.asks || []).map((a: string[]) => {
-      const price = parseFloat(a[0]);
-      const amount = parseFloat(a[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l: OrderBookLevel) => l.amount > 0);
+    if (msgType === 'delta' && book.isSynced()) {
+      book.applyDelta(bids, asks, updateId, ts);
+    } else {
+      book.applySnapshot(bids, asks, updateId, ts);
+    }
 
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(4) : 0;
-    const spreadPercent = bestBid > 0 ? +((spread / bestBid) * 100).toFixed(4) : 0;
-
-    const snapshot: OrderBookSnapshot = {
-      symbol,
-      exchange: 'BYBIT',
-      marketType,
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.ts || Date.now(),
-      lastUpdateId: raw.u || raw.seq
-    };
-
-    this.emitOrderBook(snapshot);
+    const snapshot = book.buildSnapshot(msgType === 'snapshot');
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
   }
 
   private startPing(): void {
@@ -376,8 +419,8 @@ export class BybitConnector extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => { inFlight = false; });
-    }, 2000);
+      this.fetchRestSnapshot(false).finally(() => { inFlight = false; });
+    }, 5000);
   }
 }
 
@@ -507,7 +550,7 @@ export class OKXConnector extends BaseExchangeConnector {
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
   }
 
-  private async fetchRestSnapshot(): Promise<void> {
+  private async fetchRestSnapshot(includeOrderBooks = false): Promise<void> {
     try {
       let totalLoaded = 0;
       const res = await fetch('https://www.okx.com/api/v5/market/tickers?instType=SPOT', {
@@ -558,19 +601,26 @@ export class OKXConnector extends BaseExchangeConnector {
     }
   }
 
+  private okxOrderBookManager = new OrderBookManager('OKX', {
+    maxDistancePercent: 6.0,
+    maxEmitLevels: 400,
+    emitThrottleMs: 250,
+  });
+
   private async fetchOrderBookRest(symbol: string): Promise<void> {
     try {
       const res = await fetch(
-        `https://www.okx.com/api/v5/market/books?instId=${symbol}&sz=5`,
-        { signal: AbortSignal.timeout(3000) }
+        `https://www.okx.com/api/v5/market/books?instId=${symbol}&sz=400`,
+        { signal: AbortSignal.timeout(5000) }
       );
       if (res.ok) {
         const json = await res.json();
         if (json.code === '0' && Array.isArray(json.data) && json.data.length > 0) {
-          this.handleOkxOrderBook(json.data[0], symbol);
+          this.handleOkxOrderBook(json.data[0], symbol, 'snapshot');
         }
       }
-    } catch (e) {
+    } catch (e: any) {
+      console.warn(`[OKXConnector] REST orderbook error (${symbol}):`, e?.message || e);
     }
   }
 
@@ -579,10 +629,11 @@ export class OKXConnector extends BaseExchangeConnector {
       this.ws = new WebSocket('wss://ws.okx.com:8443/ws/v5/public');
 
       this.ws.on('open', () => {
+        this.okxOrderBookManager.resetAll('SPOT');
         this.updateStatus({ connected: true, status: 'CONNECTED', lastMessageAt: Date.now() });
         const args = [
           ...this.activeSymbols.map(s => ({ channel: 'tickers', instId: s })),
-          ...this.activeSymbols.map(s => ({ channel: 'books5', instId: s }))
+          ...this.activeSymbols.map(s => ({ channel: 'books', instId: s }))
         ];
         this.ws?.send(JSON.stringify({ op: 'subscribe', args }));
       });
@@ -604,8 +655,8 @@ export class OKXConnector extends BaseExchangeConnector {
 
           if (channel === 'tickers') {
             this.handleOkxTicker(rawData[0], 'SPOT');
-          } else if (channel === 'books5') {
-            this.handleOkxOrderBook(rawData[0], arg.instId);
+          } else if (channel === 'books' || channel === 'books5') {
+            this.handleOkxOrderBook(rawData[0], arg.instId, msg.action);
           }
         } catch (e) {}
       });
@@ -650,9 +701,8 @@ export class OKXConnector extends BaseExchangeConnector {
     const timestamp = raw.ts ? parseInt(raw.ts, 10) : Date.now();
     const okxOi = marketType === 'FUTURES' ? this.okxOiUsd.get(symbol) : undefined;
     const okxFr = marketType === 'FUTURES' ? this.okxFunding.get(symbol) : undefined;
-    this.candleEngine.recordPriceUpdate('OKX', marketType, symbol, lastPrice, volume24h, timestamp, volumeUsd, okxOi);
 
-    const indicators = this.candleEngine.computeIndicators('OKX', marketType, symbol, lastPrice);
+    const indicators: Record<string, any> = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('OKX', marketType, symbol, lastPrice, price24hPcnt);
 
     const parsed = parseSymbolPair(symbol);
@@ -692,40 +742,23 @@ export class OKXConnector extends BaseExchangeConnector {
     this.emitTicker(ticker);
   }
 
-  private handleOkxOrderBook(raw: any, symbol: string): void {
-    const bids: OrderBookLevel[] = (raw.bids || []).map((b: string[]) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l: OrderBookLevel) => l.amount > 0);
+  private handleOkxOrderBook(raw: any, symbol: string, action?: string): void {
+    const book = this.okxOrderBookManager.getOrCreate('SPOT', symbol);
+    const bids = raw.bids || [];
+    const asks = raw.asks || [];
+    const seqId = raw.seqId ? Number(raw.seqId) : 0;
+    const ts = raw.ts ? parseInt(raw.ts, 10) : Date.now();
 
-    const asks: OrderBookLevel[] = (raw.asks || []).map((a: string[]) => {
-      const price = parseFloat(a[0]);
-      const amount = parseFloat(a[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l: OrderBookLevel) => l.amount > 0);
+    if (action === 'update' && book.isSynced()) {
+      book.applyDelta(bids, asks, seqId, ts);
+    } else {
+      book.applySnapshot(bids, asks, seqId, ts);
+    }
 
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +((spread / bestBid) * 100).toFixed(6) : 0;
-
-    const snapshot: OrderBookSnapshot = {
-      symbol,
-      exchange: 'OKX',
-      marketType: 'SPOT',
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.ts ? parseInt(raw.ts, 10) : Date.now(),
-      lastUpdateId: 0
-    };
-
-    this.emitOrderBook(snapshot);
+    const snapshot = book.buildSnapshot(action === 'snapshot');
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
   }
 
   private startPing(): void {
@@ -743,8 +776,8 @@ export class OKXConnector extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => { inFlight = false; });
-    }, 2000);
+      this.fetchRestSnapshot(false).finally(() => { inFlight = false; });
+    }, 5000);
   }
 }
 
@@ -825,7 +858,7 @@ export class MEXCConnector extends BaseExchangeConnector {
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
   }
 
-  private async fetchRestSnapshot(): Promise<void> {
+  private async fetchRestSnapshot(includeOrderBooks = false): Promise<void> {
     try {
       let totalLoaded = 0;
       const [spotResult, futResult] = await Promise.allSettled([
@@ -869,8 +902,7 @@ export class MEXCConnector extends BaseExchangeConnector {
               : undefined;
           const parsed = parseSymbolPair(symbol);
           const timestamp = Date.now();
-          this.candleEngine.recordPriceUpdate('MEXC', 'FUTURES', symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
-          const indicators = this.candleEngine.computeIndicators('MEXC', 'FUTURES', symbol, lastPrice);
+          const indicators: Record<string, any> = {};
           const timeframeChanges = this.candleEngine.computeTimeframeChanges('MEXC', 'FUTURES', symbol, lastPrice, changePercent);
           this.emitTicker({
             symbol,
@@ -921,19 +953,26 @@ export class MEXCConnector extends BaseExchangeConnector {
     }
   }
 
+  private mexcOrderBookManager = new OrderBookManager('MEXC', {
+    maxDistancePercent: 6.0,
+    maxEmitLevels: 500,
+    emitThrottleMs: 250,
+  });
+
   private async fetchOrderBookRest(symbol: string): Promise<void> {
     try {
       const res = await fetch(
-        `https://api.mexc.com/api/v3/depth?symbol=${symbol}&limit=5`,
-        { signal: AbortSignal.timeout(3000) }
+        `https://api.mexc.com/api/v3/depth?symbol=${symbol}&limit=500`,
+        { signal: AbortSignal.timeout(5000) }
       );
       if (res.ok) {
         const json = await res.json();
         if (json && Array.isArray(json.bids) && Array.isArray(json.asks)) {
-          this.handleMexcOrderBook(json, symbol);
+          this.handleMexcOrderBook(json, symbol, true);
         }
       }
-    } catch (e) {
+    } catch (e: any) {
+      console.warn(`[MEXCConnector] REST orderbook error (${symbol}):`, e?.message || e);
     }
   }
 
@@ -945,9 +984,12 @@ export class MEXCConnector extends BaseExchangeConnector {
         this.updateStatus({ connected: true, status: 'CONNECTED', lastMessageAt: Date.now() });
         const params = [
           ...this.activeSymbols.map(s => `spot@public.ticker.v3.api@${s}`),
-          ...this.activeSymbols.map(s => `spot@public.limit.depth.v3.api@${s}@5`)
+          ...this.activeSymbols.map(s => `spot@public.increase.depth.v3.api@${s}`)
         ];
         this.ws?.send(JSON.stringify({ method: 'SUBSCRIPTION', params, id: 1 }));
+        for (const s of this.activeSymbols) {
+          void this.fetchOrderBookRest(s);
+        }
       });
 
       this.ws.on('message', (data: WebSocket.Data) => {
@@ -968,8 +1010,8 @@ export class MEXCConnector extends BaseExchangeConnector {
           if (channel.includes('ticker')) {
             this.handleMexcTicker(d);
           } else if (channel.includes('depth')) {
-            const symbol = d.s;
-            if (symbol) this.handleMexcOrderBook(d, symbol);
+            const symbol = msg.s || d.s;
+            if (symbol) this.handleMexcOrderBook(d, symbol, !channel.includes('increase'));
           }
         } catch (e) {}
       });
@@ -1003,9 +1045,8 @@ export class MEXCConnector extends BaseExchangeConnector {
     const low24h = parseFloat(raw.l || raw.lowPrice || String(lastPrice));
 
     const timestamp = raw.t ? parseInt(raw.t, 10) : Date.now();
-    this.candleEngine.recordPriceUpdate('MEXC', marketType, symbol, lastPrice, volume24h, timestamp);
 
-    const indicators = this.candleEngine.computeIndicators('MEXC', marketType, symbol, lastPrice);
+    const indicators: Record<string, any> = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('MEXC', marketType, symbol, lastPrice, price24hPcnt);
 
     const parsed = parseSymbolPair(symbol);
@@ -1042,40 +1083,26 @@ export class MEXCConnector extends BaseExchangeConnector {
     this.emitTicker(ticker);
   }
 
-  private handleMexcOrderBook(raw: any, symbol: string): void {
-    const bids: OrderBookLevel[] = (raw.b || raw.bids || []).map((b: string[]) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l: OrderBookLevel) => l.amount > 0);
+  private handleMexcOrderBook(raw: any, symbol: string, isSnapshot = false): void {
+    const book = this.mexcOrderBookManager.getOrCreate('SPOT', symbol);
+    const normalizeRaw = (arr: any[]): [string | number, string | number][] =>
+      (arr || []).map((item: any) => (Array.isArray(item) ? [item[0], item[1]] : [item.p, item.v]));
 
-    const asks: OrderBookLevel[] = (raw.a || raw.asks || []).map((a: string[]) => {
-      const price = parseFloat(a[0]);
-      const amount = parseFloat(a[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l: OrderBookLevel) => l.amount > 0);
+    const bids = normalizeRaw(raw.bids || raw.b);
+    const asks = normalizeRaw(raw.asks || raw.a);
+    const ts = raw.t ? parseInt(raw.t, 10) : Date.now();
+    const version = raw.r ? Number(raw.r) : (raw.lastUpdateId ? Number(raw.lastUpdateId) : 0);
 
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
+    if (isSnapshot || !book.isSynced()) {
+      book.applySnapshot(bids, asks, version, ts);
+    } else {
+      book.applyDelta(bids, asks, version, ts);
+    }
 
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +((spread / bestBid) * 100).toFixed(6) : 0;
-
-    const snapshot: OrderBookSnapshot = {
-      symbol,
-      exchange: 'MEXC',
-      marketType: 'SPOT',
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.t ? parseInt(raw.t, 10) : Date.now(),
-      lastUpdateId: 0
-    };
-
-    this.emitOrderBook(snapshot);
+    const snapshot = book.buildSnapshot(isSnapshot);
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
   }
 
   private startPing(): void {
@@ -1093,8 +1120,8 @@ export class MEXCConnector extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => { inFlight = false; });
-    }, 2000);
+      this.fetchRestSnapshot(false).finally(() => { inFlight = false; });
+    }, 5000);
   }
 }
 
@@ -1171,7 +1198,7 @@ export class GateConnector extends BaseExchangeConnector {
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
   }
 
-  private async fetchRestSnapshot(): Promise<void> {
+  private async fetchRestSnapshot(includeOrderBooks = false): Promise<void> {
     try {
       let totalLoaded = 0;
 
@@ -1284,8 +1311,8 @@ export class GateConnector extends BaseExchangeConnector {
   private async fetchOrderBookRest(symbol: string, marketType: MarketType = 'SPOT'): Promise<void> {
     try {
       const url = marketType === 'FUTURES'
-        ? `https://api.gateio.ws/api/v4/futures/usdt/order_book?contract=${symbol}&limit=30`
-        : `https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${symbol}&limit=30`;
+        ? `https://api.gateio.ws/api/v4/futures/usdt/order_book?contract=${symbol}&limit=100`
+        : `https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${symbol}&limit=100`;
       const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
       if (res.ok) {
         const json = await res.json();
@@ -1371,8 +1398,7 @@ export class GateConnector extends BaseExchangeConnector {
     const spreadPercent = computeSpreadPercent(parseFloat(raw.highest_bid || '0'), parseFloat(raw.lowest_ask || '0'));
     const timestamp = Date.now();
 
-    this.candleEngine.recordPriceUpdate('GATE', 'SPOT', symbol, lastPrice, baseVolume, timestamp, volumeUsd);
-    const indicators = this.candleEngine.computeIndicators('GATE', 'SPOT', symbol, lastPrice);
+    const indicators: Record<string, any> = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('GATE', 'SPOT', symbol, lastPrice, changePercent);
 
     const ticker: MarketTicker = {
@@ -1436,8 +1462,7 @@ export class GateConnector extends BaseExchangeConnector {
     // Use live orderbook mid-price (or markPrice) for price-history tracking so illiquid
     // Gate.io perps whose `last` trade hasn't printed recently still track real-time movement.
     const liveRefPrice = bid > 0 && ask > 0 ? (bid + ask) / 2 : (markPrice && markPrice > 0 ? markPrice : lastPrice);
-    this.candleEngine.recordPriceUpdate('GATE', 'FUTURES', symbol, liveRefPrice, baseVolume, timestamp, volumeUsd, openInterest);
-    const indicators = this.candleEngine.computeIndicators('GATE', 'FUTURES', symbol, liveRefPrice);
+    const indicators: Record<string, any> = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('GATE', 'FUTURES', symbol, liveRefPrice, changePercent);
 
     // When no trade printed recently (lastPrice frozen while orderbook/mark moved away by >= 0.5%),
@@ -1530,8 +1555,8 @@ export class GateConnector extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => { inFlight = false; });
-    }, 2000);
+      this.fetchRestSnapshot(false).finally(() => { inFlight = false; });
+    }, 5000);
   }
 }
 
@@ -1598,7 +1623,7 @@ export class BitgetConnector extends BaseExchangeConnector {
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
   }
 
-  private async fetchRestSnapshot(): Promise<void> {
+  private async fetchRestSnapshot(includeOrderBooks = false): Promise<void> {
     try {
       let totalLoaded = 0;
       const [spotResult, futResult] = await Promise.allSettled([
@@ -1643,30 +1668,39 @@ export class BitgetConnector extends BaseExchangeConnector {
     }
   }
 
+  private bitgetOrderBookManager = new OrderBookManager('BITGET', {
+    maxDistancePercent: 6.0,
+    maxEmitLevels: 400,
+    emitThrottleMs: 250,
+  });
+
   private async fetchOrderBookRest(symbol: string): Promise<void> {
     try {
       const res = await fetch(
-        `https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${symbol}&limit=5`,
-        { signal: AbortSignal.timeout(3000) }
+        `https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${symbol}&limit=150`,
+        { signal: AbortSignal.timeout(5000) }
       );
       if (res.ok) {
         const json = await res.json();
         if (json && json.code === '00000' && json.data && Array.isArray(json.data.bids) && Array.isArray(json.data.asks)) {
-          this.handleBitgetOrderBook(json.data, symbol);
+          this.handleBitgetOrderBook(json.data, symbol, 'snapshot');
         }
       }
-    } catch (e) {}
+    } catch (e: any) {
+      console.warn(`[BitgetConnector] REST orderbook error (${symbol}):`, e?.message || e);
+    }
   }
 
   private initWs(): void {
     try {
       this.ws = new WebSocket('wss://ws.bitget.com/v2/ws/public');
       this.ws.on('open', () => {
+        this.bitgetOrderBookManager.resetAll('SPOT');
         this.updateStatus({ connected: true, status: 'CONNECTED', lastMessageAt: Date.now() });
         const args: any[] = [];
         for (const s of this.activeSymbols) {
           args.push({ instType: 'SPOT', channel: 'ticker', instId: s });
-          args.push({ instType: 'SPOT', channel: 'books5', instId: s });
+          args.push({ instType: 'SPOT', channel: 'books', instId: s });
         }
         this.ws?.send(JSON.stringify({ op: 'subscribe', args }));
       });
@@ -1681,8 +1715,8 @@ export class BitgetConnector extends BaseExchangeConnector {
           if (!channel || !Array.isArray(msg.data)) return;
           if (channel === 'ticker') {
             for (const t of msg.data) this.handleBitgetTicker(t);
-          } else if (channel === 'books5') {
-            for (const d of msg.data) this.handleBitgetOrderBook(d, msg.arg.instId);
+          } else if (channel === 'books' || channel === 'books5') {
+            for (const d of msg.data) this.handleBitgetOrderBook(d, msg.arg.instId, msg.action);
           }
         } catch (e) {}
       });
@@ -1720,8 +1754,7 @@ export class BitgetConnector extends BaseExchangeConnector {
     const parsed = parseSymbolPair(symbol);
     const timestamp = parseInt(raw.ts) || Date.now();
 
-    this.candleEngine.recordPriceUpdate('BITGET', marketType, symbol, lastPrice, baseVolume, timestamp, volumeUsd, openInterest);
-    const indicators = this.candleEngine.computeIndicators('BITGET', marketType, symbol, lastPrice);
+    const indicators: Record<string, any> = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('BITGET', marketType, symbol, lastPrice, changePercent);
 
     const ticker: MarketTicker = {
@@ -1758,30 +1791,24 @@ export class BitgetConnector extends BaseExchangeConnector {
     this.emitTicker(ticker);
   }
 
-  private handleBitgetOrderBook(raw: any, symbol: string): void {
+  private handleBitgetOrderBook(raw: any, symbol: string, action?: string): void {
     if (!symbol || !this.activeSymbols.includes(symbol)) return;
-    const mapLevels = (arr: any[]): OrderBookLevel[] =>
-      (arr || []).map((b: string[]) => {
-        const price = parseFloat(b[0]);
-        const amount = parseFloat(b[1]);
-        return { price, amount, usdVolume: price * amount };
-      }).filter((l: OrderBookLevel) => l.amount > 0);
+    const book = this.bitgetOrderBookManager.getOrCreate('SPOT', symbol);
+    const bids = raw.bids || [];
+    const asks = raw.asks || [];
+    const seq = raw.seq ? Number(raw.seq) : 0;
+    const ts = parseInt(raw.ts) || Date.now();
 
-    const bids = mapLevels(raw.bids);
-    const asks = mapLevels(raw.asks);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
+    if (action === 'update' && book.isSynced()) {
+      book.applyDelta(bids, asks, seq, ts);
+    } else {
+      book.applySnapshot(bids, asks, seq, ts);
+    }
 
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +((spread / bestBid) * 100).toFixed(6) : 0;
-
-    const snapshot: OrderBookSnapshot = {
-      symbol, exchange: 'BITGET', marketType: 'SPOT', bids, asks, spread, spreadPercent,
-      timestamp: parseInt(raw.ts) || Date.now(), lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
+    const snapshot = book.buildSnapshot(action === 'snapshot');
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
   }
 
   private startPing(): void {
@@ -1799,8 +1826,8 @@ export class BitgetConnector extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => { inFlight = false; });
-    }, 2000);
+      this.fetchRestSnapshot(false).finally(() => { inFlight = false; });
+    }, 5000);
   }
 }
 
@@ -1936,7 +1963,7 @@ export class KuCoinConnector extends BaseExchangeConnector {
     throw new Error('KuCoin bullet-public token resolution failed');
   }
 
-  private async fetchRestSnapshot(): Promise<void> {
+  private async fetchRestSnapshot(includeOrderBooks = false): Promise<void> {
     try {
       let totalLoaded = 0;
       const [spotResult, futResult] = await Promise.allSettled([
@@ -1979,8 +2006,7 @@ export class KuCoinConnector extends BaseExchangeConnector {
             ? parseFloat(item.openInterest) * parseFloat(item.multiplier) * lastPrice
             : undefined;
           const timestamp = Date.now();
-          this.candleEngine.recordPriceUpdate('KUCOIN', 'FUTURES', symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
-          const indicators = this.candleEngine.computeIndicators('KUCOIN', 'FUTURES', symbol, lastPrice);
+          const indicators: Record<string, any> = {};
           const timeframeChanges = this.candleEngine.computeTimeframeChanges('KUCOIN', 'FUTURES', symbol, lastPrice, changePercent);
           this.emitTicker({
             symbol,
@@ -2031,7 +2057,7 @@ export class KuCoinConnector extends BaseExchangeConnector {
   private async fetchOrderBookRest(symbol: string): Promise<void> {
     try {
       const res = await fetch(
-        `https://api.kucoin.com/api/v1/market/orderbook/level2_5?symbol=${symbol}`,
+        `https://api.kucoin.com/api/v1/market/orderbook/level2_100?symbol=${symbol}`,
         { signal: AbortSignal.timeout(6000) }
       );
       if (res.ok) {
@@ -2091,8 +2117,7 @@ export class KuCoinConnector extends BaseExchangeConnector {
     const volumeUsd = quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice;
     const timestamp = parseInt(raw.time) || Date.now();
 
-    this.candleEngine.recordPriceUpdate('KUCOIN', 'SPOT', symbol, lastPrice, baseVolume, timestamp, volumeUsd);
-    const indicators = this.candleEngine.computeIndicators('KUCOIN', 'SPOT', symbol, lastPrice);
+    const indicators: Record<string, any> = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('KUCOIN', 'SPOT', symbol, lastPrice, changePercent);
 
     const ticker: MarketTicker = {
@@ -2167,8 +2192,8 @@ export class KuCoinConnector extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => { inFlight = false; });
-    }, 2000);
+      this.fetchRestSnapshot(false).finally(() => { inFlight = false; });
+    }, 5000);
   }
 }
 
@@ -2244,7 +2269,7 @@ export class HyperliquidConnector extends BaseExchangeConnector {
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
   }
 
-  private async fetchRestSnapshot(): Promise<void> {
+  private async fetchRestSnapshot(includeOrderBooks = false): Promise<void> {
     try {
       const res = await fetch('https://api.hyperliquid.xyz/info', {
         method: 'POST',
@@ -2368,7 +2393,6 @@ export class HyperliquidConnector extends BaseExchangeConnector {
     if (!lastPrice || isNaN(lastPrice)) return;
     const timestamp = Date.now();
 
-    this.candleEngine.recordPriceUpdate('HYPERLIQUID', 'FUTURES', coin, lastPrice, 0, timestamp);
 
     const ctx = this.assetCtx.get(coin);
     const prevDayPx = ctx?.prevDayPx || 0;
@@ -2379,7 +2403,7 @@ export class HyperliquidConnector extends BaseExchangeConnector {
     const high24h = highLow ? Math.max(highLow.high, lastPrice) : (prevDayPx || lastPrice);
     const low24h = highLow ? Math.min(highLow.low, lastPrice) : (prevDayPx || lastPrice);
 
-    const indicators = this.candleEngine.computeIndicators('HYPERLIQUID', 'FUTURES', coin, lastPrice);
+    const indicators: Record<string, any> = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('HYPERLIQUID', 'FUTURES', coin, lastPrice, changePercent);
 
     const ticker: MarketTicker = {
@@ -2457,8 +2481,8 @@ export class HyperliquidConnector extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => { inFlight = false; });
-    }, 2000);
+      this.fetchRestSnapshot(false).finally(() => { inFlight = false; });
+    }, 5000);
   }
 }
 
@@ -2478,7 +2502,11 @@ export class AsterDEXConnector extends BaseExchangeConnector {
     'TONUSDT', 'NEARUSDT', 'APTUSDT', 'ARBUSDT', 'OPUSDT',
     'LTCUSDT', 'AAVEUSDT', 'TAOUSDT', 'WIFUSDT', 'ENAUSDT'
   ];
-  private orderBookCache = new Map<string, { bids: Map<number, number>; asks: Map<number, number> }>();
+  private asterOrderBookManager = new OrderBookManager('ASTERDEX', {
+    maxDistancePercent: 6.0,
+    maxEmitLevels: 500,
+    emitThrottleMs: 250,
+  });
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 10;
   private reconnectTimer: NodeJS.Timeout | null = null;
@@ -2530,7 +2558,7 @@ export class AsterDEXConnector extends BaseExchangeConnector {
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
   }
 
-  private async fetchRestSnapshot(): Promise<void> {
+  private async fetchRestSnapshot(includeOrderBooks = false): Promise<void> {
     try {
       let totalLoaded = 0;
       const [spotRes, futTickerRes, futPremiumRes, futBookRes] = await Promise.allSettled([
@@ -2598,8 +2626,7 @@ export class AsterDEXConnector extends BaseExchangeConnector {
             const bk = bookMap.get(symbol);
             const spreadPercent = bk ? computeSpreadPercent(bk.bid, bk.ask) : undefined;
             const parsed = parseSymbolPair(symbol);
-            this.candleEngine.recordPriceUpdate('ASTERDEX', 'FUTURES', symbol, lastPrice, volBase, now, volUsd);
-            const indicators = this.candleEngine.computeIndicators('ASTERDEX', 'FUTURES', symbol, lastPrice);
+            const indicators: Record<string, any> = {};
             const timeframeChanges = this.candleEngine.computeTimeframeChanges('ASTERDEX', 'FUTURES', symbol, lastPrice, changePct);
             this.emitTicker({
               symbol,
@@ -2651,7 +2678,7 @@ export class AsterDEXConnector extends BaseExchangeConnector {
   private async fetchOrderBookRest(symbol: string): Promise<void> {
     try {
       const res = await fetch(
-        `https://sapi.asterdex.com/api/v3/depth?symbol=${symbol}&limit=5`,
+        `https://sapi.asterdex.com/api/v3/depth?symbol=${symbol}&limit=500`,
         { signal: AbortSignal.timeout(3000) }
       );
       if (res.ok) {
@@ -2729,8 +2756,7 @@ export class AsterDEXConnector extends BaseExchangeConnector {
     const low24h = parseFloat(raw.l || raw.lowPrice || String(lastPrice));
     const timestamp = parseInt(raw.E || raw.closeTime) || Date.now();
 
-    this.candleEngine.recordPriceUpdate('ASTERDEX', 'SPOT', symbol, lastPrice, baseVolume, timestamp);
-    const indicators = this.candleEngine.computeIndicators('ASTERDEX', 'SPOT', symbol, lastPrice);
+    const indicators: Record<string, any> = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges('ASTERDEX', 'SPOT', symbol, lastPrice, changePercent);
 
     const ticker: MarketTicker = {
@@ -2766,51 +2792,21 @@ export class AsterDEXConnector extends BaseExchangeConnector {
     const symbol = raw.s;
     if (!symbol || !this.activeSymbols.includes(symbol)) return;
 
-    let book = this.orderBookCache.get(symbol);
-    if (!book) {
-      book = { bids: new Map<number, number>(), asks: new Map<number, number>() };
-      this.orderBookCache.set(symbol, book);
-    }
-
+    const book = this.asterOrderBookManager.getOrCreate('SPOT', symbol);
     const isFullSnapshot = Array.isArray(raw.bids) && Array.isArray(raw.asks);
-    if (isFullSnapshot) {
-      book.bids.clear();
-      book.asks.clear();
-      for (const [price, qty] of raw.bids as string[][]) book.bids.set(parseFloat(price), parseFloat(qty));
-      for (const [price, qty] of raw.asks as string[][]) book.asks.set(parseFloat(price), parseFloat(qty));
+    const ts = parseInt(raw.E) || Date.now();
+    const updateId = Number(raw.lastUpdateId || raw.u || 0);
+
+    if (isFullSnapshot || !book.isSynced()) {
+      book.applySnapshot(raw.bids || raw.b || [], raw.asks || raw.a || [], updateId, ts);
     } else {
-      const applyUpdate = (levels: string[][] | undefined, side: Map<number, number>) => {
-        if (!Array.isArray(levels)) return;
-        for (const [price, qty] of levels) {
-          const p = parseFloat(price);
-          const q = parseFloat(qty);
-          if (q <= 0) side.delete(p);
-          else side.set(p, q);
-        }
-      };
-      applyUpdate(raw.b, book.bids);
-      applyUpdate(raw.a, book.asks);
+      book.applyDelta(raw.b || [], raw.a || [], updateId, ts);
     }
 
-    const bids: OrderBookLevel[] = [...book.bids.entries()]
-      .filter(([p, q]) => p > 0 && q > 0)
-      .map(([price, amount]) => ({ price, amount, usdVolume: price * amount }))
-      .sort((a, b) => b.price - a.price);
-    const asks: OrderBookLevel[] = [...book.asks.entries()]
-      .filter(([p, q]) => p > 0 && q > 0)
-      .map(([price, amount]) => ({ price, amount, usdVolume: price * amount }))
-      .sort((a, b) => a.price - b.price);
-
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +((spread / bestBid) * 100).toFixed(6) : 0;
-
-    const snapshot: OrderBookSnapshot = {
-      symbol, exchange: 'ASTERDEX', marketType: 'SPOT', bids, asks, spread, spreadPercent,
-      timestamp: parseInt(raw.E || raw.lastUpdateId) || Date.now(), lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
+    const snapshot = book.buildSnapshot(isFullSnapshot);
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
   }
 
   private startPing(): void {
@@ -2828,8 +2824,8 @@ export class AsterDEXConnector extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => { inFlight = false; });
-    }, 2000);
+      this.fetchRestSnapshot(false).finally(() => { inFlight = false; });
+    }, 5000);
   }
 }
 

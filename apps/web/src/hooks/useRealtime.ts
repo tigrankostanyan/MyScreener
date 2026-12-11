@@ -15,11 +15,19 @@ export interface RealtimeHandlers {
   onSubscriptionUpdated: (sub: UserSubscription) => void;
 }
 
-export function useRealtime(enabled: boolean, handlers: RealtimeHandlers): void {
+export function useRealtime(
+  enabled: boolean,
+  handlers: RealtimeHandlers,
+  exchanges?: string[],
+  marketType?: 'SPOT' | 'FUTURES',
+): void {
   const handlersRef = useRef(handlers);
   useEffect(() => {
     handlersRef.current = handlers;
   }, [handlers]);
+
+  const exchangesKey =
+    exchanges && exchanges.length > 0 ? Array.from(new Set(exchanges)).sort().join(',') : '';
 
   const tickersRef = useRef<Map<string, MarketTicker>>(new Map());
   const hasSnapshotRef = useRef(false);
@@ -39,7 +47,7 @@ export function useRealtime(enabled: boolean, handlers: RealtimeHandlers): void 
     let lastEmitAt = 0;
     let dirtyWhileHidden = false;
     let snapshotDirty = false;
-    const MIN_TICKER_EMIT_MS = 350;
+    const MIN_TICKER_EMIT_MS = 120;
 
     const flushTickers = () => {
       rafId = null;
@@ -124,6 +132,8 @@ export function useRealtime(enabled: boolean, handlers: RealtimeHandlers): void 
     }
 
     const sub = connectRealtime({
+      exchanges: exchangesKey ? exchangesKey.split(',') : undefined,
+      marketType,
       onEvent: (event) => {
         switch (event.type) {
           case 'tickers_batch': {
@@ -190,5 +200,5 @@ export function useRealtime(enabled: boolean, handlers: RealtimeHandlers): void 
       }
       sub.close();
     };
-  }, [enabled]);
+  }, [enabled, exchangesKey, marketType]);
 }

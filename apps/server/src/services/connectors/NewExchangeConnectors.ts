@@ -113,7 +113,6 @@ export class KrakenConnector extends BaseExchangeConnector {
             const changePct = open24h > 0 ? +(((lastPrice - open24h) / open24h) * 100).toFixed(2) : 0;
             const spreadPercent = computeSpreadPercent(parseFloat(d.b?.[0] || '0'), parseFloat(d.a?.[0] || '0'));
 
-            this.candleEngine.recordPriceUpdate('KRAKEN', 'SPOT', symbol, lastPrice, volBase, now, volUsd);
             const timeframeChanges = this.candleEngine.computeTimeframeChanges('KRAKEN', 'SPOT', symbol, lastPrice, changePct);
 
             const ticker: MarketTicker = {
@@ -161,11 +160,15 @@ export class KrakenConnector extends BaseExchangeConnector {
           const open24h = parseFloat(item.open24h || '0');
           const changePct = open24h > 0 ? +(((lastPrice - open24h) / open24h) * 100).toFixed(2) : 0;
           const markPrice = item.markPrice ? parseFloat(item.markPrice) : lastPrice;
-          const fundingRate = item.fundingRate !== undefined ? parseFloat(item.fundingRate) : undefined;
+          // Kraken Futures `fundingRate` is in quote currency per contract; divide by markPrice for relative rate.
+          const rawKrakenFr = item.fundingRate !== undefined ? parseFloat(item.fundingRate) : undefined;
+          const fundingRate =
+            rawKrakenFr !== undefined && Number.isFinite(rawKrakenFr) && markPrice > 0
+              ? rawKrakenFr / markPrice
+              : undefined;
           const openInterest = item.openInterest ? parseFloat(item.openInterest) * lastPrice : undefined;
           const spreadPercent = computeSpreadPercent(parseFloat(item.bid || '0'), parseFloat(item.ask || '0'));
 
-          this.candleEngine.recordPriceUpdate('KRAKEN', 'FUTURES', symbol, lastPrice, volBase, now, volUsd, openInterest);
           const timeframeChanges = this.candleEngine.computeTimeframeChanges('KRAKEN', 'FUTURES', symbol, lastPrice, changePct);
 
           const ticker: MarketTicker = {
@@ -354,7 +357,6 @@ export class BingXConnector extends BaseExchangeConnector {
           const low24h = parseFloat(item.lowPrice || String(lastPrice));
           const spreadPercent = computeSpreadPercent(parseFloat(item.bidPrice || '0'), parseFloat(item.askPrice || '0'));
 
-          this.candleEngine.recordPriceUpdate('BINGX', 'SPOT', symbol, lastPrice, volBase, now, volUsd);
           const timeframeChanges = this.candleEngine.computeTimeframeChanges('BINGX', 'SPOT', symbol, lastPrice, changePct);
 
           this.emitTicker({
@@ -426,7 +428,6 @@ export class BingXConnector extends BaseExchangeConnector {
           const spreadPercent = computeSpreadPercent(parseFloat(item.bidPrice || '0'), parseFloat(item.askPrice || '0'));
           const prem = bingxPrem.get(rawSym);
 
-          this.candleEngine.recordPriceUpdate('BINGX', 'FUTURES', symbol, lastPrice, volBase, now, volUsd);
           const timeframeChanges = this.candleEngine.computeTimeframeChanges('BINGX', 'FUTURES', symbol, lastPrice, changePct);
 
           this.emitTicker({
@@ -475,7 +476,7 @@ export class BingXConnector extends BaseExchangeConnector {
 
   private async fetchOrderBookRest(pair: string): Promise<void> {
     try {
-      const res = await fetch(`https://open-api.bingx.com/openApi/swap/v2/quote/depth?symbol=${encodeURIComponent(pair)}&limit=20`, {
+      const res = await fetch(`https://open-api.bingx.com/openApi/swap/v2/quote/depth?symbol=${encodeURIComponent(pair)}&limit=100`, {
         signal: AbortSignal.timeout(4000),
       });
       if (!res.ok) return;
@@ -627,7 +628,6 @@ export class LighterConnector extends BaseExchangeConnector {
         const openInterest = m.open_interest ? parseFloat(m.open_interest) * lastPrice : undefined;
         const fundingRate = m.market_id !== undefined ? fundingByMarketId.get(Number(m.market_id)) : undefined;
 
-        this.candleEngine.recordPriceUpdate('LIGHTER', 'FUTURES', symbol, lastPrice, volBase, now, volUsd, openInterest);
         const timeframeChanges = this.candleEngine.computeTimeframeChanges('LIGHTER', 'FUTURES', symbol, lastPrice, changePct);
 
         this.emitTicker({

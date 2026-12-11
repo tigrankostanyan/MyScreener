@@ -30,9 +30,12 @@ export const FilterPriceTechSections = React.memo<FilterPriceTechSectionsProps>(
         defaultOpen
         activeCount={
           (draft.changeMin !== undefined || draft.changeMax !== undefined ? 1 : 0) +
+          (draft.volume24hMinUsd !== undefined || draft.volume24hMaxUsd !== undefined ? 1 : 0) +
           (draft.volumeMinUsd !== undefined || draft.volumeMaxUsd !== undefined ? 1 : 0) +
           (draft.priceMin !== undefined || draft.priceMax !== undefined ? 1 : 0) +
           (draft.spreadMin !== undefined || draft.spreadMax !== undefined ? 1 : 0) +
+          (draft.fundingRateMin !== undefined || draft.fundingRateMax !== undefined ? 1 : 0) +
+          (draft.oiChangeMin !== undefined || draft.oiChangeMax !== undefined ? 1 : 0) +
           (draft.volumeSpikeMinPercent !== undefined ? 1 : 0)
         }
       >
@@ -81,6 +84,16 @@ export const FilterPriceTechSections = React.memo<FilterPriceTechSectionsProps>(
         </div>
 
         <FilterRangeField
+          label="24h Liquidity Floor (USD)"
+          minKey="volume24hMinUsd"
+          maxKey="volume24hMaxUsd"
+          placeholderMin="20000000"
+          placeholderMax={t('screener.drawer.notSet')}
+          filters={draft}
+          setFilters={updateFilters}
+        />
+
+        <FilterRangeField
           label={t('screener.drawer.volumeLabel')}
           minKey="volumeMinUsd"
           maxKey="volumeMaxUsd"
@@ -113,6 +126,29 @@ export const FilterPriceTechSections = React.memo<FilterPriceTechSectionsProps>(
           setFilters={updateFilters}
         />
 
+        <FilterRangeField
+          label="Funding Rate (%)"
+          minKey="fundingRateMin"
+          maxKey="fundingRateMax"
+          placeholderMin="-0.05"
+          placeholderMax="+0.05"
+          filters={draft}
+          setFilters={updateFilters}
+        />
+
+        <FilterRangeField
+          label="Open Interest Change (%)"
+          minKey="oiChangeMin"
+          maxKey="oiChangeMax"
+          timeframeKey="oiChangeTimeframe"
+          defaultTimeframe="5m"
+          timeframes={SCREENER_CHANGE_TIMEFRAMES}
+          placeholderMin="-5"
+          placeholderMax="+5"
+          filters={draft}
+          setFilters={updateFilters}
+        />
+
         <FilterNumberField
           label={t('screener.drawer.volumeSpikeLabel', { tf: spikeTf })}
           fieldKey="volumeSpikeMinPercent"
@@ -127,12 +163,34 @@ export const FilterPriceTechSections = React.memo<FilterPriceTechSectionsProps>(
       <FilterSection
         title={t('screener.drawer.section.technicals')}
         activeCount={
+          (draft.natrMin !== undefined || draft.natrMax !== undefined ? 1 : 0) +
+          (draft.btcCorrelationMin !== undefined || draft.btcCorrelationMax !== undefined ? 1 : 0) +
           (draft.maDistanceMin !== undefined || draft.maDistanceMax !== undefined ? 1 : 0) +
           (draft.athDistanceMin !== undefined || draft.athDistanceMax !== undefined ? 1 : 0) +
           (draft.atlDistanceMin !== undefined || draft.atlDistanceMax !== undefined ? 1 : 0) +
           (draft.volatilityMin !== undefined || draft.volatilityMax !== undefined ? 1 : 0)
         }
       >
+        <FilterRangeField
+          label="NATR (5m Volatility %)"
+          minKey="natrMin"
+          maxKey="natrMax"
+          placeholderMin="0.5"
+          placeholderMax="5.0"
+          filters={draft}
+          setFilters={updateFilters}
+        />
+
+        <FilterRangeField
+          label="BTC Correlation (-1 to +1)"
+          minKey="btcCorrelationMin"
+          maxKey="btcCorrelationMax"
+          placeholderMin="-1.0"
+          placeholderMax="0.4"
+          filters={draft}
+          setFilters={updateFilters}
+        />
+
         <FormField label={t('screener.drawer.maDistanceLabel', { tf: maTf })}>
           <div className="grid grid-cols-7 gap-1.5 mb-2.5">
             {TIMEFRAMES.map((tf) => (

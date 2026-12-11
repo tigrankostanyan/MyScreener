@@ -456,3 +456,25 @@ export async function fetchArbRatiosBatch(
   );
   return res?.results || {};
 }
+
+export interface LiquidationsFeedResponse {
+  events: import('@/types/index').LiquidationEvent[];
+  summary: import('@/types/index').LiquidationSummary;
+}
+
+export async function fetchLiquidations(params?: {
+  minUsd?: number;
+  side?: 'ALL' | 'LONG' | 'SHORT';
+  exchange?: string;
+  search?: string;
+  limit?: number;
+}): Promise<LiquidationsFeedResponse> {
+  const qs = new URLSearchParams();
+  if (params?.minUsd && params.minUsd > 0) qs.set('minUsd', String(params.minUsd));
+  if (params?.side && params.side !== 'ALL') qs.set('side', params.side);
+  if (params?.exchange && params.exchange !== 'ALL') qs.set('exchange', params.exchange);
+  if (params?.search?.trim()) qs.set('search', params.search.trim());
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return authFetch<LiquidationsFeedResponse>(`/api/market/liquidations${query ? `?${query}` : ''}`);
+}

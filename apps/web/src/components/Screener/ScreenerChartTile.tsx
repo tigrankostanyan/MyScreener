@@ -9,6 +9,7 @@ import { fetchCandles, getCachedCandles } from '@/lib/api-market';
 
 const EMPTY_WALLS: DetectedWall[] = [];
 import { formatPrice, formatSignedPercent, formatVolume, formatAmount } from '@/lib/format';
+import { getExchangeTerminalUrl, getTradingViewUrl } from '@/lib/terminalLinks';
 import { EXCHANGE_LABELS } from '@/lib/constants';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/i18n';
@@ -126,7 +127,7 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
     };
   }, [isNearViewport, ticker.symbol, ticker.exchange, ticker.marketType, timeframe]);
 
-  const natrPct = useMemo(() => computeNatrPercent(candles, 14), [candles]);
+  const natrPct = useMemo(() => computeNatrPercent(candles, 14) ?? ticker.natr ?? null, [candles, ticker.natr]);
   const tfChange = ticker.changesByTimeframe?.[changeTf] ?? 0;
   const tfVol = ticker.volumesByTimeframe?.[volTf] ?? 0;
   const isPositive = tfChange >= 0;
@@ -159,7 +160,7 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
           <button
             type="button"
             onClick={() => onSelectSymbol(ticker.symbol, ticker.exchange, ticker.marketType)}
-            className="font-bold text-white hover:text-accent cursor-pointer shrink-0 max-w-[78px] truncate text-left"
+            className="font-bold text-white hover:text-accent cursor-pointer shrink-0 text-left whitespace-nowrap"
             title={`${ticker.symbol} · ${EXCHANGE_LABELS[ticker.exchange] || ticker.exchange} ${ticker.marketType}`}
           >
             {shortSymbol}
@@ -175,16 +176,16 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
           >
             {copied ? <Check size={11} /> : <Copy size={11} />}
           </button>
-          <Badge tone="neutral" bordered size="sm" className="shrink-0 !px-1 !py-0.5 !text-[9px] uppercase text-main">
-            {EXCHANGE_LABELS[ticker.exchange] || ticker.exchange}
+          <Badge tone="neutral" bordered size="sm" className="hidden 2xl:inline-flex shrink-0 !px-1 !py-0.5 !text-[9px] uppercase text-main">
+            {(EXCHANGE_LABELS[ticker.exchange] || ticker.exchange).slice(0, 3)}
           </Badge>
           <Badge
             tone={ticker.marketType === 'FUTURES' ? 'purple' : 'sky'}
             bordered
             size="sm"
-            className="shrink-0 !px-1 !py-0.5 !text-[9px]"
+            className="hidden 2xl:inline-flex shrink-0 !px-1 !py-0.5 !text-[9px]"
           >
-            {ticker.marketType === 'FUTURES' ? t('search.perp') : t('search.spot')}
+            {ticker.marketType === 'FUTURES' ? 'F' : 'S'}
           </Badge>
         </div>
 
@@ -194,19 +195,50 @@ export const ScreenerChartTile: React.FC<ScreenerChartTileProps> = React.memo(({
           </Badge>
           {natrPct !== null && (
             <span
-              className="hidden 2xl:inline-flex items-center px-1 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-[9px] text-[#BCEFFF] whitespace-nowrap"
-              title={t('screener.charts.natrTitle')}
+              className="inline-flex items-center px-1 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-[9px] text-[#BCEFFF] whitespace-nowrap"
+              title={`${t('screener.charts.natrTitle')}: ${natrPct.toFixed(2)}%`}
             >
-              NATR {natrPct.toFixed(1)}%
+              N {natrPct.toFixed(1)}%
             </span>
           )}
+          <a
+            href={getTradingViewUrl(ticker.exchange, ticker.symbol, ticker.marketType)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="px-1 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.12] text-[9px] font-mono font-bold text-slate-300 hover:text-white border border-white/[0.08] transition"
+            title="TradingView"
+          >
+            TV
+          </a>
+          <a
+            href={getExchangeTerminalUrl(ticker.exchange, ticker.symbol, ticker.marketType)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="px-1 py-0.5 rounded bg-bid/10 hover:bg-bid/25 text-[9px] font-mono font-bold text-bid border border-bid/30 transition"
+            title={`Trade on ${EXCHANGE_LABELS[ticker.exchange] || ticker.exchange}`}
+          >
+            EX
+          </a>
           <button
             type="button"
             onClick={() => onOpenWhales(ticker.symbol)}
-            className="p-0.5 rounded bg-surface/80 hover:bg-accent/20 text-accent border border-divider/80 hover:border-accent/50 cursor-pointer transition"
-            title={t('screener.charts.traceWhales')}
+            className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border cursor-pointer transition text-[9px] font-mono font-bold ${
+              ticker.whaleActivity
+                ? ticker.whaleActivity.dominantSide === 'BUY'
+                  ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/25'
+                  : 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/40 hover:bg-fuchsia-500/25'
+                : 'bg-surface/80 hover:bg-accent/20 text-accent border-divider/80 hover:border-accent/50'
+            }`}
+            title={
+              ticker.whaleActivity
+                ? `Hyperliquid Whale: max $${formatVolume(ticker.whaleActivity.maxTradeUsd)} ${ticker.whaleActivity.dominantSide}`
+                : t('screener.charts.traceWhales')
+            }
           >
-            <Radar size={11} />
+            <Radar size={10} />
+            {ticker.whaleActivity && <span>${formatVolume(ticker.whaleActivity.maxTradeUsd)}</span>}
           </button>
           <button
             type="button"

@@ -30,7 +30,12 @@ export interface UseMarketDataResult {
   handleToggleAggregation: () => Promise<void>;
 }
 
-export function useMarketData(enabled: boolean, fetchSettings = enabled): UseMarketDataResult {
+export function useMarketData(
+  enabled: boolean,
+  fetchSettings = enabled,
+  scopedExchanges?: string[],
+  scopedMarketType?: 'SPOT' | 'FUTURES',
+): UseMarketDataResult {
   const [tickers, setTickersState] = useState<MarketTicker[]>([]);
   const [tickersLoading, setTickersLoading] = useState<boolean>(true);
   const [activeWalls, setActiveWalls] = useState<DetectedWall[]>([]);
@@ -58,6 +63,9 @@ export function useMarketData(enabled: boolean, fetchSettings = enabled): UseMar
     });
   }, []);
 
+  const scopedExchangesKey =
+    scopedExchanges && scopedExchanges.length > 0 ? Array.from(new Set(scopedExchanges)).sort().join(',') : '';
+
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
@@ -65,7 +73,16 @@ export function useMarketData(enabled: boolean, fetchSettings = enabled): UseMar
     let fullTickersLoaded = false;
 
     const loadFullTickers = () =>
-      fetchTickers()
+      fetchTickers(
+        scopedExchangesKey
+          ? {
+              exchanges: scopedExchangesKey.split(',') as ExchangeId[],
+              ...(scopedMarketType ? { marketType: scopedMarketType } : {}),
+            }
+          : scopedMarketType
+            ? { marketType: scopedMarketType }
+            : undefined,
+      )
         .then((all) => {
           if (cancelled) return;
           if (all.length > 0) {
@@ -117,16 +134,26 @@ export function useMarketData(enabled: boolean, fetchSettings = enabled): UseMar
       })
       .catch(() => {});
 
-    // Stage 2: Fetch full multi-exchange catalog shortly after Stage 1 starts so Stage 1 paints immediately.
-    const fullTickersTask = new Promise<void>((resolve) => {
-      window.setTimeout(() => {
-        if (cancelled) {
-          resolve();
-          return;
-        }
-        void loadFullTickers().finally(resolve);
-      }, 120);
-    });
+    // Stage 2: Only fetch Stage 2 catalog if it adds venues beyond Stage 1 (avoid duplicate fetch
+    // when Stage 1 already loaded the exact scoped exchange + marketType slice, e.g. BINANCE:FUTURES).
+    const stage1CoversScope = Boolean(
+      scopedExchangesKey &&
+        scopedMarketType &&
+        fastFilter.exchanges?.length === 1 &&
+        fastFilter.exchanges[0] === scopedExchangesKey &&
+        fastFilter.marketType === scopedMarketType,
+    );
+    const fullTickersTask = stage1CoversScope
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          window.setTimeout(() => {
+            if (cancelled) {
+              resolve();
+              return;
+            }
+            void loadFullTickers().finally(resolve);
+          }, 120);
+        });
 
     const tasks: Promise<unknown>[] = [
       fastTickersTask,
@@ -147,7 +174,7 @@ export function useMarketData(enabled: boolean, fetchSettings = enabled): UseMar
     }
     Promise.allSettled(tasks);
 
-    // Resilient fallback sync: retry quickly while catalog is empty, or refresh if SSE is silent >12s.
+    // Resilient fallback sync: retry quickly while catalog is empty, or refresh if SSE is silent >45s.
     const fallbackSyncTimer = setInterval(() => {
       if (cancelled) return;
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -160,7 +187,7 @@ export function useMarketData(enabled: boolean, fetchSettings = enabled): UseMar
           })
           .catch(() => {});
       }
-    }, 4_000);
+    }, 1_500);
 
     const healthTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -172,7 +199,7 @@ export function useMarketData(enabled: boolean, fetchSettings = enabled): UseMar
       clearInterval(fallbackSyncTimer);
       clearInterval(healthTimer);
     };
-  }, [enabled, fetchSettings, setTickers]);
+  }, [enabled, fetchSettings, scopedExchangesKey, scopedMarketType, setTickers]);
 
   const handleSaveSettings = useCallback(async (patch: Partial<UserSettings>): Promise<ActionResult> => {
     try {

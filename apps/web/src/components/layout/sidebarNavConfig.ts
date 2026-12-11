@@ -13,6 +13,7 @@ import {
   ArrowLeftRight,
   Zap,
   Radar,
+  Flame,
 } from 'lucide-react';
 import type { TranslationKey } from '@/i18n';
 
@@ -21,6 +22,7 @@ export type NavTab =
   | 'funding-oi'
   | 'arbitrage'
   | 'spikes'
+  | 'liquidations'
   | 'whales'
   | 'walls'
   | 'alerts'
@@ -37,6 +39,7 @@ export const TAB_ROUTES: Record<NavTab, string> = {
   'funding-oi': '/funding-oi',
   arbitrage: '/arbitrage',
   spikes: '/spikes',
+  liquidations: '/liquidations',
   whales: '/whales',
   walls: '/walls',
   alerts: '/alerts',
@@ -83,6 +86,7 @@ export function buildNavSections(
         { id: 'funding-oi', label: t('nav.fundingOi'), icon: Percent },
         { id: 'arbitrage', label: t('nav.arbitrage'), icon: ArrowLeftRight },
         { id: 'spikes', label: t('nav.spikes'), icon: Zap },
+        { id: 'liquidations', label: 'Liquidations', icon: Flame },
         { id: 'whales', label: t('nav.whaleFlows'), icon: Radar },
         { id: 'walls', label: t('nav.walls'), icon: Layers, badge: 'WALLS_BADGE' },
         { id: 'focus', label: t('nav.focus'), icon: SlidersHorizontal },

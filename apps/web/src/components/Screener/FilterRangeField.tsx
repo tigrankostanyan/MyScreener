@@ -14,6 +14,8 @@ export type NumericFilterKey =
   | 'changeMax'
   | 'volumeMinUsd'
   | 'volumeMaxUsd'
+  | 'volume24hMinUsd'
+  | 'volume24hMaxUsd'
   | 'spreadMin'
   | 'spreadMax'
   | 'fundingRateMin'
@@ -28,6 +30,10 @@ export type NumericFilterKey =
   | 'atlDistanceMax'
   | 'volatilityMin'
   | 'volatilityMax'
+  | 'natrMin'
+  | 'natrMax'
+  | 'btcCorrelationMin'
+  | 'btcCorrelationMax'
   | 'volumeSpikeMinPercent';
 
 export type TimeframeFilterKey =

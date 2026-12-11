@@ -79,11 +79,13 @@ export const SymbolFocusView: React.FC<SymbolFocusViewProps> = ({
         if (!isMounted) return;
         try {
           const payload = JSON.parse((ev as MessageEvent).data) as {
+            ticker?: MarketTicker | null;
             orderBook?: OrderBookSnapshot | null;
             trades?: Trade[];
             walls?: DetectedWall[];
             candles?: Candle[];
           };
+          if (payload.ticker) setTicker(payload.ticker);
           if (payload.orderBook !== undefined) setOrderBook(payload.orderBook);
           if (payload.trades !== undefined) setTrades(payload.trades);
           if (payload.walls !== undefined) setSymbolWalls(payload.walls);
@@ -109,6 +111,35 @@ export const SymbolFocusView: React.FC<SymbolFocusViewProps> = ({
     }
   }, [allTickers, symbol, exchange, marketType]);
 
+  // Keep Focus LAST PRICE synchronized with whichever live feed is newest (ticker, trade, or L2 mid-price)
+  // so the header NEVER freezes on a stale trade when the L2 Order Book is actively moving.
+  const syncedTicker = useMemo<MarketTicker | null>(() => {
+    if (!ticker) return null;
+    let bestPrice = ticker.lastPrice;
+    let bestTs = ticker.timestamp || 0;
+
+    const latestTrade = trades[0];
+    if (latestTrade && latestTrade.price > 0 && latestTrade.timestamp > bestTs) {
+      bestPrice = latestTrade.price;
+      bestTs = latestTrade.timestamp;
+    }
+
+    if (
+      orderBook &&
+      orderBook.timestamp > bestTs + 1000 &&
+      orderBook.bids[0]?.price > 0 &&
+      orderBook.asks[0]?.price > 0
+    ) {
+      bestPrice = (orderBook.bids[0].price + orderBook.asks[0].price) / 2;
+      bestTs = orderBook.timestamp;
+    }
+
+    if (bestPrice !== ticker.lastPrice || bestTs !== ticker.timestamp) {
+      return { ...ticker, lastPrice: bestPrice, timestamp: bestTs };
+    }
+    return ticker;
+  }, [ticker, trades, orderBook]);
+
   const wallPriceSet = useMemo(() => new Set(symbolWalls.map((w) => w.price)), [symbolWalls]);
 
   const handleToggleWatchlist = useCallback(() => {
@@ -122,7 +153,7 @@ export const SymbolFocusView: React.FC<SymbolFocusViewProps> = ({
           symbol={symbol}
           exchange={exchange}
           marketType={marketType}
-          ticker={ticker}
+          ticker={syncedTicker}
           isWatchlisted={isWatchlisted}
           onBack={onBack}
           onToggleWatchlist={handleToggleWatchlist}
@@ -143,7 +174,7 @@ export const SymbolFocusView: React.FC<SymbolFocusViewProps> = ({
               candles={candles}
               symbolWalls={symbolWalls}
               chartTimeframe={chartTimeframe}
-              ticker={ticker}
+              ticker={syncedTicker}
               onChangeTimeframe={setChartTimeframe}
             />
           </div>
@@ -196,14 +227,14 @@ export const SymbolFocusView: React.FC<SymbolFocusViewProps> = ({
             </div>
             <div className="flex-1 overflow-y-auto min-h-0">
               {bottomTab === 'walls' && <ActiveWallsPanel symbol={symbol} walls={symbolWalls} />}
-              {bottomTab === 'depth' && <DepthChart orderBook={orderBook} ticker={ticker} symbol={symbol} />}
+              {bottomTab === 'depth' && <DepthChart orderBook={orderBook} ticker={syncedTicker} symbol={symbol} />}
               {bottomTab === 'alerts' && <SymbolAlertsPanel symbol={symbol} alertTriggers={alertTriggers} />}
             </div>
           </div>
         </div>
 
         <div className="lg:col-span-4 flex flex-col bg-card overflow-hidden min-h-0">
-          <OrderBookL2 orderBook={orderBook} ticker={ticker} wallPriceSet={wallPriceSet} />
+          <OrderBookL2 orderBook={orderBook} ticker={syncedTicker} wallPriceSet={wallPriceSet} />
           <TradeTape trades={trades} />
         </div>
       </div>

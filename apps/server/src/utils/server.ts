@@ -7,6 +7,8 @@ import { seedAdmin } from '../services/auth/AdminSeeder.js';
 import { AuthService } from '../services/auth/AuthService.js';
 import { SSEManager } from '../services/realtime/sseManager.js';
 import { MarketStateService } from '../services/market-data/MarketStateService.js';
+import { LiquidationFeedService } from '../services/market-data/LiquidationFeedService.js';
+import { WhaleTracerService } from '../services/market-data/WhaleTracerService.js';
 import { WallEngine } from '../services/wall-engine/WallEngine.js';
 import { AlertEngine } from '../services/alert-engine/AlertEngine.js';
 import { ConnectorManager } from '../services/connectors/ConnectorManager.js';
@@ -64,6 +66,7 @@ function wireDomainEvents(): NodeJS.Timeout[] {
   });
 
   connectorManager.onTrade((trade) => {
+    wallEngine.processTrade(trade);
     marketState.addTrade(trade).catch((err) => console.error('[Trade] Error:', err));
   });
 
@@ -87,6 +90,11 @@ function wireDomainEvents(): NodeJS.Timeout[] {
       sseManager.broadcastAll('alert_trigger', trigger);
     }
   });
+
+  LiquidationFeedService.getInstance().onLiquidation((ev) => {
+    sseManager.broadcastAll('liquidation', ev);
+  });
+  WhaleTracerService.getInstance().startWhaleBadgeScanner();
 
   if (process.env.NODE_ENV === 'production' && !process.env.METRICS_TOKEN) {
     console.warn('[Config] METRICS_TOKEN is not set in production — /api/metrics is publicly readable.');
@@ -142,19 +150,21 @@ function wireDomainEvents(): NodeJS.Timeout[] {
       } finally {
         broadcastingTickers = false;
       }
-    }, 300),
+    }, 150),
   );
 
+  // Periodic wall reconciliation snapshot every 30s (scoped per client exchange/marketType).
+  // Real-time wall transitions already stream instantly via `wall_event`.
   timers.push(
     setInterval(() => {
       if (sseManager.getActiveClientCount() === 0) return;
       try {
         const activeWalls = wallEngine.getActiveWalls();
-        sseManager.broadcastAll('walls_snapshot', activeWalls);
+        sseManager.broadcastWallsSnapshot(activeWalls);
       } catch (err) {
         console.error('[SSE] Broadcast walls error:', err);
       }
-    }, 5000),
+    }, 30_000),
   );
 
   timers.push(

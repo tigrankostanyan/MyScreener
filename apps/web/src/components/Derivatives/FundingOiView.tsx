@@ -42,7 +42,7 @@ export const FundingOiView: React.FC<FundingOiViewProps> = React.memo(({
 }) => {
   const { t: i18n } = useI18n();
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedExchange, setSelectedExchange] = useState<ExchangeId | 'ALL'>('ALL');
+  const [selectedExchange, setSelectedExchange] = useState<ExchangeId | 'ALL'>('BINANCE');
   const [oiTimeframe, setOiTimeframe] = useState<Timeframe>('1h');
   const [presetMode, setPresetMode] = useState<PresetMode>('ALL');
   const [fundingMin, setFundingMin] = useState('');
@@ -64,6 +64,7 @@ export const FundingOiView: React.FC<FundingOiViewProps> = React.memo(({
       deferredTickers.filter(
         (t) =>
           t.marketType === 'FUTURES' &&
+          (t.volumeUsd ?? 0) >= 1_000_000 &&
           (t.fundingRate !== undefined || t.openInterest !== undefined) &&
           !isSymbolBlacklisted(t, blacklist),
       ),

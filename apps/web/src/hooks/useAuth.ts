@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { ApiError, fetchCurrentUser, logout } from '@/lib/api';
+import { fetchCurrentUser, fetchSession, logout } from '@/lib/api';
 import type { UserProfile, TrialInfo, SubscriptionStatus, SubscriptionPlanId } from '@/types/index';
 
 export interface UseAuthResult {
@@ -25,9 +25,21 @@ export function useAuth(): UseAuthResult {
 
   useEffect(() => {
     let active = true;
-    fetchCurrentUser()
+    fetchSession()
+      .then((session) => {
+        if (!active) return null;
+        if (!session.authenticated || !session.user) {
+          setUser(null);
+          setTrial(null);
+          setSubscriptionStatus(null);
+          setSubscriptionPlan(null);
+          setIsAuthenticated(false);
+          return null;
+        }
+        return fetchCurrentUser();
+      })
       .then((data) => {
-        if (!active) return;
+        if (!active || !data) return;
         setUser(data.user);
         setTrial(data.trial);
         setSubscriptionStatus((data.subscription?.status as SubscriptionStatus) ?? null);

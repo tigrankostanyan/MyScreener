@@ -15,6 +15,7 @@ interface SSEClient {
   connectedAt: number;
   lastActiveAt: number;
   allowedExchanges?: string[];
+  marketType?: MarketType;
   supportsDelta: boolean;
   needsFullSnapshot: boolean;
 }
@@ -44,7 +45,11 @@ function buildTickerFingerprint(t: MarketTicker): string {
   const oi = t.oiChangesByTimeframe;
   const oi1h = oi?.['1h'] !== undefined ? Math.round(oi['1h'] * 100) : '';
   const spread = t.spreadPercent !== undefined ? Math.round(t.spreadPercent * 1000) : '';
-  return `${t.lastPrice}|${pct}|${volBucket}|${fr}|${ch5s}|${ch15s}|${ch30s}|${ch1m}|${ch5m}|${ch15m}|${ch30m}|${ch1h}|${ch4h}|${vol5m}|${vol1h}|${oi1h}|${spread}|${t.dataFreshness ?? ''}`;
+  const natr = t.natr !== undefined ? Math.round(t.natr * 100) : '';
+  const btcCorr = t.btcCorrelation !== undefined ? Math.round(t.btcCorrelation * 100) : '';
+  const liq5m = t.liquidationVol5mUsd ? Math.round(t.liquidationVol5mUsd / 1000) : '';
+  const whale = t.whaleActivity ? `${t.whaleActivity.dominantSide}:${Math.round(t.whaleActivity.maxTradeUsd / 1000)}` : '';
+  return `${t.lastPrice}|${pct}|${volBucket}|${fr}|${ch5s}|${ch15s}|${ch30s}|${ch1m}|${ch5m}|${ch15m}|${ch30m}|${ch1h}|${ch4h}|${vol5m}|${vol1h}|${oi1h}|${spread}|${natr}|${btcCorr}|${liq5m}|${whale}|${t.dataFreshness ?? ''}`;
 }
 
 const MAX_SSE_BUFFER_BYTES = 16 * 1024 * 1024;
@@ -75,7 +80,8 @@ export class SSEManager {
     res: Response,
     allowedExchanges?: string[],
     supportsDelta = false,
-    skipSnapshot = false
+    skipSnapshot = false,
+    marketType?: MarketType
   ): boolean {
     if (this.clients.size >= this.maxTotalConnections) {
       res.status(503).json({
@@ -116,6 +122,7 @@ export class SSEManager {
       connectedAt: Date.now(),
       lastActiveAt: Date.now(),
       allowedExchanges,
+      marketType,
       supportsDelta,
       needsFullSnapshot: supportsDelta && !skipSnapshot,
     };
@@ -225,11 +232,16 @@ export class SSEManager {
     for (const [id, client] of this.clients.entries()) {
       if (!client.supportsDelta || client.needsFullSnapshot) continue;
       try {
-        const groupKey = client.allowedExchanges ? [...client.allowedExchanges].sort().join(',') : '__ALL__';
+        const exKey = client.allowedExchanges ? [...client.allowedExchanges].sort().join(',') : '__ALL__';
+        const groupKey = client.marketType ? `${exKey}|${client.marketType}` : exKey;
         if (!deltaCache.has(groupKey)) {
-          const candidates = client.allowedExchanges
+          let candidates = client.allowedExchanges
             ? client.allowedExchanges.flatMap((ex) => groupedDirty.get(ex) ?? [])
             : dirtyTickers;
+          if (client.marketType) {
+            const mt = client.marketType;
+            candidates = candidates.filter((t) => t.marketType === mt);
+          }
           if (candidates.length === 0) {
             deltaCache.set(groupKey, null);
           } else {
@@ -261,6 +273,44 @@ export class SSEManager {
         } else {
           client.lastActiveAt = Date.now();
         }
+      } catch {
+        toRemove.push(id);
+      }
+    }
+
+    for (const id of toRemove) {
+      this.removeClient(id);
+    }
+  }
+
+  /**
+   * Scoped walls_snapshot broadcast: filters walls per client's exchange & marketType scope
+   * so clients on BINANCE:FUTURES receive ~30-60 walls instead of 1,200+ (~1MB uncompressed).
+   */
+  public broadcastWallsSnapshot(allWalls: Array<{ exchange: string; marketType: string }>): void {
+    if (this.clients.size === 0) return;
+    const payloadCache = new Map<string, string>();
+    const toRemove: string[] = [];
+
+    for (const [id, client] of this.clients.entries()) {
+      try {
+        const exKey = client.allowedExchanges ? [...client.allowedExchanges].sort().join(',') : '__ALL__';
+        const groupKey = client.marketType ? `${exKey}|${client.marketType}` : exKey;
+        let payload = payloadCache.get(groupKey);
+        if (!payload) {
+          let filtered = allWalls;
+          if (client.allowedExchanges) {
+            const exSet = new Set(client.allowedExchanges);
+            filtered = filtered.filter((w) => exSet.has(w.exchange));
+          }
+          if (client.marketType) {
+            const mt = client.marketType;
+            filtered = filtered.filter((w) => w.marketType === mt);
+          }
+          payload = `event: walls_snapshot\ndata: ${JSON.stringify(filtered)}\n\n`;
+          payloadCache.set(groupKey, payload);
+        }
+        this.writeOrDrop(client, payload, toRemove);
       } catch {
         toRemove.push(id);
       }

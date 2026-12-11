@@ -1,9 +1,59 @@
 import { CandleData, ExchangeId, MarketTicker, MarketType, OrderBookSnapshot, ScreenerFilters, Trade } from '../../types/index.js';
 import { blacklistRepo } from '../../repositories/index.js';
 import { CandleEngine } from './CandleEngine.js';
+import { WhaleTracerService } from './WhaleTracerService.js';
 import { config } from '../../config/index.js';
 import { isDbReady } from '../../utils/db.js';
 import { parseSymbolPair } from '../../utils/symbolParser.js';
+
+const TRADE_BUFFER_CAPACITY = 5000;
+const TRADE_BUFFER_MAX_AGE_MS = 5 * 60 * 1000; // 5 minutes
+
+/**
+ * O(1) circular ring buffer for high-frequency trade ingestion.
+ * Avoids O(N) Array.prototype.unshift() shifts on every incoming trade
+ * and retains enough history (5,000 trades / 5 min) for liquid pairs like BTC.
+ */
+class TradeRingBuffer {
+  private buffer: Array<Trade | undefined>;
+  private head = 0; // next write index
+  private count = 0;
+  private readonly capacity: number;
+
+  constructor(capacity = TRADE_BUFFER_CAPACITY) {
+    this.capacity = capacity;
+    this.buffer = new Array<Trade | undefined>(capacity);
+  }
+
+  public push(trade: Trade): void {
+    this.buffer[this.head] = trade;
+    this.head = (this.head + 1) % this.capacity;
+    if (this.count < this.capacity) {
+      this.count++;
+    }
+  }
+
+  /**
+   * Return trades newest-first, optionally filtered by a minimum timestamp or max count.
+   */
+  public toArray(limit = this.count, sinceMs?: number): Trade[] {
+    const out: Trade[] = [];
+    const maxItems = Math.min(limit, this.count);
+    const cutoff = sinceMs ?? (Date.now() - TRADE_BUFFER_MAX_AGE_MS);
+    for (let i = 0; i < maxItems; i++) {
+      const idx = (this.head - 1 - i + this.capacity) % this.capacity;
+      const item = this.buffer[idx];
+      if (!item) break;
+      if (item.timestamp < cutoff) break;
+      out.push(item);
+    }
+    return out;
+  }
+
+  public size(): number {
+    return this.count;
+  }
+}
 
 export class MarketStateService {
   private static instance: MarketStateService;
@@ -14,7 +64,7 @@ export class MarketStateService {
   private tradeKeys = new Set<string>();
   private tickersCache = new Map<string, MarketTicker>();
   private orderBooksCache = new Map<string, OrderBookSnapshot>();
-  private tradesCache = new Map<string, Trade[]>();
+  private tradesCache = new Map<string, TradeRingBuffer>();
   private symbolPairCache = new Map<string, { baseAsset: string; quoteAsset: string }>();
   private derivedAtMap = new Map<string, { slowAt: number; mediumAt: number }>();
 
@@ -42,7 +92,7 @@ export class MarketStateService {
   }
 
   public async updateTicker(ticker: MarketTicker): Promise<void> {
-    if (await this.isBlacklisted(ticker.symbol, ticker.exchange, ticker.category)) {
+    if (this.isBlacklistedFast(ticker.symbol, ticker.exchange, ticker.category)) {
       return;
     }
 
@@ -70,6 +120,16 @@ export class MarketStateService {
       ticker.openInterest
     );
 
+    if (!ticker.changesByTimeframe || Object.keys(ticker.changesByTimeframe).length === 0) {
+      ticker.changesByTimeframe = this.candleEngine.computeTimeframeChanges(
+        ticker.exchange,
+        ticker.marketType,
+        ticker.symbol,
+        ticker.lastPrice,
+        ticker.percentageChange,
+      );
+    }
+
     if (ticker.spreadPercent === undefined) {
       const ob = this.orderBooksCache.get(key);
       if (ob && ob.spreadPercent > 0) {
@@ -80,15 +140,17 @@ export class MarketStateService {
     const derivedAt = this.derivedAtMap.get(key);
     const now = ticker.timestamp || Date.now();
     const reuseSlowDerived = Boolean(prevTicker && derivedAt && now - derivedAt.slowAt < 15_000);
-    const reuseMediumDerived = Boolean(prevTicker && derivedAt && now - derivedAt.mediumAt < 5_000);
+    const reuseMediumDerived = Boolean(prevTicker && derivedAt && now - derivedAt.mediumAt < 1_500);
 
-    if (ticker.ma20Distance === undefined) {
+    if (ticker.ma20Distance === undefined || ticker.natr === undefined) {
       if (reuseSlowDerived) {
         if (prevTicker?.ma20Distance !== undefined) ticker.ma20Distance = prevTicker.ma20Distance;
         if (ticker.ma50Distance === undefined) ticker.ma50Distance = prevTicker?.ma50Distance;
         if (ticker.ma200Distance === undefined) ticker.ma200Distance = prevTicker?.ma200Distance;
         if (ticker.rsi === undefined) ticker.rsi = prevTicker?.rsi;
         if (ticker.atr === undefined) ticker.atr = prevTicker?.atr;
+        if (ticker.natr === undefined) ticker.natr = prevTicker?.natr;
+        if (ticker.btcCorrelation === undefined) ticker.btcCorrelation = prevTicker?.btcCorrelation;
         if (ticker.bbWidth === undefined) ticker.bbWidth = prevTicker?.bbWidth;
         if (ticker.macd === undefined) ticker.macd = prevTicker?.macd;
       } else {
@@ -103,6 +165,8 @@ export class MarketStateService {
         if (ticker.ma200Distance === undefined && ind.ma200Distance !== undefined) ticker.ma200Distance = ind.ma200Distance;
         if (ticker.rsi === undefined && ind.rsi !== undefined) ticker.rsi = ind.rsi;
         if (ticker.atr === undefined && ind.atr !== undefined) ticker.atr = ind.atr;
+        if (ticker.natr === undefined && ind.natr !== undefined) ticker.natr = ind.natr;
+        if (ticker.btcCorrelation === undefined && ind.btcCorrelation !== undefined) ticker.btcCorrelation = ind.btcCorrelation;
         if (ticker.bbWidth === undefined && ind.bbWidth !== undefined) ticker.bbWidth = ind.bbWidth;
         if (ticker.macd === undefined && ind.macd !== undefined) ticker.macd = ind.macd;
       }
@@ -158,6 +222,17 @@ export class MarketStateService {
       });
     }
 
+    // Guard against malformed / unscaled funding rates (> ±5% per interval is an exchange API outlier).
+    if (ticker.fundingRate !== undefined && (!Number.isFinite(ticker.fundingRate) || Math.abs(ticker.fundingRate) > 0.05)) {
+      ticker.fundingRate = undefined;
+    }
+
+    if (ticker.category === 'CRYPTO' && ticker.baseAsset) {
+      const whale = WhaleTracerService.getInstance().getWhaleActivity(ticker.baseAsset);
+      if (whale) ticker.whaleActivity = whale;
+    }
+
+    if (this.derivedAtMap.size > 60_000) this.derivedAtMap.clear();
     ticker.dataFreshness = 'LIVE';
     ticker.isLive = true;
     this.tickerKeys.add(key);
@@ -192,13 +267,12 @@ export class MarketStateService {
     const key = this.getKey(trade.exchange, trade.marketType, trade.symbol);
     this.tradeKeys.add(key);
 
-    let list = this.tradesCache.get(key);
-    if (!list) {
-      list = [];
-      this.tradesCache.set(key, list);
+    let ring = this.tradesCache.get(key);
+    if (!ring) {
+      ring = new TradeRingBuffer(TRADE_BUFFER_CAPACITY);
+      this.tradesCache.set(key, ring);
     }
-    list.unshift(trade);
-    if (list.length > 300) list.length = 300;
+    ring.push(trade);
   }
 
   public invalidateBlacklistCache(): void {
@@ -228,6 +302,14 @@ export class MarketStateService {
         });
     }
     return this.blacklistRefreshInFlight;
+  }
+
+  private isBlacklistedFast(symbol?: string, exchange?: ExchangeId, category?: string): boolean {
+    if (isDbReady() && Date.now() - this.blacklistLoadedAt >= this.BLACKLIST_TTL_MS && !this.blacklistRefreshInFlight) {
+      void this.getCachedBlacklist();
+    }
+    if (this.blacklistCache.length === 0) return false;
+    return this.matchesBlacklist(this.blacklistCache, symbol, exchange, category);
   }
 
   public async isBlacklisted(symbol?: string, exchange?: ExchangeId, category?: string): Promise<boolean> {
@@ -319,14 +401,14 @@ export class MarketStateService {
     return cached;
   }
 
-  public async getTrades(exchange: ExchangeId, marketType: MarketType, symbol: string): Promise<Trade[]> {
+  public async getTrades(exchange: ExchangeId, marketType: MarketType, symbol: string, limit = 500, sinceMs?: number): Promise<Trade[]> {
     const key = this.getKey(exchange, marketType, symbol);
     const cached = this.tradesCache.get(key);
     if (!cached) {
       this.tradeKeys.delete(key);
       return [];
     }
-    return cached;
+    return cached.toArray(limit, sinceMs);
   }
 
   public getCandles(exchange: ExchangeId, marketType: MarketType, symbol: string, count = 60, timeframe = '1h'): CandleData[] {

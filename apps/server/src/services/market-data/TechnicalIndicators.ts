@@ -22,7 +22,7 @@ export function calculateSMA(closes: number[], period: number): number | undefin
   if (!closes || closes.length < period || period <= 0) return undefined;
   const slice = closes.slice(-period);
   const sum = slice.reduce((acc, v) => acc + v, 0);
-  return +(sum / period).toFixed(4);
+  return sum / period;
 }
 
 export function calculateEMA(closes: number[], period: number): number | undefined {
@@ -32,7 +32,7 @@ export function calculateEMA(closes: number[], period: number): number | undefin
   for (let i = period; i < closes.length; i++) {
     ema = closes[i] * k + ema * (1 - k);
   }
-  return +ema.toFixed(4);
+  return ema;
 }
 
 export function calculateRSI(closes: number[], period = 14): number | undefined {
@@ -90,7 +90,44 @@ export function calculateATR(candles: CandleLike[], period = 14): number | undef
     atr = (atr * (period - 1) + trueRanges[i]) / period;
   }
 
-  return +atr.toFixed(4);
+  return atr;
+}
+
+export function calculateNATR(candles: CandleLike[], period = 14): number | undefined {
+  const atr = calculateATR(candles, period);
+  if (atr === undefined || !Number.isFinite(atr)) return undefined;
+  const lastClose = candles[candles.length - 1]?.close;
+  if (!lastClose || lastClose <= 0) return undefined;
+  return +((atr / lastClose) * 100).toFixed(2);
+}
+
+export function calculatePearsonCorrelation(seriesA: number[], seriesB: number[]): number | undefined {
+  const n = Math.min(seriesA.length, seriesB.length);
+  if (n < 10) return undefined;
+  const a = seriesA.slice(-n);
+  const b = seriesB.slice(-n);
+  let sumA = 0;
+  let sumB = 0;
+  for (let i = 0; i < n; i++) {
+    sumA += a[i];
+    sumB += b[i];
+  }
+  const meanA = sumA / n;
+  const meanB = sumB / n;
+  let cov = 0;
+  let varA = 0;
+  let varB = 0;
+  for (let i = 0; i < n; i++) {
+    const da = a[i] - meanA;
+    const db = b[i] - meanB;
+    cov += da * db;
+    varA += da * da;
+    varB += db * db;
+  }
+  const denom = Math.sqrt(varA * varB);
+  if (denom <= 1e-12) return undefined;
+  const r = Math.max(-1, Math.min(1, cov / denom));
+  return +r.toFixed(2);
 }
 
 export function calculateBollingerBands(closes: number[], period = 20, multiplier = 2): BollingerBandsResult | undefined {
@@ -102,9 +139,9 @@ export function calculateBollingerBands(closes: number[], period = 20, multiplie
   const variance = slice.reduce((acc, v) => acc + Math.pow(v - sma, 2), 0) / period;
   const stdDev = Math.sqrt(variance);
 
-  const upper = +(sma + multiplier * stdDev).toFixed(4);
-  const lower = +(sma - multiplier * stdDev).toFixed(4);
-  const middle = +sma.toFixed(4);
+  const upper = sma + multiplier * stdDev;
+  const lower = sma - multiplier * stdDev;
+  const middle = sma;
   const widthPercent = middle > 0 ? +(((upper - lower) / middle) * 100).toFixed(2) : 0;
 
   return { upper, middle, lower, widthPercent };
@@ -149,8 +186,8 @@ export function calculateMACD(
   const histogram = latestMacd - signal;
 
   return {
-    value: +latestMacd.toFixed(4),
-    signal: +signal.toFixed(4),
-    histogram: +histogram.toFixed(4)
+    value: latestMacd,
+    signal,
+    histogram
   };
 }

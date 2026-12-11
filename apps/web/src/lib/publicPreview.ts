@@ -6,6 +6,7 @@ export const PUBLIC_SCREENER_ROUTES = new Set([
   '/focus',
   '/walls',
   '/spikes',
+  '/liquidations',
   '/arbitrage',
   '/funding-oi',
   '/whales',

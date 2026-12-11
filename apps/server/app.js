@@ -2988,7 +2988,7 @@ function calculateSMA(closes, period) {
   if (!closes || closes.length < period || period <= 0) return void 0;
   const slice = closes.slice(-period);
   const sum = slice.reduce((acc, v) => acc + v, 0);
-  return +(sum / period).toFixed(4);
+  return sum / period;
 }
 function calculateRSI(closes, period = 14) {
   if (!closes || closes.length < period + 1) return void 0;
@@ -3032,7 +3032,42 @@ function calculateATR(candles, period = 14) {
   for (let i = period; i < trueRanges.length; i++) {
     atr = (atr * (period - 1) + trueRanges[i]) / period;
   }
-  return +atr.toFixed(4);
+  return atr;
+}
+function calculateNATR(candles, period = 14) {
+  const atr = calculateATR(candles, period);
+  if (atr === void 0 || !Number.isFinite(atr)) return void 0;
+  const lastClose = candles[candles.length - 1]?.close;
+  if (!lastClose || lastClose <= 0) return void 0;
+  return +(atr / lastClose * 100).toFixed(2);
+}
+function calculatePearsonCorrelation(seriesA, seriesB) {
+  const n = Math.min(seriesA.length, seriesB.length);
+  if (n < 10) return void 0;
+  const a = seriesA.slice(-n);
+  const b = seriesB.slice(-n);
+  let sumA = 0;
+  let sumB = 0;
+  for (let i = 0; i < n; i++) {
+    sumA += a[i];
+    sumB += b[i];
+  }
+  const meanA = sumA / n;
+  const meanB = sumB / n;
+  let cov = 0;
+  let varA = 0;
+  let varB = 0;
+  for (let i = 0; i < n; i++) {
+    const da = a[i] - meanA;
+    const db = b[i] - meanB;
+    cov += da * db;
+    varA += da * da;
+    varB += db * db;
+  }
+  const denom = Math.sqrt(varA * varB);
+  if (denom <= 1e-12) return void 0;
+  const r = Math.max(-1, Math.min(1, cov / denom));
+  return +r.toFixed(2);
 }
 function calculateBollingerBands(closes, period = 20, multiplier = 2) {
   if (!closes || closes.length < period) return void 0;
@@ -3040,9 +3075,9 @@ function calculateBollingerBands(closes, period = 20, multiplier = 2) {
   const sma = slice.reduce((acc, v) => acc + v, 0) / period;
   const variance = slice.reduce((acc, v) => acc + Math.pow(v - sma, 2), 0) / period;
   const stdDev = Math.sqrt(variance);
-  const upper = +(sma + multiplier * stdDev).toFixed(4);
-  const lower = +(sma - multiplier * stdDev).toFixed(4);
-  const middle = +sma.toFixed(4);
+  const upper = sma + multiplier * stdDev;
+  const lower = sma - multiplier * stdDev;
+  const middle = sma;
   const widthPercent = middle > 0 ? +((upper - lower) / middle * 100).toFixed(2) : 0;
   return { upper, middle, lower, widthPercent };
 }
@@ -3071,9 +3106,9 @@ function calculateMACD(closes, fastPeriod = 12, slowPeriod = 26, signalPeriod = 
   const latestMacd = macdLine[macdLine.length - 1];
   const histogram = latestMacd - signal;
   return {
-    value: +latestMacd.toFixed(4),
-    signal: +signal.toFixed(4),
-    histogram: +histogram.toFixed(4)
+    value: latestMacd,
+    signal,
+    histogram
   };
 }
 var init_TechnicalIndicators = __esm({
@@ -3290,7 +3325,7 @@ var init_CandleEngine = __esm({
           const alphaSym = marketType === "SPOT" ? this.binanceAlphaSymbols.get(upperSym) : void 0;
           if (alphaSym) {
             const url2 = `https://www.binance.com/bapi/defi/v1/public/alpha-trade/klines?symbol=${encodeURIComponent(alphaSym)}&interval=${tf}&limit=${limit}`;
-            const res2 = await fetch(url2, { signal: AbortSignal.timeout(15e3) });
+            const res2 = await fetch(url2, { signal: AbortSignal.timeout(5e3) });
             if (res2.ok) {
               const json = await res2.json();
               const raw = Array.isArray(json?.data) ? json.data : [];
@@ -3307,7 +3342,7 @@ var init_CandleEngine = __esm({
           }
           const baseUrl = marketType === "FUTURES" ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines";
           const url = `${baseUrl}?symbol=${encodeURIComponent(upperSym)}&interval=${tf}&limit=${limit}`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
           if (res.ok) {
             const raw = await res.json();
             if (Array.isArray(raw)) {
@@ -3328,7 +3363,7 @@ var init_CandleEngine = __esm({
           const interval = bybitMap[tf] || "60";
           const category = marketType === "FUTURES" ? "linear" : "spot";
           const url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
           if (res.ok) {
             const json = await res.json();
             if (json.retCode === 0 && Array.isArray(json.result?.list)) {
@@ -3357,7 +3392,7 @@ var init_CandleEngine = __esm({
             instId = marketType === "FUTURES" ? `${base}-USDT-SWAP` : `${base}-USDT`;
           }
           const url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=${bar}&limit=100`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
           if (res.ok) {
             const json = await res.json();
             if (json.code === "0" && Array.isArray(json.data)) {
@@ -3379,7 +3414,7 @@ var init_CandleEngine = __esm({
             const interval2 = mexcFutMap[tf] || "Min60";
             const pair = upperSym.includes("_") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}_USDT` : upperSym;
             const url2 = `https://contract.mexc.com/api/v1/contract/kline/${encodeURIComponent(pair)}?interval=${interval2}`;
-            const res2 = await fetch(url2, { signal: AbortSignal.timeout(15e3) });
+            const res2 = await fetch(url2, { signal: AbortSignal.timeout(5e3) });
             if (res2.ok) {
               const json = await res2.json();
               const d = json?.data;
@@ -3405,7 +3440,7 @@ var init_CandleEngine = __esm({
           const mexcSpotMap = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "60m", "4h": "4h", "1d": "1d" };
           const interval = mexcSpotMap[tf] || "60m";
           const url = `https://api.mexc.com/api/v3/klines?symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
           if (res.ok) {
             const raw = await res.json();
             if (Array.isArray(raw)) {
@@ -3424,7 +3459,7 @@ var init_CandleEngine = __esm({
         if (exchange === "GATE") {
           const pair = upperSym.includes("_") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}_USDT` : upperSym;
           const url = marketType === "FUTURES" ? `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${encodeURIComponent(pair)}&interval=${tf}&limit=100` : `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
           if (res.ok) {
             const raw = await res.json();
             if (Array.isArray(raw)) {
@@ -3453,7 +3488,7 @@ var init_CandleEngine = __esm({
           const bitgetFutMap = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H", "1d": "1D" };
           const bitgetSpotMap = { "1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "4h": "4h", "1d": "1day" };
           const url = marketType === "FUTURES" ? `https://api.bitget.com/api/v2/mix/market/candles?symbol=${encodeURIComponent(upperSym)}&productType=USDT-FUTURES&granularity=${bitgetFutMap[tf] || "1H"}&limit=100` : `https://api.bitget.com/api/v2/spot/market/candles?symbol=${encodeURIComponent(upperSym)}&granularity=${bitgetSpotMap[tf] || "1h"}&limit=100`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
           if (res.ok) {
             const json = await res.json();
             if (json.code === "00000" && Array.isArray(json.data)) {
@@ -3473,7 +3508,7 @@ var init_CandleEngine = __esm({
           const kucoinMap = { "1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1hour", "4h": "4hour", "1d": "1day" };
           const pair = upperSym.includes("-") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}-USDT` : upperSym;
           const url = `https://api.kucoin.com/api/v1/market/candles?type=${kucoinMap[tf] || "1hour"}&symbol=${encodeURIComponent(pair)}`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
           if (res.ok) {
             const json = await res.json();
             if (json.code === "200000" && Array.isArray(json.data)) {
@@ -3543,7 +3578,7 @@ var init_CandleEngine = __esm({
         if (exchange === "BINGX") {
           const pair = upperSym.includes("-") ? upperSym : upperSym.endsWith("USDT") ? `${upperSym.slice(0, -4)}-USDT` : upperSym;
           const url = marketType === "FUTURES" ? `https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100` : `https://open-api.bingx.com/openApi/spot/v2/market/kline?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
-          const res = await fetch(url, { signal: AbortSignal.timeout(15e3) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(5e3) });
           if (res.ok) {
             const json = await res.json();
             const list = Array.isArray(json?.data) ? json.data : [];
@@ -3707,11 +3742,14 @@ var init_CandleEngine = __esm({
         const intervalMs = 60 * 60 * 1e3;
         const candleBucket = Math.floor(timestamp / intervalMs) * intervalMs;
         const lastCandle = candles[candles.length - 1];
+        const baseVolDelta = tickVolDelta > 0 && price > 0 ? tickVolDelta / price : 0;
         if (lastCandle && lastCandle.time === candleBucket) {
           lastCandle.high = Math.max(lastCandle.high, price);
           lastCandle.low = Math.min(lastCandle.low, price);
           lastCandle.close = price;
-          lastCandle.volume = (lastCandle.volume || 0) + volume;
+          if (baseVolDelta > 0) {
+            lastCandle.volume = (lastCandle.volume || 0) + baseVolDelta;
+          }
         } else if (!lastCandle || timestamp > lastCandle.time) {
           candles.push({
             time: candleBucket,
@@ -3719,7 +3757,7 @@ var init_CandleEngine = __esm({
             high: price,
             low: price,
             close: price,
-            volume
+            volume: baseVolDelta
           });
           if (candles.length > 250) candles.shift();
         }
@@ -3814,12 +3852,114 @@ var init_CandleEngine = __esm({
         if (!isFinite(high) || !isFinite(low)) return null;
         return { high, low };
       }
+      aggregateMinuteBars(bars, stepMinutes) {
+        const stepMs = stepMinutes * 6e4;
+        const out = [];
+        for (let i = 0; i < bars.length; i++) {
+          const b = bars[i];
+          const bucket = Math.floor(b.time / stepMs) * stepMs;
+          const last = out[out.length - 1];
+          if (last && last.time === bucket) {
+            if (b.high > last.high) last.high = b.high;
+            if (b.low < last.low) last.low = b.low;
+            last.close = b.close;
+            last.quoteVolume += b.quoteVolume;
+          } else {
+            out.push({
+              time: bucket,
+              open: b.open,
+              high: b.high,
+              low: b.low,
+              close: b.close,
+              quoteVolume: b.quoteVolume
+            });
+          }
+        }
+        return out;
+      }
+      computeBtcCorrelation(key, symbol) {
+        const upper = symbol.toUpperCase();
+        if (upper === "BTCUSDT" || upper === "BTCUSDC" || upper === "BTC-USDT" || upper === "BTC-USDT-SWAP" || upper === "BTC") {
+          return 1;
+        }
+        const btcKey = "BINANCE:FUTURES:BTCUSDT";
+        const btcBars = this.minuteBarsStore.get(btcKey);
+        const symBars = this.minuteBarsStore.get(key);
+        if (btcBars && btcBars.length >= 16 && symBars && symBars.length >= 16) {
+          const btcByTime = /* @__PURE__ */ new Map();
+          const btcStart = Math.max(0, btcBars.length - 65);
+          for (let i = btcStart + 1; i < btcBars.length; i++) {
+            const prev = btcBars[i - 1].close;
+            const curr = btcBars[i].close;
+            if (prev > 0 && curr > 0) {
+              btcByTime.set(btcBars[i].time, (curr - prev) / prev);
+            }
+          }
+          const symRet = [];
+          const btcRet = [];
+          const symStart = Math.max(0, symBars.length - 65);
+          for (let i = symStart + 1; i < symBars.length; i++) {
+            const br = btcByTime.get(symBars[i].time);
+            if (br === void 0) continue;
+            const prev = symBars[i - 1].close;
+            const curr = symBars[i].close;
+            if (prev > 0 && curr > 0) {
+              symRet.push((curr - prev) / prev);
+              btcRet.push(br);
+            }
+          }
+          if (symRet.length >= 12) {
+            return calculatePearsonCorrelation(symRet, btcRet);
+          }
+        }
+        const btcCandles = this.candleStore.get(btcKey);
+        const symCandles = this.candleStore.get(key);
+        if (btcCandles && btcCandles.length >= 16 && symCandles && symCandles.length >= 16) {
+          const btcByTime = /* @__PURE__ */ new Map();
+          const btcStart = Math.max(0, btcCandles.length - 48);
+          for (let i = btcStart + 1; i < btcCandles.length; i++) {
+            const prev = btcCandles[i - 1].close;
+            const curr = btcCandles[i].close;
+            if (prev > 0 && curr > 0) {
+              btcByTime.set(btcCandles[i].time, (curr - prev) / prev);
+            }
+          }
+          const symRet = [];
+          const btcRet = [];
+          const symStart = Math.max(0, symCandles.length - 48);
+          for (let i = symStart + 1; i < symCandles.length; i++) {
+            const br = btcByTime.get(symCandles[i].time);
+            if (br === void 0) continue;
+            const prev = symCandles[i - 1].close;
+            const curr = symCandles[i].close;
+            if (prev > 0 && curr > 0) {
+              symRet.push((curr - prev) / prev);
+              btcRet.push(br);
+            }
+          }
+          if (symRet.length >= 12) {
+            return calculatePearsonCorrelation(symRet, btcRet);
+          }
+        }
+        return void 0;
+      }
       computeIndicators(exchange, marketType, symbol, currentPrice) {
         const key = this.getKey(exchange, marketType, symbol);
         const candles = this.candleStore.get(key);
+        const minuteBars = this.minuteBarsStore.get(key);
+        let natr;
+        if (minuteBars && minuteBars.length >= 75) {
+          const bars5m = this.aggregateMinuteBars(minuteBars, 5);
+          if (bars5m.length >= 15) {
+            natr = calculateNATR(bars5m, 14);
+          }
+        }
+        const btcCorrelation = this.computeBtcCorrelation(key, symbol);
         if (!candles || candles.length === 0) {
           const history = this.priceHistoryStore.get(key);
-          if (!history || history.length < 20) return {};
+          if (!history || history.length < 20) {
+            return natr !== void 0 || btcCorrelation !== void 0 ? { natr, btcCorrelation } : {};
+          }
           const closes2 = history.map((p) => p.price);
           closes2[closes2.length - 1] = currentPrice;
           const ma202 = calculateSMA(closes2, 20);
@@ -3827,6 +3967,8 @@ var init_CandleEngine = __esm({
           const ma2002 = calculateSMA(closes2, 200);
           return {
             rsi: calculateRSI(closes2, 14),
+            natr,
+            btcCorrelation,
             ma20Distance: ma202 !== void 0 && ma202 > 0 ? +((currentPrice - ma202) / ma202 * 100).toFixed(2) : void 0,
             ma50Distance: ma502 !== void 0 && ma502 > 0 ? +((currentPrice - ma502) / ma502 * 100).toFixed(2) : void 0,
             ma200Distance: ma2002 !== void 0 && ma2002 > 0 ? +((currentPrice - ma2002) / ma2002 * 100).toFixed(2) : void 0
@@ -3849,6 +3991,8 @@ var init_CandleEngine = __esm({
         return {
           rsi,
           atr,
+          natr,
+          btcCorrelation,
           bbWidth: bb?.widthPercent,
           ma20Distance,
           ma50Distance,
@@ -3863,6 +4007,26 @@ var init_CandleEngine = __esm({
         const now = Date.now();
         const getExactChange = (ms) => {
           const targetTime = now - ms;
+          if (history && history.length >= 2) {
+            const oldest = history[0];
+            const maxAllowedSkewMs = Math.min(Math.max(1e4, ms * 0.1), 6e4);
+            if (oldest.time <= targetTime + maxAllowedSkewMs) {
+              let lo = 0;
+              let hi = history.length - 1;
+              while (lo < hi) {
+                const mid = lo + hi >> 1;
+                if (history[mid].time < targetTime) lo = mid + 1;
+                else hi = mid;
+              }
+              let closest = history[lo];
+              if (lo > 0 && Math.abs(history[lo - 1].time - targetTime) <= Math.abs(closest.time - targetTime)) {
+                closest = history[lo - 1];
+              }
+              if (closest && closest.price > 0 && Math.abs(closest.time - targetTime) <= maxAllowedSkewMs) {
+                return +((currentPrice - closest.price) / closest.price * 100).toFixed(2);
+              }
+            }
+          }
           if (ms >= 6e4 && minuteBars && minuteBars.length >= 2) {
             const oldestBar = minuteBars[0];
             if (oldestBar.time <= targetTime + 6e4) {
@@ -3873,12 +4037,16 @@ var init_CandleEngine = __esm({
                 if (minuteBars[mid].time < targetTime) lo = mid + 1;
                 else hi = mid;
               }
-              let closestBar = minuteBars[lo];
-              if (lo > 0 && Math.abs(minuteBars[lo - 1].time - targetTime) <= Math.abs(closestBar.time - targetTime)) {
-                closestBar = minuteBars[lo - 1];
+              let bar = minuteBars[lo];
+              if (bar.time > targetTime && lo > 0) {
+                bar = minuteBars[lo - 1];
               }
-              if (closestBar && closestBar.open > 0) {
-                return +((currentPrice - closestBar.open) / closestBar.open * 100).toFixed(2);
+              if (bar && bar.open > 0 && bar.close > 0) {
+                const frac = Math.max(0, Math.min(1, (targetTime - bar.time) / 6e4));
+                const refPrice = bar.open + (bar.close - bar.open) * frac;
+                if (refPrice > 0) {
+                  return +((currentPrice - refPrice) / refPrice * 100).toFixed(2);
+                }
               }
             }
           }
@@ -4033,7 +4201,7 @@ var init_CandleEngine = __esm({
             }
           }
           if (!closest || !closest.openInterest || closest.openInterest <= 0) return void 0;
-          if (now - closest.time < ms * 0.5) return void 0;
+          if (now - closest.time < ms * 0.25) return void 0;
           return +((currentOi - closest.openInterest) / closest.openInterest * 100).toFixed(2);
         };
         return {
@@ -4069,6 +4237,277 @@ var init_CandleEngine = __esm({
           return out;
         }
         return void 0;
+      }
+    };
+  }
+});
+
+// src/services/market-data/WhaleTracerService.ts
+function normalizeCoin(symbol) {
+  return symbol.toUpperCase().replace(/[-_/]?(USDT|USDC|USD1|FDUSD|BUSD|USD|PERP|SWAP)$/g, "").replace(/[-_/]?(USDT|USDC|USD|PERP|SWAP)$/g, "").trim();
+}
+var HL_INFO_URL, WHALE_SCAN_COINS, WhaleTracerService;
+var init_WhaleTracerService = __esm({
+  "src/services/market-data/WhaleTracerService.ts"() {
+    HL_INFO_URL = "https://api.hyperliquid.xyz/info";
+    WHALE_SCAN_COINS = [
+      "BTC",
+      "ETH",
+      "SOL",
+      "XRP",
+      "DOGE",
+      "SUI",
+      "HYPE",
+      "WIF",
+      "PEPE",
+      "LINK",
+      "AVAX",
+      "AAVE",
+      "ENA",
+      "TAO",
+      "ARB",
+      "OP",
+      "APT",
+      "NEAR",
+      "INJ",
+      "ONDO",
+      "ADA",
+      "BNB",
+      "LTC",
+      "UNI",
+      "SEI",
+      "JUP",
+      "TIA",
+      "FET",
+      "RENDER",
+      "TRUMP"
+    ];
+    WhaleTracerService = class _WhaleTracerService {
+      constructor() {
+        this.whaleBadgeCache = /* @__PURE__ */ new Map();
+        this.scanTimer = null;
+        this.scanIndex = 0;
+      }
+      static getInstance() {
+        if (!_WhaleTracerService.instance) {
+          _WhaleTracerService.instance = new _WhaleTracerService();
+        }
+        return _WhaleTracerService.instance;
+      }
+      getWhaleActivity(baseAsset) {
+        if (!baseAsset) return void 0;
+        const clean = normalizeCoin(baseAsset).replace(/^(1000000|100000|10000|1000|100|1M)(?=[A-Z]{2,})/, "");
+        const entry = this.whaleBadgeCache.get(clean);
+        if (!entry) return void 0;
+        if (Date.now() - entry.lastTradeAt > 30 * 6e4) {
+          this.whaleBadgeCache.delete(clean);
+          return void 0;
+        }
+        return entry;
+      }
+      /**
+       * Gentle background scanner: checks 1 liquid coin every 2.5s on Hyperliquid on-chain perps
+       * for >= $50k fills in the last 15m so Screener rows display live Whale badges with zero latency.
+       */
+      startWhaleBadgeScanner() {
+        if (this.scanTimer) return;
+        const tick = async () => {
+          const coin = WHALE_SCAN_COINS[this.scanIndex % WHALE_SCAN_COINS.length];
+          this.scanIndex++;
+          try {
+            const res = await this.getWhaleTrades(coin, 25e3);
+            const cutoff = Date.now() - 30 * 6e4;
+            const recent = res.trades.filter((t) => t.time >= cutoff);
+            if (recent.length > 0) {
+              let buyUsd = 0;
+              let sellUsd = 0;
+              let maxTradeUsd = 0;
+              let lastTradeAt = 0;
+              for (const t of recent) {
+                if (t.side === "BUY") buyUsd += t.volumeUsd;
+                else sellUsd += t.volumeUsd;
+                if (t.volumeUsd > maxTradeUsd) maxTradeUsd = t.volumeUsd;
+                if (t.time > lastTradeAt) lastTradeAt = t.time;
+              }
+              this.whaleBadgeCache.set(coin, {
+                count: recent.length,
+                maxTradeUsd: Math.round(maxTradeUsd),
+                dominantSide: buyUsd >= sellUsd ? "BUY" : "SELL",
+                lastTradeAt
+              });
+            } else {
+              this.whaleBadgeCache.delete(coin);
+            }
+          } catch {
+          }
+        };
+        void tick();
+        this.scanTimer = setInterval(() => void tick(), 2500);
+        if (this.scanTimer.unref) this.scanTimer.unref();
+      }
+      async getWhaleTrades(symbol, minVolumeUsd = 1e4) {
+        const baseCoin = normalizeCoin(symbol).replace(/^(1000000|100000|10000|1000|100|1M)(?=[A-Z]{2,})/, "");
+        const candidates = baseCoin.startsWith("K") ? [baseCoin] : [baseCoin, `k${baseCoin}`];
+        let coin = baseCoin;
+        try {
+          let raw = [];
+          let lastStatus = 200;
+          for (const candidate of candidates) {
+            const res = await fetch(HL_INFO_URL, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ type: "recentTrades", coin: candidate }),
+              signal: AbortSignal.timeout(6e3)
+            });
+            lastStatus = res.status;
+            if (!res.ok) continue;
+            const parsed = await res.json();
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              raw = parsed;
+              coin = candidate;
+              break;
+            }
+          }
+          if (raw.length === 0 && lastStatus !== 200) {
+            return { coin, trades: [], note: `On-chain feed returned HTTP ${lastStatus} for ${coin}` };
+          }
+          if (raw.length === 0) {
+            return {
+              coin,
+              trades: [],
+              note: `${coin} is not listed on Hyperliquid on-chain perps (CEX trades do not expose private user wallets).`
+            };
+          }
+          const trades = [];
+          for (const item of raw) {
+            const price = parseFloat(item.px || "0");
+            const size = parseFloat(item.sz || "0");
+            const volumeUsd = price * size;
+            if (!Number.isFinite(volumeUsd) || volumeUsd < minVolumeUsd) continue;
+            const side = item.side === "B" ? "BUY" : "SELL";
+            const users = Array.isArray(item.users) ? item.users : [];
+            const buyer = users[0];
+            const seller = users[1];
+            const aggressorWallet = side === "BUY" ? buyer : seller;
+            trades.push({
+              hash: item.hash || `${item.tid || item.time}`,
+              coin,
+              side,
+              price,
+              size,
+              volumeUsd: +volumeUsd.toFixed(2),
+              time: Number(item.time) || Date.now(),
+              buyer,
+              seller,
+              aggressorWallet,
+              source: "HYPERLIQUID"
+            });
+          }
+          trades.sort((a, b) => b.volumeUsd - a.volumeUsd);
+          return {
+            coin,
+            trades: trades.slice(0, 40),
+            note: trades.length === 0 ? `No recent on-chain trades above $${minVolumeUsd.toLocaleString()} for ${coin}. Try lowering the min volume threshold.` : void 0
+          };
+        } catch (err) {
+          return { coin, trades: [], note: `Could not reach on-chain whale feed: ${err?.message || "timeout"}` };
+        }
+      }
+      async traceWallet(address, coinRaw, referenceVolumeUsd = 1e4) {
+        const coin = normalizeCoin(coinRaw);
+        const [fillsRes, stateRes] = await Promise.allSettled([
+          fetch(HL_INFO_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ type: "userFills", user: address }),
+            signal: AbortSignal.timeout(7e3)
+          }).then((r) => r.ok ? r.json() : []),
+          fetch(HL_INFO_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ type: "clearinghouseState", user: address }),
+            signal: AbortSignal.timeout(7e3)
+          }).then((r) => r.ok ? r.json() : null)
+        ]);
+        const rawFills = fillsRes.status === "fulfilled" && Array.isArray(fillsRes.value) ? fillsRes.value : [];
+        const state = stateRes.status === "fulfilled" ? stateRes.value : null;
+        const threshold = Math.max(1e3, referenceVolumeUsd * 0.7);
+        let similarVolumeCount = 0;
+        let maxHistoricalFillUsd = 0;
+        let totalVol = 0;
+        const largeFills = [];
+        for (const f of rawFills) {
+          const px = parseFloat(f.px || "0");
+          const sz = parseFloat(f.sz || "0");
+          const vol = px * sz;
+          if (!Number.isFinite(vol) || vol <= 0) continue;
+          totalVol += vol;
+          if (vol > maxHistoricalFillUsd) maxHistoricalFillUsd = vol;
+          if (vol >= threshold) {
+            similarVolumeCount++;
+            largeFills.push({
+              coin: f.coin || coin,
+              side: f.dir || (f.side === "B" ? "Buy" : "Sell"),
+              price: px,
+              size: sz,
+              volumeUsd: +vol.toFixed(2),
+              closedPnl: parseFloat(f.closedPnl || "0"),
+              time: Number(f.time) || 0,
+              hash: f.hash || ""
+            });
+          }
+        }
+        const avgFillUsd = rawFills.length > 0 ? +(totalVol / rawFills.length).toFixed(2) : 0;
+        let openPosition;
+        const assetPositions = Array.isArray(state?.assetPositions) ? state.assetPositions : [];
+        for (const ap of assetPositions) {
+          const pos = ap?.position;
+          if (!pos) continue;
+          if (String(pos.coin || "").toUpperCase() === coin) {
+            const szi = parseFloat(pos.szi || "0");
+            if (szi !== 0) {
+              const posVal = Math.abs(parseFloat(pos.positionValue || "0"));
+              openPosition = {
+                coin,
+                side: szi > 0 ? "LONG" : "SHORT",
+                sizeUsd: +posVal.toFixed(2),
+                entryPrice: parseFloat(pos.entryPx || "0"),
+                unrealizedPnl: +parseFloat(pos.unrealizedPnl || "0").toFixed(2),
+                leverage: pos.leverage?.value ? Number(pos.leverage.value) : void 0
+              };
+            }
+          }
+        }
+        const hasPriorSimilarVolume = similarVolumeCount >= 2;
+        let verdict;
+        let verdictReason;
+        if (!hasPriorSimilarVolume && referenceVolumeUsd >= avgFillUsd * 1.8) {
+          verdict = "NEW_WHALE_ENTRY";
+          verdictReason = `Unusual size for this wallet (avg fill $${Math.round(avgFillUsd).toLocaleString()}). High likelihood of a deliberate new entry.`;
+        } else if (openPosition && openPosition.sizeUsd >= referenceVolumeUsd * 0.8) {
+          verdict = "REPEAT_WHALE";
+          verdictReason = `Experienced whale (${similarVolumeCount} fills >= $${Math.round(threshold).toLocaleString()}) currently holding a $${Math.round(openPosition.sizeUsd).toLocaleString()} ${openPosition.side} position.`;
+        } else if (rawFills.length > 500 && avgFillUsd < referenceVolumeUsd * 0.4) {
+          verdict = "ROUTINE_FLOW";
+          verdictReason = `High-frequency wallet (${rawFills.length} fills, avg $${Math.round(avgFillUsd).toLocaleString()}). Likely market-maker or bot flow.`;
+        } else {
+          verdict = hasPriorSimilarVolume ? "REPEAT_WHALE" : "NEW_WHALE_ENTRY";
+          verdictReason = hasPriorSimilarVolume ? `Wallet has ${similarVolumeCount} prior fills of similar/larger size (max $${Math.round(maxHistoricalFillUsd).toLocaleString()}).` : `First large fill of this size observed in wallet history (max $${Math.round(maxHistoricalFillUsd).toLocaleString()}).`;
+        }
+        return {
+          address,
+          coin,
+          referenceVolumeUsd,
+          totalFillsAnalyzed: rawFills.length,
+          similarVolumeCount,
+          maxHistoricalFillUsd: +maxHistoricalFillUsd.toFixed(2),
+          avgFillUsd,
+          hasPriorSimilarVolume,
+          verdict,
+          verdictReason,
+          openPosition,
+          recentLargeFills: largeFills.slice(0, 15)
+        };
       }
     };
   }
@@ -4168,14 +4607,52 @@ var MarketStateService_exports = {};
 __export(MarketStateService_exports, {
   MarketStateService: () => MarketStateService
 });
-var MarketStateService;
+var TRADE_BUFFER_CAPACITY, TRADE_BUFFER_MAX_AGE_MS, TradeRingBuffer, MarketStateService;
 var init_MarketStateService = __esm({
   "src/services/market-data/MarketStateService.ts"() {
     init_repositories();
     init_CandleEngine();
+    init_WhaleTracerService();
     init_config();
     init_db();
     init_symbolParser();
+    TRADE_BUFFER_CAPACITY = 5e3;
+    TRADE_BUFFER_MAX_AGE_MS = 5 * 60 * 1e3;
+    TradeRingBuffer = class {
+      constructor(capacity = TRADE_BUFFER_CAPACITY) {
+        this.head = 0;
+        // next write index
+        this.count = 0;
+        this.capacity = capacity;
+        this.buffer = new Array(capacity);
+      }
+      push(trade) {
+        this.buffer[this.head] = trade;
+        this.head = (this.head + 1) % this.capacity;
+        if (this.count < this.capacity) {
+          this.count++;
+        }
+      }
+      /**
+       * Return trades newest-first, optionally filtered by a minimum timestamp or max count.
+       */
+      toArray(limit = this.count, sinceMs) {
+        const out = [];
+        const maxItems = Math.min(limit, this.count);
+        const cutoff = sinceMs ?? Date.now() - TRADE_BUFFER_MAX_AGE_MS;
+        for (let i = 0; i < maxItems; i++) {
+          const idx = (this.head - 1 - i + this.capacity) % this.capacity;
+          const item = this.buffer[idx];
+          if (!item) break;
+          if (item.timestamp < cutoff) break;
+          out.push(item);
+        }
+        return out;
+      }
+      size() {
+        return this.count;
+      }
+    };
     MarketStateService = class _MarketStateService {
       constructor() {
         this.tickerKeys = /* @__PURE__ */ new Set();
@@ -4204,7 +4681,7 @@ var init_MarketStateService = __esm({
         return `${exchange}:${marketType}:${symbol.toUpperCase()}`;
       }
       async updateTicker(ticker) {
-        if (await this.isBlacklisted(ticker.symbol, ticker.exchange, ticker.category)) {
+        if (this.isBlacklistedFast(ticker.symbol, ticker.exchange, ticker.category)) {
           return;
         }
         const key = this.getKey(ticker.exchange, ticker.marketType, ticker.symbol);
@@ -4228,6 +4705,15 @@ var init_MarketStateService = __esm({
           ticker.volumeUsd,
           ticker.openInterest
         );
+        if (!ticker.changesByTimeframe || Object.keys(ticker.changesByTimeframe).length === 0) {
+          ticker.changesByTimeframe = this.candleEngine.computeTimeframeChanges(
+            ticker.exchange,
+            ticker.marketType,
+            ticker.symbol,
+            ticker.lastPrice,
+            ticker.percentageChange
+          );
+        }
         if (ticker.spreadPercent === void 0) {
           const ob = this.orderBooksCache.get(key);
           if (ob && ob.spreadPercent > 0) {
@@ -4238,14 +4724,16 @@ var init_MarketStateService = __esm({
         const derivedAt = this.derivedAtMap.get(key);
         const now = ticker.timestamp || Date.now();
         const reuseSlowDerived = Boolean(prevTicker && derivedAt && now - derivedAt.slowAt < 15e3);
-        const reuseMediumDerived = Boolean(prevTicker && derivedAt && now - derivedAt.mediumAt < 5e3);
-        if (ticker.ma20Distance === void 0) {
+        const reuseMediumDerived = Boolean(prevTicker && derivedAt && now - derivedAt.mediumAt < 1500);
+        if (ticker.ma20Distance === void 0 || ticker.natr === void 0) {
           if (reuseSlowDerived) {
             if (prevTicker?.ma20Distance !== void 0) ticker.ma20Distance = prevTicker.ma20Distance;
             if (ticker.ma50Distance === void 0) ticker.ma50Distance = prevTicker?.ma50Distance;
             if (ticker.ma200Distance === void 0) ticker.ma200Distance = prevTicker?.ma200Distance;
             if (ticker.rsi === void 0) ticker.rsi = prevTicker?.rsi;
             if (ticker.atr === void 0) ticker.atr = prevTicker?.atr;
+            if (ticker.natr === void 0) ticker.natr = prevTicker?.natr;
+            if (ticker.btcCorrelation === void 0) ticker.btcCorrelation = prevTicker?.btcCorrelation;
             if (ticker.bbWidth === void 0) ticker.bbWidth = prevTicker?.bbWidth;
             if (ticker.macd === void 0) ticker.macd = prevTicker?.macd;
           } else {
@@ -4260,6 +4748,8 @@ var init_MarketStateService = __esm({
             if (ticker.ma200Distance === void 0 && ind.ma200Distance !== void 0) ticker.ma200Distance = ind.ma200Distance;
             if (ticker.rsi === void 0 && ind.rsi !== void 0) ticker.rsi = ind.rsi;
             if (ticker.atr === void 0 && ind.atr !== void 0) ticker.atr = ind.atr;
+            if (ticker.natr === void 0 && ind.natr !== void 0) ticker.natr = ind.natr;
+            if (ticker.btcCorrelation === void 0 && ind.btcCorrelation !== void 0) ticker.btcCorrelation = ind.btcCorrelation;
             if (ticker.bbWidth === void 0 && ind.bbWidth !== void 0) ticker.bbWidth = ind.bbWidth;
             if (ticker.macd === void 0 && ind.macd !== void 0) ticker.macd = ind.macd;
           }
@@ -4305,6 +4795,14 @@ var init_MarketStateService = __esm({
             mediumAt: reuseMediumDerived && derivedAt ? derivedAt.mediumAt : now
           });
         }
+        if (ticker.fundingRate !== void 0 && (!Number.isFinite(ticker.fundingRate) || Math.abs(ticker.fundingRate) > 0.05)) {
+          ticker.fundingRate = void 0;
+        }
+        if (ticker.category === "CRYPTO" && ticker.baseAsset) {
+          const whale = WhaleTracerService.getInstance().getWhaleActivity(ticker.baseAsset);
+          if (whale) ticker.whaleActivity = whale;
+        }
+        if (this.derivedAtMap.size > 6e4) this.derivedAtMap.clear();
         ticker.dataFreshness = "LIVE";
         ticker.isLive = true;
         this.tickerKeys.add(key);
@@ -4335,13 +4833,12 @@ var init_MarketStateService = __esm({
         }
         const key = this.getKey(trade.exchange, trade.marketType, trade.symbol);
         this.tradeKeys.add(key);
-        let list = this.tradesCache.get(key);
-        if (!list) {
-          list = [];
-          this.tradesCache.set(key, list);
+        let ring = this.tradesCache.get(key);
+        if (!ring) {
+          ring = new TradeRingBuffer(TRADE_BUFFER_CAPACITY);
+          this.tradesCache.set(key, ring);
         }
-        list.unshift(trade);
-        if (list.length > 300) list.length = 300;
+        ring.push(trade);
       }
       invalidateBlacklistCache() {
         this.blacklistLoadedAt = 0;
@@ -4365,6 +4862,13 @@ var init_MarketStateService = __esm({
           });
         }
         return this.blacklistRefreshInFlight;
+      }
+      isBlacklistedFast(symbol, exchange, category) {
+        if (isDbReady() && Date.now() - this.blacklistLoadedAt >= this.BLACKLIST_TTL_MS && !this.blacklistRefreshInFlight) {
+          void this.getCachedBlacklist();
+        }
+        if (this.blacklistCache.length === 0) return false;
+        return this.matchesBlacklist(this.blacklistCache, symbol, exchange, category);
       }
       async isBlacklisted(symbol, exchange, category) {
         const blacklist = await this.getCachedBlacklist();
@@ -4439,14 +4943,14 @@ var init_MarketStateService = __esm({
         }
         return cached;
       }
-      async getTrades(exchange, marketType, symbol) {
+      async getTrades(exchange, marketType, symbol, limit = 500, sinceMs) {
         const key = this.getKey(exchange, marketType, symbol);
         const cached = this.tradesCache.get(key);
         if (!cached) {
           this.tradeKeys.delete(key);
           return [];
         }
-        return cached;
+        return cached.toArray(limit, sinceMs);
       }
       getCandles(exchange, marketType, symbol, count = 60, timeframe = "1h") {
         return this.candleEngine.getCandlesForTimeframe(exchange, marketType, symbol, timeframe, count);
@@ -5975,184 +6479,7 @@ var auth_default = authController;
 // src/services/market.ts
 init_repositories();
 init_MarketStateService();
-
-// src/services/market-data/WhaleTracerService.ts
-var HL_INFO_URL = "https://api.hyperliquid.xyz/info";
-function normalizeCoin(symbol) {
-  return symbol.toUpperCase().replace(/[-_/]?(USDT|USDC|USD1|FDUSD|BUSD|USD|PERP|SWAP)$/g, "").replace(/[-_/]?(USDT|USDC|USD|PERP|SWAP)$/g, "").trim();
-}
-var WhaleTracerService = class _WhaleTracerService {
-  static getInstance() {
-    if (!_WhaleTracerService.instance) {
-      _WhaleTracerService.instance = new _WhaleTracerService();
-    }
-    return _WhaleTracerService.instance;
-  }
-  async getWhaleTrades(symbol, minVolumeUsd = 1e4) {
-    const baseCoin = normalizeCoin(symbol).replace(/^(1000000|100000|10000|1000|100|1M)(?=[A-Z]{2,})/, "");
-    const candidates = baseCoin.startsWith("K") ? [baseCoin] : [baseCoin, `k${baseCoin}`];
-    let coin = baseCoin;
-    try {
-      let raw = [];
-      let lastStatus = 200;
-      for (const candidate of candidates) {
-        const res = await fetch(HL_INFO_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "recentTrades", coin: candidate }),
-          signal: AbortSignal.timeout(6e3)
-        });
-        lastStatus = res.status;
-        if (!res.ok) continue;
-        const parsed = await res.json();
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          raw = parsed;
-          coin = candidate;
-          break;
-        }
-      }
-      if (raw.length === 0 && lastStatus !== 200) {
-        return { coin, trades: [], note: `On-chain feed returned HTTP ${lastStatus} for ${coin}` };
-      }
-      if (raw.length === 0) {
-        return {
-          coin,
-          trades: [],
-          note: `${coin} is not listed on Hyperliquid on-chain perps (CEX trades do not expose private user wallets).`
-        };
-      }
-      const trades = [];
-      for (const item of raw) {
-        const price = parseFloat(item.px || "0");
-        const size = parseFloat(item.sz || "0");
-        const volumeUsd = price * size;
-        if (!Number.isFinite(volumeUsd) || volumeUsd < minVolumeUsd) continue;
-        const side = item.side === "B" ? "BUY" : "SELL";
-        const users = Array.isArray(item.users) ? item.users : [];
-        const buyer = users[0];
-        const seller = users[1];
-        const aggressorWallet = side === "BUY" ? buyer : seller;
-        trades.push({
-          hash: item.hash || `${item.tid || item.time}`,
-          coin,
-          side,
-          price,
-          size,
-          volumeUsd: +volumeUsd.toFixed(2),
-          time: Number(item.time) || Date.now(),
-          buyer,
-          seller,
-          aggressorWallet,
-          source: "HYPERLIQUID"
-        });
-      }
-      trades.sort((a, b) => b.volumeUsd - a.volumeUsd);
-      return {
-        coin,
-        trades: trades.slice(0, 40),
-        note: trades.length === 0 ? `No recent on-chain trades above $${minVolumeUsd.toLocaleString()} for ${coin}. Try lowering the min volume threshold.` : void 0
-      };
-    } catch (err) {
-      return { coin, trades: [], note: `Could not reach on-chain whale feed: ${err?.message || "timeout"}` };
-    }
-  }
-  async traceWallet(address, coinRaw, referenceVolumeUsd = 1e4) {
-    const coin = normalizeCoin(coinRaw);
-    const [fillsRes, stateRes] = await Promise.allSettled([
-      fetch(HL_INFO_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "userFills", user: address }),
-        signal: AbortSignal.timeout(7e3)
-      }).then((r) => r.ok ? r.json() : []),
-      fetch(HL_INFO_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "clearinghouseState", user: address }),
-        signal: AbortSignal.timeout(7e3)
-      }).then((r) => r.ok ? r.json() : null)
-    ]);
-    const rawFills = fillsRes.status === "fulfilled" && Array.isArray(fillsRes.value) ? fillsRes.value : [];
-    const state = stateRes.status === "fulfilled" ? stateRes.value : null;
-    const threshold = Math.max(1e3, referenceVolumeUsd * 0.7);
-    let similarVolumeCount = 0;
-    let maxHistoricalFillUsd = 0;
-    let totalVol = 0;
-    const largeFills = [];
-    for (const f of rawFills) {
-      const px = parseFloat(f.px || "0");
-      const sz = parseFloat(f.sz || "0");
-      const vol = px * sz;
-      if (!Number.isFinite(vol) || vol <= 0) continue;
-      totalVol += vol;
-      if (vol > maxHistoricalFillUsd) maxHistoricalFillUsd = vol;
-      if (vol >= threshold) {
-        similarVolumeCount++;
-        largeFills.push({
-          coin: f.coin || coin,
-          side: f.dir || (f.side === "B" ? "Buy" : "Sell"),
-          price: px,
-          size: sz,
-          volumeUsd: +vol.toFixed(2),
-          closedPnl: parseFloat(f.closedPnl || "0"),
-          time: Number(f.time) || 0,
-          hash: f.hash || ""
-        });
-      }
-    }
-    const avgFillUsd = rawFills.length > 0 ? +(totalVol / rawFills.length).toFixed(2) : 0;
-    let openPosition;
-    const assetPositions = Array.isArray(state?.assetPositions) ? state.assetPositions : [];
-    for (const ap of assetPositions) {
-      const pos = ap?.position;
-      if (!pos) continue;
-      if (String(pos.coin || "").toUpperCase() === coin) {
-        const szi = parseFloat(pos.szi || "0");
-        if (szi !== 0) {
-          const posVal = Math.abs(parseFloat(pos.positionValue || "0"));
-          openPosition = {
-            coin,
-            side: szi > 0 ? "LONG" : "SHORT",
-            sizeUsd: +posVal.toFixed(2),
-            entryPrice: parseFloat(pos.entryPx || "0"),
-            unrealizedPnl: +parseFloat(pos.unrealizedPnl || "0").toFixed(2),
-            leverage: pos.leverage?.value ? Number(pos.leverage.value) : void 0
-          };
-        }
-      }
-    }
-    const hasPriorSimilarVolume = similarVolumeCount >= 2;
-    let verdict;
-    let verdictReason;
-    if (!hasPriorSimilarVolume && referenceVolumeUsd >= avgFillUsd * 1.8) {
-      verdict = "NEW_WHALE_ENTRY";
-      verdictReason = `Unusual size for this wallet (avg fill $${Math.round(avgFillUsd).toLocaleString()}). High likelihood of a deliberate new entry.`;
-    } else if (openPosition && openPosition.sizeUsd >= referenceVolumeUsd * 0.8) {
-      verdict = "REPEAT_WHALE";
-      verdictReason = `Experienced whale (${similarVolumeCount} fills >= $${Math.round(threshold).toLocaleString()}) currently holding a $${Math.round(openPosition.sizeUsd).toLocaleString()} ${openPosition.side} position.`;
-    } else if (rawFills.length > 500 && avgFillUsd < referenceVolumeUsd * 0.4) {
-      verdict = "ROUTINE_FLOW";
-      verdictReason = `High-frequency wallet (${rawFills.length} fills, avg $${Math.round(avgFillUsd).toLocaleString()}). Likely market-maker or bot flow.`;
-    } else {
-      verdict = hasPriorSimilarVolume ? "REPEAT_WHALE" : "NEW_WHALE_ENTRY";
-      verdictReason = hasPriorSimilarVolume ? `Wallet has ${similarVolumeCount} prior fills of similar/larger size (max $${Math.round(maxHistoricalFillUsd).toLocaleString()}).` : `First large fill of this size observed in wallet history (max $${Math.round(maxHistoricalFillUsd).toLocaleString()}).`;
-    }
-    return {
-      address,
-      coin,
-      referenceVolumeUsd,
-      totalFillsAnalyzed: rawFills.length,
-      similarVolumeCount,
-      maxHistoricalFillUsd: +maxHistoricalFillUsd.toFixed(2),
-      avgFillUsd,
-      hasPriorSimilarVolume,
-      verdict,
-      verdictReason,
-      openPosition,
-      recentLargeFills: largeFills.slice(0, 15)
-    };
-  }
-};
+init_WhaleTracerService();
 
 // src/services/market-data/ExchangeFlowService.ts
 init_MarketStateService();
@@ -6525,6 +6852,19 @@ init_repositories();
 init_db();
 init_MarketStateService();
 
+// src/services/wall-engine/priceKey.ts
+function formatPriceKey(price, sigFigs = 6) {
+  if (!Number.isFinite(price) || price <= 0) return "0";
+  const rounded = Number(price.toPrecision(sigFigs));
+  const str = rounded.toString();
+  if (!str.includes("e") && !str.includes("E")) {
+    return str;
+  }
+  const exp = Math.floor(Math.log10(Math.abs(rounded)));
+  const decimals = Math.max(0, sigFigs - 1 - exp);
+  return rounded.toFixed(decimals).replace(/\.?0+$/, "");
+}
+
 // src/services/wall-engine/SpoofingDetector.ts
 var SpoofingDetector = class _SpoofingDetector {
   constructor() {
@@ -6532,7 +6872,7 @@ var SpoofingDetector = class _SpoofingDetector {
     this.spoofAlerts = [];
     this.listeners = [];
     this.config = {
-      minVolumeUsd: 5e5,
+      minVolumeUsd: 5e4,
       maxWallAgeSec: 5,
       cancelThreshold: 3,
       reappearThreshold: 2,
@@ -6549,18 +6889,41 @@ var SpoofingDetector = class _SpoofingDetector {
   setConfig(config2) {
     this.config = { ...this.config, ...config2 };
   }
+  getConfig() {
+    return { ...this.config };
+  }
+  reset() {
+    this.wallHistory.clear();
+    this.spoofAlerts = [];
+  }
   onSpoofAlert(listener) {
     this.listeners.push(listener);
   }
-  processWallEvent(wall, event) {
+  /**
+   * Process wall lifecycle events.
+   *
+   * @param wall The detected wall snapshot.
+   * @param event Lifecycle transition.
+   * @param effectiveMinUsd Optional dynamic threshold from WallEngine so smaller-cap
+   *                        walls ($50k–$499k) are evaluated consistently.
+   */
+  processWallEvent(wall, event, effectiveMinUsd) {
+    const threshold = effectiveMinUsd !== void 0 ? Math.min(this.config.minVolumeUsd, effectiveMinUsd) : this.config.minVolumeUsd;
+    const peakOrCurrentVol = Math.max(wall.volumeUsd, wall.peakVolumeUsd || 0);
+    if (peakOrCurrentVol < threshold) return;
+    const now = Date.now();
     const key = this.getWallKey(wall);
-    if (wall.volumeUsd < this.config.minVolumeUsd) return;
+    const windowCutoff = now - this.config.detectionWindowMs;
     if (event === "FORMING") {
       const existing = this.wallHistory.get(key);
       if (existing) {
-        existing.appearances++;
-        existing.lastSeenAt = Date.now();
-        this.checkReappearingPattern(existing);
+        existing.wallId = wall.id;
+        existing.volumeUsd = Math.max(existing.volumeUsd, peakOrCurrentVol);
+        existing.appearanceTimestamps = existing.appearanceTimestamps.filter((t) => t >= windowCutoff);
+        existing.appearanceTimestamps.push(now);
+        existing.appearances = existing.appearanceTimestamps.length;
+        existing.lastSeenAt = now;
+        this.checkReappearingPattern(existing, now);
       } else {
         this.wallHistory.set(key, {
           wallId: wall.id,
@@ -6569,42 +6932,88 @@ var SpoofingDetector = class _SpoofingDetector {
           marketType: wall.marketType,
           side: wall.side,
           price: wall.price,
-          volumeUsd: wall.volumeUsd,
-          firstSeenAt: Date.now(),
-          lastSeenAt: Date.now(),
+          volumeUsd: peakOrCurrentVol,
+          firstSeenAt: now,
+          lastSeenAt: now,
           appearances: 1,
           cancellations: 0,
-          wasSpoofed: false
+          rapidCancelTimestamps: [],
+          appearanceTimestamps: [now],
+          wasRapidCancelAlerted: false,
+          wasReappearingAlerted: false
         });
       }
     }
     if (event === "REMOVED") {
-      const existing = this.wallHistory.get(key);
-      if (existing) {
-        const ageMs = Date.now() - existing.firstSeenAt;
-        if (ageMs < this.config.maxWallAgeSec * 1e3) {
-          existing.cancellations++;
-          this.checkRapidCancelPattern(existing, ageMs);
-        }
-        existing.lastSeenAt = Date.now();
+      let existing = this.wallHistory.get(key);
+      if (!existing) {
+        existing = {
+          wallId: wall.id,
+          symbol: wall.symbol,
+          exchange: wall.exchange,
+          marketType: wall.marketType,
+          side: wall.side,
+          price: wall.price,
+          volumeUsd: peakOrCurrentVol,
+          firstSeenAt: wall.firstSeenAt || now,
+          lastSeenAt: now,
+          appearances: 1,
+          cancellations: 0,
+          rapidCancelTimestamps: [],
+          appearanceTimestamps: [wall.firstSeenAt || now],
+          wasRapidCancelAlerted: false,
+          wasReappearingAlerted: false
+        };
+        this.wallHistory.set(key, existing);
       }
+      const activeLifetimeMs = Math.max(0, (wall.lastSeenAt || now) - (wall.firstSeenAt || now));
+      if (activeLifetimeMs < this.config.maxWallAgeSec * 1e3) {
+        existing.rapidCancelTimestamps = existing.rapidCancelTimestamps.filter((t) => t >= windowCutoff);
+        existing.rapidCancelTimestamps.push(now);
+        existing.cancellations = existing.rapidCancelTimestamps.length;
+        existing.wallId = wall.id;
+        existing.volumeUsd = Math.max(existing.volumeUsd, peakOrCurrentVol);
+        this.checkRapidCancelPattern(existing, activeLifetimeMs, now);
+      }
+      existing.lastSeenAt = now;
     }
     if (event === "FILLED") {
       const existing = this.wallHistory.get(key);
       if (existing) {
-        this.cleanupOldEntries();
+        existing.rapidCancelTimestamps = [];
+        existing.cancellations = 0;
+        existing.lastSeenAt = now;
       }
     }
-    this.cleanupOldEntries();
+    this.cleanupOldEntries(now);
+  }
+  /**
+   * Evaluate the current spoof risk for an active wall (used by WallEngine quality scoring).
+   */
+  getSpoofRisk(wall) {
+    const key = this.getWallKey(wall);
+    const entry = this.wallHistory.get(key);
+    if (!entry) return "LOW";
+    const now = Date.now();
+    const cutoff = now - this.config.detectionWindowMs;
+    const recentCancels = entry.rapidCancelTimestamps.filter((t) => t >= cutoff).length;
+    const recentAppearances = entry.appearanceTimestamps.filter((t) => t >= cutoff).length;
+    if (entry.wasRapidCancelAlerted || recentCancels >= this.config.cancelThreshold) {
+      return "HIGH";
+    }
+    if (entry.wasReappearingAlerted || recentCancels >= 2 || recentAppearances >= this.config.reappearThreshold + 1) {
+      return "MEDIUM";
+    }
+    return "LOW";
   }
   getWallKey(wall) {
-    return `${wall.exchange}:${wall.marketType}:${wall.symbol}:${wall.side}:${wall.price.toFixed(4)}`;
+    return `${wall.exchange}:${wall.marketType}:${wall.symbol.toUpperCase()}:${wall.side}:${formatPriceKey(wall.price)}`;
   }
-  checkRapidCancelPattern(entry, ageMs) {
-    if (entry.wasSpoofed) return;
-    const ageSec = ageMs / 1e3;
+  checkRapidCancelPattern(entry, activeLifetimeMs, now) {
+    if (entry.wasRapidCancelAlerted) return;
+    const ageSec = activeLifetimeMs / 1e3;
     if (ageSec < this.config.maxWallAgeSec && entry.cancellations >= this.config.cancelThreshold) {
-      const confidence = Math.min(85, 50 + entry.cancellations * 10);
+      const confidence = Math.min(95, 55 + entry.cancellations * 10);
       if (confidence >= this.config.minConfidence) {
         const alert = {
           wallId: entry.wallId,
@@ -6616,81 +7025,82 @@ var SpoofingDetector = class _SpoofingDetector {
           volumeUsd: entry.volumeUsd,
           pattern: "RAPID_CANCEL",
           confidence,
-          timestamp: Date.now(),
-          details: `Wall canceled ${entry.cancellations} times within ${ageSec.toFixed(1)}s \u2014 strong spoofing indicator`
+          timestamp: now,
+          details: `Wall pulled ${entry.cancellations}x rapidly (last lived ${ageSec.toFixed(1)}s) \u2014 strong spoofing indicator`
         };
         this.emitAlert(alert);
-        entry.wasSpoofed = true;
+        entry.wasRapidCancelAlerted = true;
       }
     }
   }
-  checkReappearingPattern(entry) {
-    if (entry.wasSpoofed) return;
-    const now = Date.now();
+  checkReappearingPattern(entry, now) {
+    if (entry.wasReappearingAlerted) return;
     const windowMs = this.config.detectionWindowMs;
     if (entry.appearances >= this.config.reappearThreshold) {
-      const firstAppearance = entry.firstSeenAt;
-      if (now - firstAppearance < windowMs) {
-        const confidence = Math.min(80, 40 + entry.appearances * 15);
-        if (confidence >= this.config.minConfidence) {
-          const alert = {
-            wallId: entry.wallId,
-            symbol: entry.symbol,
-            exchange: entry.exchange,
-            marketType: entry.marketType,
-            side: entry.side,
-            price: entry.price,
-            volumeUsd: entry.volumeUsd,
-            pattern: "REAPPEARING",
-            confidence,
-            timestamp: now,
-            details: `Wall reappeared ${entry.appearances} times within ${(windowMs / 1e3).toFixed(0)}s \u2014 potential spoofing`
-          };
-          this.emitAlert(alert);
-          entry.wasSpoofed = true;
-        }
+      const confidence = Math.min(85, 40 + entry.appearances * 15);
+      if (confidence >= this.config.minConfidence) {
+        const alert = {
+          wallId: entry.wallId,
+          symbol: entry.symbol,
+          exchange: entry.exchange,
+          marketType: entry.marketType,
+          side: entry.side,
+          price: entry.price,
+          volumeUsd: entry.volumeUsd,
+          pattern: "REAPPEARING",
+          confidence,
+          timestamp: now,
+          details: `Wall reappeared ${entry.appearances} times within ${(windowMs / 1e3).toFixed(0)}s \u2014 potential spoofing`
+        };
+        this.emitAlert(alert);
+        entry.wasReappearingAlerted = true;
       }
     }
   }
   checkLayerStacking(walls, exchange, marketType, symbol) {
-    const targetWalls = walls.filter(
-      (w) => w.exchange === exchange && w.marketType === marketType && w.symbol === symbol
-    );
-    if (targetWalls.length < 3) return;
-    const sorted = [...targetWalls].sort((a, b) => a.price - b.price);
-    const distances = [];
-    for (let i = 1; i < sorted.length; i++) {
-      distances.push(sorted[i].price - sorted[i - 1].price);
-    }
-    const avgDist = distances.reduce((a, b) => a + b, 0) / distances.length;
-    const isUniform = distances.every((d) => Math.abs(d - avgDist) / avgDist < 0.1);
-    if (isUniform && targetWalls.length >= 3) {
-      const totalVol = targetWalls.reduce((sum, w) => sum + w.volumeUsd, 0);
-      if (totalVol >= this.config.minVolumeUsd * 2) {
-        const alert = {
-          wallId: `layer_${exchange}_${symbol}_${Date.now()}`,
-          symbol,
-          exchange,
-          marketType,
-          side: "BID",
-          // Could be BID or ASK
-          price: sorted[0].price,
-          volumeUsd: totalVol,
-          pattern: "LAYER_STACK",
-          confidence: 65,
-          timestamp: Date.now(),
-          details: `Detected ${targetWalls.length} uniformly spaced walls \u2014 possible layering spoof`
-        };
-        this.emitAlert(alert);
+    for (const side of ["BID", "ASK"]) {
+      const targetWalls = walls.filter(
+        (w) => w.exchange === exchange && w.marketType === marketType && w.symbol === symbol && w.side === side
+      );
+      if (targetWalls.length < 3) continue;
+      const sorted = [...targetWalls].sort((a, b) => a.price - b.price);
+      const distances = [];
+      for (let i = 1; i < sorted.length; i++) {
+        distances.push(sorted[i].price - sorted[i - 1].price);
+      }
+      const avgDist = distances.reduce((a, b) => a + b, 0) / distances.length;
+      if (avgDist <= 0) continue;
+      const isUniform = distances.every((d) => Math.abs(d - avgDist) / avgDist < 0.1);
+      if (isUniform) {
+        const totalVol = targetWalls.reduce((sum, w) => sum + w.volumeUsd, 0);
+        if (totalVol >= this.config.minVolumeUsd * 2) {
+          const alert = {
+            wallId: `layer_${exchange}_${symbol}_${side}_${Date.now()}`,
+            symbol,
+            exchange,
+            marketType,
+            side,
+            price: sorted[0].price,
+            volumeUsd: totalVol,
+            pattern: "LAYER_STACK",
+            confidence: 65,
+            timestamp: Date.now(),
+            details: `Detected ${targetWalls.length} uniformly spaced ${side} walls \u2014 possible layering spoof`
+          };
+          this.emitAlert(alert);
+        }
       }
     }
   }
   emitAlert(alert) {
     const duplicate = this.spoofAlerts.some(
-      (a) => a.wallId === alert.wallId && Date.now() - a.timestamp < 5 * 60 * 1e3
+      (a) => a.symbol === alert.symbol && a.exchange === alert.exchange && a.side === alert.side && a.pattern === alert.pattern && formatPriceKey(a.price) === formatPriceKey(alert.price) && Date.now() - a.timestamp < 6e4
     );
     if (duplicate) return;
     this.spoofAlerts.push(alert);
+    if (this.spoofAlerts.length > 2e3) {
+      this.spoofAlerts.splice(0, this.spoofAlerts.length - 1e3);
+    }
     this.listeners.forEach((l) => l(alert));
   }
   getSpoofAlerts(limit = 100) {
@@ -6700,8 +7110,8 @@ var SpoofingDetector = class _SpoofingDetector {
     const cutoff = Date.now() - olderThanMs;
     this.spoofAlerts = this.spoofAlerts.filter((a) => a.timestamp >= cutoff);
   }
-  cleanupOldEntries() {
-    const cutoff = Date.now() - this.config.detectionWindowMs;
+  cleanupOldEntries(now = Date.now()) {
+    const cutoff = now - this.config.detectionWindowMs;
     for (const [key, entry] of this.wallHistory.entries()) {
       if (entry.lastSeenAt < cutoff) {
         this.wallHistory.delete(key);
@@ -6714,6 +7124,14 @@ var SpoofingDetector = class _SpoofingDetector {
 var WallEngine = class _WallEngine {
   constructor() {
     this.activeWalls = /* @__PURE__ */ new Map();
+    /** Secondary index: `${exchange}:${marketType}:${symbol}` -> Set of active wall keys for O(1) trade matching */
+    this.activeWallsByBook = /* @__PURE__ */ new Map();
+    /** Effective dynamic threshold used when each active wall was evaluated */
+    this.wallThresholds = /* @__PURE__ */ new Map();
+    /** Incremental trade-volume accumulator per active wall key */
+    this.wallTradeStats = /* @__PURE__ */ new Map();
+    /** Historical outcome stats keyed by `${canonicalSymbol}:${side}` and `__GLOBAL__:${side}` */
+    this.outcomeStats = /* @__PURE__ */ new Map();
     this.listeners = [];
     this.scanInterval = null;
     this.lastOrderBookScanAt = /* @__PURE__ */ new Map();
@@ -6726,9 +7144,10 @@ var WallEngine = class _WallEngine {
       minDurationSeconds: 5,
       maxDistancePercent: 2.5,
       crossExchangeAggregation: false,
-      orderBookDepthLimit: 50,
+      orderBookDepthLimit: 1e3,
       priceClusterPercent: 0.05,
-      dynamicThreshold: true
+      dynamicThreshold: true,
+      hysteresisExitRatio: 0.75
     };
   }
   static getInstance() {
@@ -6741,17 +7160,15 @@ var WallEngine = class _WallEngine {
     return _WallEngine.instance;
   }
   async initialize() {
-    this.config = {
-      minVolumeUsd: 25e4,
-      minDurationSeconds: 5,
-      maxDistancePercent: 2.5,
-      crossExchangeAggregation: false,
-      // Mandatory default false
-      orderBookDepthLimit: 50,
-      priceClusterPercent: 0.05,
-      dynamicThreshold: true
-    };
     this.startLifecycleScanner();
+  }
+  reset() {
+    this.activeWalls.clear();
+    this.activeWallsByBook.clear();
+    this.wallThresholds.clear();
+    this.wallTradeStats.clear();
+    this.lastOrderBookScanAt.clear();
+    this.outcomeStats.clear();
   }
   setConfig(config2) {
     const next = { ...this.config, ...config2 };
@@ -6759,7 +7176,9 @@ var WallEngine = class _WallEngine {
       next.dynamicThreshold = false;
     }
     this.config = next;
-    console.log(`[WallEngine] Updated config: minVol=$${this.config.minVolumeUsd}, dynamic=${this.config.dynamicThreshold}, cluster=${this.config.priceClusterPercent}%, crossExchange=${this.config.crossExchangeAggregation}`);
+    console.log(
+      `[WallEngine] Updated config: minVol=$${this.config.minVolumeUsd}, dynamic=${this.config.dynamicThreshold}, cluster=${this.config.priceClusterPercent}%, hysteresis=${this.config.hysteresisExitRatio}, crossExchange=${this.config.crossExchangeAggregation}`
+    );
   }
   getEffectiveMinVolumeUsd(ticker) {
     if (!this.config.dynamicThreshold || !ticker.volumeUsd || ticker.volumeUsd <= 0) {
@@ -6796,9 +7215,47 @@ var WallEngine = class _WallEngine {
   onWallEvent(listener) {
     this.listeners.push(listener);
   }
+  /**
+   * Incrementally accumulate executed trade volume against active walls on the same book.
+   * This prevents high-frequency pairs like BTC from misclassifying FILLED walls as REMOVED
+   * when trades roll out of a fixed-size buffer.
+   */
+  processTrade(trade) {
+    const bookKey = this.getBookKey(trade.exchange, trade.marketType, trade.symbol);
+    const wallKeys = this.activeWallsByBook.get(bookKey);
+    if (!wallKeys || wallKeys.size === 0) return;
+    const clusterPct = this.config.priceClusterPercent ?? 0.05;
+    const priceTolerance = Math.max(1e-3, clusterPct / 100 * 1.5);
+    const tradeUsd = trade.usdVolume || trade.price * trade.amount;
+    for (const wallKey of wallKeys) {
+      const wall = this.activeWalls.get(wallKey);
+      if (!wall || trade.timestamp < wall.firstSeenAt) continue;
+      let stats = this.wallTradeStats.get(wallKey);
+      if (!stats) {
+        stats = { tradedVolumeUsd: 0, tradeCount: 0, priceTouched: false, priceCrossed: false };
+        this.wallTradeStats.set(wallKey, stats);
+      }
+      const relDiff = Math.abs(trade.price - wall.price) / Math.max(wall.price, 1e-12);
+      if (relDiff <= priceTolerance) {
+        stats.tradedVolumeUsd += tradeUsd;
+        stats.tradeCount++;
+        stats.priceTouched = true;
+      }
+      if (wall.side === "BID" && trade.price < wall.price * (1 - priceTolerance * 0.5)) {
+        stats.priceCrossed = true;
+      } else if (wall.side === "ASK" && trade.price > wall.price * (1 + priceTolerance * 0.5)) {
+        stats.priceCrossed = true;
+      }
+      wall.tradedVolumeUsd = Math.round(stats.tradedVolumeUsd);
+      wall.fillPercentage = Math.min(
+        100,
+        Math.round(stats.tradedVolumeUsd / Math.max(wall.peakVolumeUsd, 1) * 100)
+      );
+    }
+  }
   async processOrderBook(orderBook) {
     if (this.config.minDurationSeconds > 0) {
-      const scanKey = `${orderBook.exchange}:${orderBook.marketType}:${orderBook.symbol}`;
+      const scanKey = this.getBookKey(orderBook.exchange, orderBook.marketType, orderBook.symbol);
       const now = Date.now();
       const prev = this.lastOrderBookScanAt.get(scanKey) || 0;
       if (now - prev < this.OB_SCAN_THROTTLE_MS) return;
@@ -6809,99 +7266,331 @@ var WallEngine = class _WallEngine {
     const referencePrice = orderBook.marketType === "FUTURES" ? ticker.markPrice || ticker.lastPrice : ticker.lastPrice;
     if (!referencePrice || referencePrice <= 0) return;
     const effectiveMinUsd = this.getEffectiveMinVolumeUsd(ticker);
-    await this.scanLevels(orderBook.symbol, orderBook.exchange, orderBook.marketType, "BID", orderBook.bids, referencePrice, effectiveMinUsd);
-    await this.scanLevels(orderBook.symbol, orderBook.exchange, orderBook.marketType, "ASK", orderBook.asks, referencePrice, effectiveMinUsd);
+    await this.scanLevels(
+      orderBook.symbol,
+      orderBook.exchange,
+      orderBook.marketType,
+      "BID",
+      orderBook.bids,
+      referencePrice,
+      effectiveMinUsd,
+      ticker
+    );
+    await this.scanLevels(
+      orderBook.symbol,
+      orderBook.exchange,
+      orderBook.marketType,
+      "ASK",
+      orderBook.asks,
+      referencePrice,
+      effectiveMinUsd,
+      ticker
+    );
     if (this.config.crossExchangeAggregation) {
       await this.scanCrossExchangeWalls(orderBook.symbol, orderBook.marketType, effectiveMinUsd);
     }
   }
-  async scanLevels(symbol, exchange, marketType, side, levels2, referencePrice, effectiveMinUsd) {
-    const now = Date.now();
-    const seenWallKeys = /* @__PURE__ */ new Set();
-    const clusterPct = this.config.priceClusterPercent ?? 0.05;
-    const step = clusterPct > 0 ? referencePrice * (clusterPct / 100) : 0;
-    const buckets = /* @__PURE__ */ new Map();
+  /**
+   * Sliding-window density clustering with non-maximum suppression.
+   * Eliminates boundary-splitting bugs where a wall divided across two fixed grid buckets
+   * fails to meet the volume threshold.
+   */
+  findSlidingWindowClusters(levels2, referencePrice, minCandidateUsd) {
     const limit = Math.min(levels2.length, this.config.orderBookDepthLimit);
+    const inRange = [];
     for (let i = 0; i < limit; i++) {
-      const level = levels2[i];
-      const distancePercent = Math.abs(level.price - referencePrice) / referencePrice * 100;
-      if (distancePercent > this.config.maxDistancePercent) continue;
-      const bucketKey = step > 0 ? Math.round(level.price / step) * step : level.price;
-      const existingBucket = buckets.get(bucketKey);
-      if (existingBucket) {
-        existingBucket.totalUsd += level.usdVolume;
-        existingBucket.totalAmount += level.amount;
-        if (level.usdVolume > existingBucket.maxLevelUsd) {
-          existingBucket.maxLevelUsd = level.usdVolume;
-          existingBucket.representativePrice = level.price;
+      const lvl = levels2[i];
+      if (!lvl || lvl.price <= 0 || lvl.usdVolume <= 0) continue;
+      const distPct = Math.abs(lvl.price - referencePrice) / referencePrice * 100;
+      if (distPct <= this.config.maxDistancePercent) {
+        inRange.push(lvl);
+      }
+    }
+    if (inRange.length === 0) return [];
+    const clusterPct = this.config.priceClusterPercent ?? 0.05;
+    if (clusterPct <= 0) {
+      return inRange.filter((l) => l.usdVolume >= minCandidateUsd).map((l, idx) => ({
+        startIdx: idx,
+        endIdx: idx,
+        totalUsd: l.usdVolume,
+        totalAmount: l.amount,
+        representativePrice: l.price,
+        maxLevelUsd: l.usdVolume,
+        levels: [l]
+      }));
+    }
+    inRange.sort((a, b) => a.price - b.price);
+    const windowWidth = referencePrice * (clusterPct / 100);
+    const candidates = [];
+    let left = 0;
+    let runningUsd = 0;
+    let runningAmount = 0;
+    for (let right = 0; right < inRange.length; right++) {
+      runningUsd += inRange[right].usdVolume;
+      runningAmount += inRange[right].amount;
+      while (left < right && inRange[right].price - inRange[left].price > windowWidth) {
+        runningUsd -= inRange[left].usdVolume;
+        runningAmount -= inRange[left].amount;
+        left++;
+      }
+      if (runningUsd >= minCandidateUsd) {
+        let repPrice = inRange[left].price;
+        let maxLvlUsd = -1;
+        for (let k = left; k <= right; k++) {
+          if (inRange[k].usdVolume > maxLvlUsd) {
+            maxLvlUsd = inRange[k].usdVolume;
+            repPrice = inRange[k].price;
+          }
         }
-        existingBucket.levels.push(level);
-      } else {
-        buckets.set(bucketKey, {
-          totalUsd: level.usdVolume,
-          totalAmount: level.amount,
-          representativePrice: level.price,
-          maxLevelUsd: level.usdVolume,
-          levels: [level]
+        candidates.push({
+          startIdx: left,
+          endIdx: right,
+          totalUsd: runningUsd,
+          totalAmount: runningAmount,
+          representativePrice: repPrice,
+          maxLevelUsd: maxLvlUsd,
+          levels: inRange.slice(left, right + 1)
         });
       }
     }
-    for (const [bucketKey, bucket] of buckets.entries()) {
-      if (bucket.totalUsd < effectiveMinUsd) continue;
-      for (const lvl of bucket.levels) {
-        lvl.wallFlag = true;
+    if (candidates.length === 0) return [];
+    candidates.sort((a, b) => b.totalUsd - a.totalUsd);
+    const usedIndices = /* @__PURE__ */ new Set();
+    const accepted = [];
+    for (const cand of candidates) {
+      let remainingUsd = 0;
+      let remainingAmount = 0;
+      let maxLvlUsd = -1;
+      let repPrice = cand.representativePrice;
+      const unusedLevels = [];
+      for (let idx = cand.startIdx; idx <= cand.endIdx; idx++) {
+        if (usedIndices.has(idx)) continue;
+        const lvl = inRange[idx];
+        unusedLevels.push(lvl);
+        remainingUsd += lvl.usdVolume;
+        remainingAmount += lvl.amount;
+        if (lvl.usdVolume > maxLvlUsd) {
+          maxLvlUsd = lvl.usdVolume;
+          repPrice = lvl.price;
+        }
       }
-      const wallPrice = bucket.representativePrice;
-      const distancePercent = Math.abs(wallPrice - referencePrice) / referencePrice * 100;
-      const key = this.getWallKey(exchange, marketType, symbol, side, step > 0 ? bucketKey : wallPrice);
-      seenWallKeys.add(key);
-      const existing = this.activeWalls.get(key);
-      if (existing) {
+      if (remainingUsd >= minCandidateUsd && unusedLevels.length > 0) {
+        for (let idx = cand.startIdx; idx <= cand.endIdx; idx++) {
+          usedIndices.add(idx);
+        }
+        accepted.push({
+          startIdx: cand.startIdx,
+          endIdx: cand.endIdx,
+          totalUsd: remainingUsd,
+          totalAmount: remainingAmount,
+          representativePrice: repPrice,
+          maxLevelUsd: maxLvlUsd,
+          levels: unusedLevels
+        });
+      }
+    }
+    return accepted;
+  }
+  async scanLevels(symbol, exchange, marketType, side, levels2, referencePrice, effectiveMinUsd, ticker) {
+    const now = Date.now();
+    const hysteresisRatio = this.config.hysteresisExitRatio ?? 0.75;
+    const exitMinUsd = effectiveMinUsd * hysteresisRatio;
+    const clusterPct = this.config.priceClusterPercent ?? 0.05;
+    const matchTolerance = Math.max(referencePrice * (clusterPct / 100), referencePrice * 2e-4);
+    const clusters = this.findSlidingWindowClusters(levels2, referencePrice, exitMinUsd);
+    const bookKey = this.getBookKey(exchange, marketType, symbol);
+    const bookWallKeys = this.activeWallsByBook.get(bookKey);
+    const matchedExistingKeys = /* @__PURE__ */ new Set();
+    for (const cluster of clusters) {
+      const wallPrice = cluster.representativePrice;
+      const exactKey = this.getWallKey(exchange, marketType, symbol, side, wallPrice);
+      let existingKey;
+      let existing;
+      if (this.activeWalls.has(exactKey) && !matchedExistingKeys.has(exactKey)) {
+        existingKey = exactKey;
+        existing = this.activeWalls.get(exactKey);
+      } else if (bookWallKeys && bookWallKeys.size > 0) {
+        let bestDist = Infinity;
+        for (const candidateKey of bookWallKeys) {
+          if (matchedExistingKeys.has(candidateKey)) continue;
+          const candidate = this.activeWalls.get(candidateKey);
+          if (!candidate || candidate.side !== side || candidate.isAggregated) continue;
+          const dist = Math.abs(candidate.price - wallPrice);
+          if (dist <= matchTolerance && dist < bestDist) {
+            bestDist = dist;
+            existingKey = candidateKey;
+            existing = candidate;
+          }
+        }
+      }
+      if (existing && existingKey) {
+        matchedExistingKeys.add(existingKey);
+        for (const lvl of cluster.levels) {
+          lvl.wallFlag = true;
+        }
+        const distancePercent = Math.abs(wallPrice - referencePrice) / referencePrice * 100;
         existing.lastSeenAt = now;
         existing.durationSeconds = Math.floor((now - existing.firstSeenAt) / 1e3);
-        existing.remainingVolumeUsd = bucket.totalUsd;
-        existing.volumeUsd = bucket.totalUsd;
-        existing.volumeAmount = bucket.totalAmount;
-        existing.peakVolumeUsd = Math.max(existing.peakVolumeUsd, bucket.totalUsd);
+        existing.remainingVolumeUsd = cluster.totalUsd;
+        existing.volumeUsd = cluster.totalUsd;
+        existing.volumeAmount = cluster.totalAmount;
+        existing.peakVolumeUsd = Math.max(existing.peakVolumeUsd, cluster.totalUsd);
         existing.referencePrice = referencePrice;
         existing.distancePercent = +distancePercent.toFixed(2);
         existing.updatedAt = now;
+        this.wallThresholds.set(existingKey, effectiveMinUsd);
+        this.enrichWallQuality(existing, effectiveMinUsd, ticker);
         if (existing.state === "FORMING" && existing.durationSeconds >= this.config.minDurationSeconds) {
           existing.state = "CONFIRMED";
-          this.emitWallEvent(existing, "CONFIRMED");
-          if (isDbReady()) await wall_default.saveWall(existing).catch(() => {
-          });
+          this.emitWallEvent(existing, "CONFIRMED", effectiveMinUsd);
+          if (isDbReady()) {
+            await wall_default.saveWall(existing).catch((err) => {
+              console.warn("[WallEngine] Failed to save confirmed wall:", err?.message || err);
+            });
+          }
         }
       } else {
+        if (cluster.totalUsd < effectiveMinUsd) continue;
+        for (const lvl of cluster.levels) {
+          lvl.wallFlag = true;
+        }
+        const distancePercent = Math.abs(wallPrice - referencePrice) / referencePrice * 100;
+        const priceTag = formatPriceKey(wallPrice);
         const newWall = {
-          id: `wall_${exchange.toLowerCase()}_${symbol.toLowerCase()}_${side.toLowerCase()}_${wallPrice.toFixed(2)}_${now}`,
+          id: `wall_${exchange.toLowerCase()}_${symbol.toLowerCase()}_${side.toLowerCase()}_${priceTag}_${now}`,
           symbol,
           exchange,
           marketType,
           side,
           price: wallPrice,
-          volumeAmount: bucket.totalAmount,
-          volumeUsd: bucket.totalUsd,
+          volumeAmount: cluster.totalAmount,
+          volumeUsd: cluster.totalUsd,
           referencePrice,
           distancePercent: +distancePercent.toFixed(2),
           firstSeenAt: now,
           lastSeenAt: now,
           durationSeconds: 0,
           state: this.config.minDurationSeconds === 0 ? "CONFIRMED" : "FORMING",
-          initialVolumeUsd: bucket.totalUsd,
-          peakVolumeUsd: bucket.totalUsd,
-          remainingVolumeUsd: bucket.totalUsd,
+          initialVolumeUsd: cluster.totalUsd,
+          peakVolumeUsd: cluster.totalUsd,
+          remainingVolumeUsd: cluster.totalUsd,
+          tradedVolumeUsd: 0,
+          fillPercentage: 0,
           isAggregated: false,
           createdAt: now,
           updatedAt: now
         };
-        this.activeWalls.set(key, newWall);
-        this.emitWallEvent(newWall, "FORMING");
+        this.enrichWallQuality(newWall, effectiveMinUsd, ticker);
+        this.registerActiveWall(exactKey, newWall, effectiveMinUsd);
+        matchedExistingKeys.add(exactKey);
+        this.emitWallEvent(newWall, "FORMING", effectiveMinUsd);
         if (newWall.state === "CONFIRMED" && isDbReady()) {
-          await wall_default.saveWall(newWall).catch(() => {
+          await wall_default.saveWall(newWall).catch((err) => {
+            console.warn("[WallEngine] Failed to save new confirmed wall:", err?.message || err);
           });
         }
       }
+    }
+  }
+  /**
+   * Computes composite Wall Quality Score (0–100), spoof risk, cross-venue count,
+   * ATR-normalized distance, and historical hold-rate statistics.
+   */
+  enrichWallQuality(wall, effectiveMinUsd, ticker) {
+    if (ticker) {
+      const vol5m = ticker.volumesByTimeframe?.["5m"];
+      const vol1m = ticker.volumesByTimeframe?.["1m"];
+      const avg1mUsd = vol5m && vol5m > 0 ? vol5m / 5 : vol1m && vol1m > 0 ? vol1m : ticker.volumeUsd > 0 ? ticker.volumeUsd / 1440 : 0;
+      if (avg1mUsd > 0) {
+        wall.eatTimeMinutes = +(wall.volumeUsd / avg1mUsd).toFixed(1);
+      }
+    }
+    const sizeMultiple = wall.volumeUsd / Math.max(effectiveMinUsd, 1);
+    const sizeScore = Math.round(Math.min(30, Math.max(6, 12 + Math.log2(Math.max(1, sizeMultiple)) * 8)));
+    const dur = wall.durationSeconds;
+    let ageScore = 2;
+    if (dur >= 300) ageScore = 20;
+    else if (dur >= 120) ageScore = 17;
+    else if (dur >= 60) ageScore = 14;
+    else if (dur >= 20) ageScore = 10;
+    else if (dur >= 5) ageScore = 6;
+    let distanceScore = 8;
+    const absDist = Math.abs(wall.price - wall.referencePrice);
+    if (ticker?.atr && ticker.atr > 0) {
+      const distAtr = +(absDist / ticker.atr).toFixed(2);
+      wall.distanceAtr = distAtr;
+      if (distAtr <= 0.5) distanceScore = 20;
+      else if (distAtr <= 1) distanceScore = 16;
+      else if (distAtr <= 2) distanceScore = 12;
+      else if (distAtr <= 3.5) distanceScore = 8;
+      else distanceScore = 4;
+    } else {
+      const dPct = wall.distancePercent;
+      if (dPct <= 0.3) distanceScore = 20;
+      else if (dPct <= 0.8) distanceScore = 16;
+      else if (dPct <= 1.5) distanceScore = 12;
+      else if (dPct <= 2.5) distanceScore = 8;
+      else distanceScore = 4;
+    }
+    const stabilityRatio = wall.remainingVolumeUsd / Math.max(wall.peakVolumeUsd, 1);
+    const stabilityScore = Math.round(Math.min(15, Math.max(2, stabilityRatio * 15)));
+    const canonical = this.toCanonicalSymbol(wall.symbol);
+    const confirmingVenues = /* @__PURE__ */ new Set();
+    for (const other of this.activeWalls.values()) {
+      if (other.isAggregated || other.exchange === wall.exchange || other.side !== wall.side) continue;
+      if (this.toCanonicalSymbol(other.symbol) !== canonical) continue;
+      const relPriceDiff = Math.abs(other.price - wall.price) / Math.max(wall.price, 1e-12);
+      if (relPriceDiff <= 3e-3) {
+        confirmingVenues.add(other.exchange);
+      }
+    }
+    const crossVenueCount = confirmingVenues.size;
+    wall.crossVenueCount = crossVenueCount;
+    const crossVenueScore = crossVenueCount >= 2 ? 15 : crossVenueCount === 1 ? 9 : 0;
+    const spoofRisk = this.spoofingDetector.getSpoofRisk(wall);
+    wall.spoofRisk = spoofRisk;
+    const spoofPenalty = spoofRisk === "HIGH" ? -35 : spoofRisk === "MEDIUM" ? -15 : 0;
+    const breakdown = {
+      sizeScore,
+      ageScore,
+      distanceScore,
+      stabilityScore,
+      crossVenueScore,
+      spoofPenalty
+    };
+    const rawScore = sizeScore + ageScore + distanceScore + stabilityScore + crossVenueScore + spoofPenalty;
+    wall.qualityScore = Math.max(0, Math.min(100, rawScore));
+    wall.qualityBreakdown = breakdown;
+    const stats = this.getHistoricalStats(wall.symbol, wall.side);
+    if (stats) {
+      wall.historicalStats = stats;
+    }
+  }
+  getHistoricalStats(symbol, side) {
+    const canonical = this.toCanonicalSymbol(symbol);
+    const specific = this.outcomeStats.get(`${canonical}:${side}`);
+    const counter = specific && specific.total >= 5 ? specific : this.outcomeStats.get(`__GLOBAL__:${side}`);
+    if (!counter || counter.total === 0) return void 0;
+    return {
+      sampleSize: counter.total,
+      holdRate: Math.round(counter.held / counter.total * 100),
+      fillRate: Math.round(counter.filled / counter.total * 100),
+      removedRate: Math.round(counter.removed / counter.total * 100)
+    };
+  }
+  recordInMemoryOutcome(wall, finalState, priceCrossed) {
+    const canonical = this.toCanonicalSymbol(wall.symbol);
+    const held = finalState === "FILLED" ? !priceCrossed : wall.durationSeconds >= 15 && !priceCrossed;
+    for (const statKey of [`${canonical}:${wall.side}`, `__GLOBAL__:${wall.side}`]) {
+      let c = this.outcomeStats.get(statKey);
+      if (!c) {
+        c = { total: 0, held: 0, filled: 0, removed: 0 };
+        this.outcomeStats.set(statKey, c);
+      }
+      c.total++;
+      if (held) c.held++;
+      if (finalState === "FILLED") c.filled++;
+      else c.removed++;
     }
   }
   async scanCrossExchangeWalls(symbol, marketType, effectiveMinUsd) {
@@ -6926,69 +7615,108 @@ var WallEngine = class _WallEngine {
         ob.asks.forEach((a) => allAsks.push({ exchange: ex, level: a }));
       }
     }
-    this.clusterAndEvaluateAggregatedLevels(canonical, marketType, "BID", allBids, referencePrice, effectiveMinUsd);
-    this.clusterAndEvaluateAggregatedLevels(canonical, marketType, "ASK", allAsks, referencePrice, effectiveMinUsd);
+    this.clusterAndEvaluateAggregatedLevels(canonical, marketType, "BID", allBids, referencePrice, effectiveMinUsd, ticker);
+    this.clusterAndEvaluateAggregatedLevels(canonical, marketType, "ASK", allAsks, referencePrice, effectiveMinUsd, ticker);
   }
-  clusterAndEvaluateAggregatedLevels(symbol, marketType, side, items, referencePrice, effectiveMinUsd) {
+  clusterAndEvaluateAggregatedLevels(symbol, marketType, side, items, referencePrice, effectiveMinUsd, ticker) {
     const now = Date.now();
-    const clusterMap = /* @__PURE__ */ new Map();
-    for (const item of items) {
-      const distance = Math.abs(item.level.price - referencePrice) / referencePrice * 100;
-      if (distance > this.config.maxDistancePercent) continue;
-      const clusterKey = Math.round(item.level.price / (referencePrice * 5e-4)) * (referencePrice * 5e-4);
-      const existing = clusterMap.get(clusterKey) || {
-        totalUsd: 0,
-        totalAmount: 0,
-        exchanges: /* @__PURE__ */ new Set(),
-        representativePrice: item.level.price
-      };
-      existing.totalUsd += item.level.usdVolume;
-      existing.totalAmount += item.level.amount;
-      existing.exchanges.add(item.exchange);
-      clusterMap.set(clusterKey, existing);
-    }
-    for (const cluster of clusterMap.values()) {
-      if (cluster.totalUsd >= effectiveMinUsd && cluster.exchanges.size > 1) {
-        const key = `AGGREGATED:${marketType}:${symbol}:${side}:${cluster.representativePrice.toFixed(2)}`;
-        const dist = Math.abs(cluster.representativePrice - referencePrice) / referencePrice * 100;
-        const existing = this.activeWalls.get(key);
-        if (existing) {
-          existing.lastSeenAt = now;
-          existing.durationSeconds = Math.floor((now - existing.firstSeenAt) / 1e3);
-          existing.remainingVolumeUsd = cluster.totalUsd;
-          existing.peakVolumeUsd = Math.max(existing.peakVolumeUsd, cluster.totalUsd);
-          if (existing.state === "FORMING" && existing.durationSeconds >= this.config.minDurationSeconds) {
-            existing.state = "CONFIRMED";
-            this.emitWallEvent(existing, "CONFIRMED");
+    const inRange = items.filter(
+      (item) => item.level.price > 0 && item.level.usdVolume > 0 && Math.abs(item.level.price - referencePrice) / referencePrice * 100 <= this.config.maxDistancePercent
+    );
+    if (inRange.length === 0) return;
+    inRange.sort((a, b) => a.level.price - b.level.price);
+    const windowWidth = referencePrice * ((this.config.priceClusterPercent ?? 0.05) / 100);
+    let left = 0;
+    let runningUsd = 0;
+    let runningAmount = 0;
+    const candidates = [];
+    for (let right = 0; right < inRange.length; right++) {
+      runningUsd += inRange[right].level.usdVolume;
+      runningAmount += inRange[right].level.amount;
+      while (left < right && inRange[right].level.price - inRange[left].level.price > windowWidth) {
+        runningUsd -= inRange[left].level.usdVolume;
+        runningAmount -= inRange[left].level.amount;
+        left++;
+      }
+      if (runningUsd >= effectiveMinUsd) {
+        const exSet = /* @__PURE__ */ new Set();
+        let repPrice = inRange[left].level.price;
+        let maxUsd = -1;
+        for (let k = left; k <= right; k++) {
+          exSet.add(inRange[k].exchange);
+          if (inRange[k].level.usdVolume > maxUsd) {
+            maxUsd = inRange[k].level.usdVolume;
+            repPrice = inRange[k].level.price;
           }
-        } else {
-          const newAggWall = {
-            id: `wall_agg_${symbol.toLowerCase()}_${side.toLowerCase()}_${cluster.representativePrice.toFixed(2)}_${now}`,
-            symbol,
-            exchange: "BINANCE",
-            // Primary anchor
-            marketType,
-            side,
-            price: cluster.representativePrice,
-            volumeAmount: cluster.totalAmount,
-            volumeUsd: cluster.totalUsd,
-            referencePrice,
-            distancePercent: +dist.toFixed(2),
-            firstSeenAt: now,
-            lastSeenAt: now,
-            durationSeconds: 0,
-            state: this.config.minDurationSeconds === 0 ? "CONFIRMED" : "FORMING",
-            initialVolumeUsd: cluster.totalUsd,
-            peakVolumeUsd: cluster.totalUsd,
-            remainingVolumeUsd: cluster.totalUsd,
-            isAggregated: true,
-            contributingExchanges: Array.from(cluster.exchanges),
-            createdAt: now,
-            updatedAt: now
-          };
-          this.activeWalls.set(key, newAggWall);
-          this.emitWallEvent(newAggWall, "FORMING");
         }
+        if (exSet.size > 1) {
+          candidates.push({
+            startIdx: left,
+            endIdx: right,
+            totalUsd: runningUsd,
+            totalAmount: runningAmount,
+            exchanges: exSet,
+            representativePrice: repPrice
+          });
+        }
+      }
+    }
+    candidates.sort((a, b) => b.totalUsd - a.totalUsd);
+    const used = /* @__PURE__ */ new Set();
+    for (const cluster of candidates) {
+      let overlaps = false;
+      for (let i = cluster.startIdx; i <= cluster.endIdx; i++) {
+        if (used.has(i)) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) continue;
+      for (let i = cluster.startIdx; i <= cluster.endIdx; i++) used.add(i);
+      const priceKey = formatPriceKey(cluster.representativePrice);
+      const key = `AGGREGATED:${marketType}:${symbol}:${side}:${priceKey}`;
+      const dist = Math.abs(cluster.representativePrice - referencePrice) / referencePrice * 100;
+      const existing = this.activeWalls.get(key);
+      if (existing) {
+        existing.lastSeenAt = now;
+        existing.durationSeconds = Math.floor((now - existing.firstSeenAt) / 1e3);
+        existing.remainingVolumeUsd = cluster.totalUsd;
+        existing.volumeUsd = cluster.totalUsd;
+        existing.peakVolumeUsd = Math.max(existing.peakVolumeUsd, cluster.totalUsd);
+        existing.contributingExchanges = Array.from(cluster.exchanges);
+        this.enrichWallQuality(existing, effectiveMinUsd, ticker);
+        if (existing.state === "FORMING" && existing.durationSeconds >= this.config.minDurationSeconds) {
+          existing.state = "CONFIRMED";
+          this.emitWallEvent(existing, "CONFIRMED", effectiveMinUsd);
+        }
+      } else {
+        const newAggWall = {
+          id: `wall_agg_${symbol.toLowerCase()}_${side.toLowerCase()}_${priceKey}_${now}`,
+          symbol,
+          exchange: "BINANCE",
+          // Primary anchor
+          marketType,
+          side,
+          price: cluster.representativePrice,
+          volumeAmount: cluster.totalAmount,
+          volumeUsd: cluster.totalUsd,
+          referencePrice,
+          distancePercent: +dist.toFixed(2),
+          firstSeenAt: now,
+          lastSeenAt: now,
+          durationSeconds: 0,
+          state: this.config.minDurationSeconds === 0 ? "CONFIRMED" : "FORMING",
+          initialVolumeUsd: cluster.totalUsd,
+          peakVolumeUsd: cluster.totalUsd,
+          remainingVolumeUsd: cluster.totalUsd,
+          isAggregated: true,
+          contributingExchanges: Array.from(cluster.exchanges),
+          createdAt: now,
+          updatedAt: now
+        };
+        this.enrichWallQuality(newAggWall, effectiveMinUsd, ticker);
+        this.registerActiveWall(key, newAggWall, effectiveMinUsd);
+        this.emitWallEvent(newAggWall, "FORMING", effectiveMinUsd);
       }
     }
   }
@@ -6997,50 +7725,101 @@ var WallEngine = class _WallEngine {
     this.isScanning = true;
     try {
       const now = Date.now();
+      const clusterPct = this.config.priceClusterPercent ?? 0.05;
+      const priceTolerance = Math.max(1e-3, clusterPct / 100 * 1.5);
       for (const [key, wall] of this.activeWalls.entries()) {
         if (now - wall.lastSeenAt >= maxAgeMs) {
-          const trades = await this.marketState.getTrades(wall.exchange, wall.marketType, wall.symbol);
-          let tradedVolumeUsd = 0;
-          for (const t of trades) {
-            const priceDiff = Math.abs(t.price - wall.price) / wall.price;
-            if (priceDiff < 5e-4 && t.timestamp >= wall.firstSeenAt) {
-              tradedVolumeUsd += t.usdVolume || t.price * t.amount;
+          const acc = this.wallTradeStats.get(key);
+          let tradedVolumeUsd = acc ? acc.tradedVolumeUsd : 0;
+          let priceCrossed = acc ? acc.priceCrossed : false;
+          if (tradedVolumeUsd === 0) {
+            const trades = await this.marketState.getTrades(
+              wall.exchange,
+              wall.marketType,
+              wall.symbol,
+              5e3,
+              wall.firstSeenAt
+            );
+            let bufferUsd = 0;
+            for (const t of trades) {
+              if (t.timestamp < wall.firstSeenAt) continue;
+              const relDiff = Math.abs(t.price - wall.price) / Math.max(wall.price, 1e-12);
+              if (relDiff <= priceTolerance) {
+                bufferUsd += t.usdVolume || t.price * t.amount;
+              }
+              if (wall.side === "BID" && t.price < wall.price * (1 - priceTolerance * 0.5)) {
+                priceCrossed = true;
+              } else if (wall.side === "ASK" && t.price > wall.price * (1 + priceTolerance * 0.5)) {
+                priceCrossed = true;
+              }
             }
+            tradedVolumeUsd = Math.max(tradedVolumeUsd, bufferUsd);
           }
-          const wasTradedAtLevel = tradedVolumeUsd > 0;
-          const fillPercent = wasTradedAtLevel ? Math.min(100, Math.max(1, Math.round(tradedVolumeUsd / Math.max(wall.peakVolumeUsd, 1) * 100))) : 0;
+          const fillPercent = tradedVolumeUsd > 0 ? Math.min(100, Math.max(1, Math.round(tradedVolumeUsd / Math.max(wall.peakVolumeUsd, 1) * 100))) : 0;
+          const isFilled = fillPercent >= 25 || priceCrossed && tradedVolumeUsd > 0;
+          const finalState = isFilled ? "FILLED" : "REMOVED";
           const wasConfirmed = wall.state === "CONFIRMED";
-          const finalState = wasTradedAtLevel ? "FILLED" : "REMOVED";
+          const effectiveMinUsd = this.wallThresholds.get(key);
           wall.state = finalState;
+          wall.tradedVolumeUsd = Math.round(tradedVolumeUsd);
+          wall.fillPercentage = fillPercent;
           wall.updatedAt = now;
-          this.emitWallEvent(wall, finalState);
+          this.recordInMemoryOutcome(wall, finalState, priceCrossed);
+          this.emitWallEvent(wall, finalState, effectiveMinUsd);
           if ((wasConfirmed || this.config.minDurationSeconds === 0) && isDbReady()) {
-            await wall_default.recordHistoricalOutcome(wall, finalState, fillPercent).catch(() => {
+            await wall_default.recordHistoricalOutcome(wall, finalState, fillPercent).catch((err) => {
+              console.warn("[WallEngine] Failed to record historical outcome:", err?.message || err);
             });
           }
-          this.activeWalls.delete(key);
+          this.unregisterActiveWall(key, wall);
         }
       }
     } finally {
       this.isScanning = false;
     }
   }
+  registerActiveWall(key, wall, effectiveMinUsd) {
+    this.activeWalls.set(key, wall);
+    this.wallThresholds.set(key, effectiveMinUsd);
+    const bookKey = this.getBookKey(wall.exchange, wall.marketType, wall.symbol);
+    let set = this.activeWallsByBook.get(bookKey);
+    if (!set) {
+      set = /* @__PURE__ */ new Set();
+      this.activeWallsByBook.set(bookKey, set);
+    }
+    set.add(key);
+  }
+  unregisterActiveWall(key, wall) {
+    this.activeWalls.delete(key);
+    this.wallThresholds.delete(key);
+    this.wallTradeStats.delete(key);
+    const bookKey = this.getBookKey(wall.exchange, wall.marketType, wall.symbol);
+    const set = this.activeWallsByBook.get(bookKey);
+    if (set) {
+      set.delete(key);
+      if (set.size === 0) this.activeWallsByBook.delete(bookKey);
+    }
+  }
   startLifecycleScanner() {
     if (this.scanInterval) clearInterval(this.scanInterval);
     this.scanInterval = setInterval(() => {
-      this.scanExpiredWalls(4e3);
+      void this.scanExpiredWalls(4e3);
     }, 2e3);
     if (this.scanInterval && typeof this.scanInterval.unref === "function") {
       this.scanInterval.unref();
     }
   }
-  getWallKey(exchange, marketType, symbol, side, price) {
-    return `${exchange}:${marketType}:${symbol.toUpperCase()}:${side}:${price.toFixed(4)}`;
+  getBookKey(exchange, marketType, symbol) {
+    return `${exchange}:${marketType}:${symbol.toUpperCase()}`;
   }
-  emitWallEvent(wall, event) {
+  getWallKey(exchange, marketType, symbol, side, price) {
+    return `${exchange}:${marketType}:${symbol.toUpperCase()}:${side}:${formatPriceKey(price)}`;
+  }
+  emitWallEvent(wall, event, effectiveMinUsd) {
     try {
-      this.spoofingDetector.processWallEvent(wall, event);
-    } catch {
+      this.spoofingDetector.processWallEvent(wall, event, effectiveMinUsd);
+    } catch (err) {
+      console.warn("[WallEngine] SpoofingDetector error:", err?.message || err);
     }
     this.listeners.forEach((l) => l(wall, event));
   }
@@ -7054,7 +7833,7 @@ var WallEngine = class _WallEngine {
     if (marketType) {
       list = list.filter((w) => w.marketType === marketType);
     }
-    return list.sort((a, b) => b.volumeUsd - a.volumeUsd);
+    return list.sort((a, b) => (b.qualityScore ?? 0) - (a.qualityScore ?? 0) || b.volumeUsd - a.volumeUsd);
   }
   getSpoofAlerts(limit = 100) {
     return this.spoofingDetector.getSpoofAlerts(limit);
@@ -7063,7 +7842,7 @@ var WallEngine = class _WallEngine {
     const groups = /* @__PURE__ */ new Map();
     for (const wall of this.activeWalls.values()) {
       if (wall.isAggregated) continue;
-      const key = `${wall.exchange}:${wall.marketType}:${wall.symbol}`;
+      const key = this.getBookKey(wall.exchange, wall.marketType, wall.symbol);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(wall);
     }
@@ -7082,6 +7861,131 @@ var WallEngine = class _WallEngine {
 // src/services/connectors/BinanceConnector.ts
 var import_ws = __toESM(require("ws"));
 init_CandleEngine();
+
+// src/services/market-data/LiquidationFeedService.ts
+init_symbolParser();
+var MAX_EVENTS = 1200;
+var RETENTION_MS = 60 * 60 * 1e3;
+var LiquidationFeedService = class _LiquidationFeedService {
+  constructor() {
+    this.events = [];
+    this.listeners = [];
+    this.seq = 1;
+  }
+  static getInstance() {
+    if (!_LiquidationFeedService.instance) {
+      _LiquidationFeedService.instance = new _LiquidationFeedService();
+    }
+    return _LiquidationFeedService.instance;
+  }
+  onLiquidation(listener) {
+    this.listeners.push(listener);
+  }
+  record(params) {
+    if (!params.symbol || !Number.isFinite(params.usdVolume) || params.usdVolume <= 0) return null;
+    const now = params.timestamp || Date.now();
+    const upper = params.symbol.toUpperCase();
+    const parsed = parseSymbolPair(upper);
+    const ev = {
+      id: `${params.exchange}_${upper}_${now}_${this.seq++}`,
+      symbol: upper,
+      baseAsset: parsed.baseAsset || upper.replace(/USDT$|USDC$|USD$/, ""),
+      exchange: params.exchange,
+      side: params.side,
+      price: params.price,
+      quantity: params.quantity,
+      usdVolume: Math.round(params.usdVolume * 100) / 100,
+      timestamp: now
+    };
+    this.events.unshift(ev);
+    if (this.events.length > MAX_EVENTS) {
+      this.events.length = MAX_EVENTS;
+    }
+    for (let i = 0; i < this.listeners.length; i++) {
+      try {
+        this.listeners[i](ev);
+      } catch {
+      }
+    }
+    return ev;
+  }
+  pruneOld(now) {
+    const cutoff = now - RETENTION_MS;
+    while (this.events.length > 0 && this.events[this.events.length - 1].timestamp < cutoff) {
+      this.events.pop();
+    }
+  }
+  getFeed(opts) {
+    const now = Date.now();
+    this.pruneOld(now);
+    const cutoff5m = now - 5 * 6e4;
+    let total5mUsd = 0;
+    let long5mUsd = 0;
+    let short5mUsd = 0;
+    let total1hUsd = 0;
+    let long1hUsd = 0;
+    let short1hUsd = 0;
+    let count5m = 0;
+    const count1h = this.events.length;
+    const bySym = /* @__PURE__ */ new Map();
+    for (let i = 0; i < this.events.length; i++) {
+      const e = this.events[i];
+      total1hUsd += e.usdVolume;
+      if (e.side === "LONG") long1hUsd += e.usdVolume;
+      else short1hUsd += e.usdVolume;
+      if (e.timestamp >= cutoff5m) {
+        count5m++;
+        total5mUsd += e.usdVolume;
+        if (e.side === "LONG") long5mUsd += e.usdVolume;
+        else short5mUsd += e.usdVolume;
+      }
+      let bucket = bySym.get(e.baseAsset);
+      if (!bucket) {
+        bucket = { symbol: e.symbol, baseAsset: e.baseAsset, totalUsd: 0, longUsd: 0, shortUsd: 0, count: 0 };
+        bySym.set(e.baseAsset, bucket);
+      }
+      bucket.totalUsd += e.usdVolume;
+      if (e.side === "LONG") bucket.longUsd += e.usdVolume;
+      else bucket.shortUsd += e.usdVolume;
+      bucket.count++;
+    }
+    const topSymbols = Array.from(bySym.values()).sort((a, b) => b.totalUsd - a.totalUsd).slice(0, 8).map((s) => ({
+      ...s,
+      totalUsd: Math.round(s.totalUsd),
+      longUsd: Math.round(s.longUsd),
+      shortUsd: Math.round(s.shortUsd)
+    }));
+    const minUsd = opts?.minUsd ?? 0;
+    const side = opts?.side && opts.side !== "ALL" ? opts.side : null;
+    const ex = opts?.exchange && opts.exchange !== "ALL" ? opts.exchange.toUpperCase() : null;
+    const search = opts?.search?.trim().toUpperCase() || null;
+    const limit = Math.min(300, Math.max(10, opts?.limit ?? 150));
+    const filtered = [];
+    for (let i = 0; i < this.events.length; i++) {
+      const e = this.events[i];
+      if (e.usdVolume < minUsd) continue;
+      if (side && e.side !== side) continue;
+      if (ex && e.exchange !== ex) continue;
+      if (search && !e.symbol.includes(search) && !e.baseAsset.includes(search)) continue;
+      filtered.push(e);
+      if (filtered.length >= limit) break;
+    }
+    return {
+      events: filtered,
+      summary: {
+        total5mUsd: Math.round(total5mUsd),
+        long5mUsd: Math.round(long5mUsd),
+        short5mUsd: Math.round(short5mUsd),
+        total1hUsd: Math.round(total1hUsd),
+        long1hUsd: Math.round(long1hUsd),
+        short1hUsd: Math.round(short1hUsd),
+        count5m,
+        count1h,
+        topSymbols
+      }
+    };
+  }
+};
 
 // src/services/connectors/ExchangeConnector.ts
 var BaseExchangeConnector = class {
@@ -7134,6 +8038,295 @@ var BaseExchangeConnector = class {
   }
 };
 
+// src/services/connectors/LocalOrderBook.ts
+var LocalOrderBook = class {
+  constructor(exchange, marketType, symbol, options = {}) {
+    this.bids = /* @__PURE__ */ new Map();
+    this.asks = /* @__PURE__ */ new Map();
+    this.lastUpdateId = 0;
+    this.synced = false;
+    this.syncing = false;
+    this.binanceBuffer = [];
+    this.lastEmitAt = 0;
+    this.lastEventTime = 0;
+    this.pruneCounter = 0;
+    this.exchange = exchange;
+    this.marketType = marketType;
+    this.symbol = symbol.toUpperCase();
+    this.maxDistancePercent = options.maxDistancePercent ?? 6;
+    this.maxEmitLevels = options.maxEmitLevels ?? 500;
+    this.emitThrottleMs = options.emitThrottleMs ?? 200;
+  }
+  isSynced() {
+    return this.synced;
+  }
+  isSyncing() {
+    return this.syncing;
+  }
+  setSyncing(val) {
+    this.syncing = val;
+  }
+  getLastUpdateId() {
+    return this.lastUpdateId;
+  }
+  getDepthCounts() {
+    return { bids: this.bids.size, asks: this.asks.size };
+  }
+  /**
+   * Reset book state (e.g. on WS reconnect or sequence gap).
+   */
+  reset() {
+    this.bids.clear();
+    this.asks.clear();
+    this.lastUpdateId = 0;
+    this.synced = false;
+    this.syncing = false;
+    this.binanceBuffer = [];
+  }
+  /**
+   * Apply a full snapshot (replaces existing bids & asks).
+   * Used by REST snapshots (Binance/MEXC) and WS initial snapshots (Bybit/OKX/Bitget).
+   */
+  applySnapshot(rawBids, rawAsks, lastUpdateId = 0, timestamp = Date.now()) {
+    this.bids.clear();
+    this.asks.clear();
+    for (let i = 0; i < rawBids.length; i++) {
+      const price = typeof rawBids[i][0] === "number" ? rawBids[i][0] : parseFloat(rawBids[i][0]);
+      const qty = typeof rawBids[i][1] === "number" ? rawBids[i][1] : parseFloat(rawBids[i][1]);
+      if (price > 0 && qty > 0) {
+        this.bids.set(price, qty);
+      }
+    }
+    for (let i = 0; i < rawAsks.length; i++) {
+      const price = typeof rawAsks[i][0] === "number" ? rawAsks[i][0] : parseFloat(rawAsks[i][0]);
+      const qty = typeof rawAsks[i][1] === "number" ? rawAsks[i][1] : parseFloat(rawAsks[i][1]);
+      if (price > 0 && qty > 0) {
+        this.asks.set(price, qty);
+      }
+    }
+    this.lastUpdateId = lastUpdateId;
+    this.lastEventTime = timestamp;
+    this.synced = true;
+    this.syncing = false;
+    this.pruneOutOfRange();
+  }
+  /**
+   * Apply generic incremental delta updates (qty === 0 deletes the price level).
+   * Used by Bybit, OKX, Bitget, MEXC, AsterDEX.
+   */
+  applyDelta(rawBids, rawAsks, updateId, timestamp = Date.now()) {
+    if (!this.synced) return false;
+    this.applySideUpdates(this.bids, rawBids);
+    this.applySideUpdates(this.asks, rawAsks);
+    if (updateId !== void 0 && updateId > 0) {
+      this.lastUpdateId = updateId;
+    }
+    this.lastEventTime = timestamp;
+    this.pruneCounter++;
+    if (this.pruneCounter >= 50) {
+      this.pruneCounter = 0;
+      this.pruneOutOfRange();
+    }
+    return true;
+  }
+  /**
+   * Binance-specific diff-depth ingestion with official sequence synchronization:
+   * - Buffers diffs while waiting for REST snapshot.
+   * - Validates continuity (Spot: U <= lastUpdateId + 1 <= u; Futures: pu === lastUpdateId).
+   * - Returns 'OK' if applied, 'BUFFERED' if awaiting snapshot, or 'RESYNC_NEEDED' on sequence gap.
+   */
+  applyBinanceDiff(U, u, pu, rawBids, rawAsks, eventTime = Date.now()) {
+    if (!this.synced) {
+      if (this.binanceBuffer.length < 500) {
+        this.binanceBuffer.push({ U, u, pu, bids: rawBids, asks: rawAsks, eventTime });
+      }
+      return "BUFFERED";
+    }
+    if (u <= this.lastUpdateId) {
+      return "OK";
+    }
+    if (this.marketType === "FUTURES" && pu !== void 0) {
+      if (pu !== this.lastUpdateId && !(U <= this.lastUpdateId && u >= this.lastUpdateId)) {
+        this.synced = false;
+        this.binanceBuffer = [{ U, u, pu, bids: rawBids, asks: rawAsks, eventTime }];
+        return "RESYNC_NEEDED";
+      }
+    } else {
+      if (U > this.lastUpdateId + 1) {
+        this.synced = false;
+        this.binanceBuffer = [{ U, u, pu, bids: rawBids, asks: rawAsks, eventTime }];
+        return "RESYNC_NEEDED";
+      }
+    }
+    this.applySideUpdates(this.bids, rawBids);
+    this.applySideUpdates(this.asks, rawAsks);
+    this.lastUpdateId = u;
+    this.lastEventTime = eventTime;
+    this.pruneCounter++;
+    if (this.pruneCounter >= 50) {
+      this.pruneCounter = 0;
+      this.pruneOutOfRange();
+    }
+    return "OK";
+  }
+  /**
+   * Apply a Binance REST snapshot and replay any buffered WS diff events.
+   * Returns true if snapshot + buffer aligned cleanly, false if another snapshot is needed.
+   */
+  applyBinanceRestSnapshot(rawBids, rawAsks, snapshotLastUpdateId, timestamp = Date.now()) {
+    this.applySnapshot(rawBids, rawAsks, snapshotLastUpdateId, timestamp);
+    const buffered = this.binanceBuffer;
+    this.binanceBuffer = [];
+    if (buffered.length === 0) {
+      return true;
+    }
+    let firstValidApplied = false;
+    for (const evt of buffered) {
+      if (evt.u <= this.lastUpdateId) continue;
+      if (!firstValidApplied) {
+        const bridges = this.marketType === "FUTURES" ? evt.U <= this.lastUpdateId && evt.u >= this.lastUpdateId : evt.U <= this.lastUpdateId + 1 && evt.u >= this.lastUpdateId + 1;
+        if (!bridges && evt.U > this.lastUpdateId + 1) {
+          this.synced = false;
+          return false;
+        }
+        firstValidApplied = true;
+      }
+      this.applySideUpdates(this.bids, evt.bids);
+      this.applySideUpdates(this.asks, evt.asks);
+      this.lastUpdateId = evt.u;
+      this.lastEventTime = evt.eventTime;
+    }
+    this.pruneOutOfRange();
+    return true;
+  }
+  /**
+   * Build a sorted OrderBookSnapshot if the emit throttle window has elapsed (or force=true).
+   */
+  buildSnapshot(force = false) {
+    if (!this.synced || this.bids.size === 0 && this.asks.size === 0) {
+      return null;
+    }
+    const now = Date.now();
+    if (!force && now - this.lastEmitAt < this.emitThrottleMs) {
+      return null;
+    }
+    this.lastEmitAt = now;
+    const bids = [];
+    for (const [price, amount] of this.bids.entries()) {
+      if (amount > 0 && price > 0) {
+        bids.push({ price, amount, usdVolume: price * amount });
+      }
+    }
+    bids.sort((a, b) => b.price - a.price);
+    if (bids.length > this.maxEmitLevels) {
+      bids.length = this.maxEmitLevels;
+    }
+    const asks = [];
+    for (const [price, amount] of this.asks.entries()) {
+      if (amount > 0 && price > 0) {
+        asks.push({ price, amount, usdVolume: price * amount });
+      }
+    }
+    asks.sort((a, b) => a.price - b.price);
+    if (asks.length > this.maxEmitLevels) {
+      asks.length = this.maxEmitLevels;
+    }
+    if (bids.length > 0 && asks.length > 0 && bids[0].price >= asks[0].price) {
+      const mid = (bids[0].price + asks[0].price) / 2;
+      while (bids.length > 0 && asks.length > 0 && bids[0].price >= asks[0].price) {
+        if (Math.abs(bids[0].price - mid) >= Math.abs(asks[0].price - mid)) {
+          this.bids.delete(bids[0].price);
+          bids.shift();
+        } else {
+          this.asks.delete(asks[0].price);
+          asks.shift();
+        }
+      }
+    }
+    const bestBid = bids[0]?.price || 0;
+    const bestAsk = asks[0]?.price || 0;
+    const spread = bestAsk > 0 && bestBid > 0 ? Math.max(0, bestAsk - bestBid) : 0;
+    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
+    return {
+      symbol: this.symbol,
+      exchange: this.exchange,
+      marketType: this.marketType,
+      bids,
+      asks,
+      spread,
+      spreadPercent,
+      timestamp: this.lastEventTime || now,
+      lastUpdateId: this.lastUpdateId || void 0
+    };
+  }
+  applySideUpdates(sideMap, updates) {
+    for (let i = 0; i < updates.length; i++) {
+      const price = typeof updates[i][0] === "number" ? updates[i][0] : parseFloat(updates[i][0]);
+      const qty = typeof updates[i][1] === "number" ? updates[i][1] : parseFloat(updates[i][1]);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      if (!Number.isFinite(qty) || qty <= 0) {
+        sideMap.delete(price);
+      } else {
+        sideMap.set(price, qty);
+      }
+    }
+  }
+  /**
+   * Prune levels outside +/- maxDistancePercent of mid-price so local books stay compact
+   * while always covering far beyond WallEngine's 2.5% scan window.
+   */
+  pruneOutOfRange() {
+    if (this.bids.size === 0 || this.asks.size === 0) return;
+    let bestBid = 0;
+    for (const p of this.bids.keys()) {
+      if (p > bestBid) bestBid = p;
+    }
+    let bestAsk = Infinity;
+    for (const p of this.asks.keys()) {
+      if (p < bestAsk) bestAsk = p;
+    }
+    if (bestBid <= 0 || !Number.isFinite(bestAsk)) return;
+    const mid = (bestBid + bestAsk) / 2;
+    const minBid = mid * (1 - this.maxDistancePercent / 100);
+    const maxAsk = mid * (1 + this.maxDistancePercent / 100);
+    for (const p of this.bids.keys()) {
+      if (p < minBid) this.bids.delete(p);
+    }
+    for (const p of this.asks.keys()) {
+      if (p > maxAsk) this.asks.delete(p);
+    }
+  }
+};
+var OrderBookManager = class {
+  constructor(exchange, options = {}) {
+    this.books = /* @__PURE__ */ new Map();
+    this.exchange = exchange;
+    this.options = options;
+  }
+  getOrCreate(marketType, symbol) {
+    const key = `${marketType}:${symbol.toUpperCase()}`;
+    let book = this.books.get(key);
+    if (!book) {
+      book = new LocalOrderBook(this.exchange, marketType, symbol, this.options);
+      this.books.set(key, book);
+    }
+    return book;
+  }
+  get(marketType, symbol) {
+    return this.books.get(`${marketType}:${symbol.toUpperCase()}`);
+  }
+  resetAll(marketType) {
+    for (const [key, book] of this.books.entries()) {
+      if (!marketType || key.startsWith(`${marketType}:`)) {
+        book.reset();
+      }
+    }
+  }
+  delete(marketType, symbol) {
+    this.books.delete(`${marketType}:${symbol.toUpperCase()}`);
+  }
+};
+
 // src/services/connectors/BinanceConnector.ts
 init_symbolParser();
 var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
@@ -7144,6 +8337,7 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
     this.isProductionReady = true;
     this.spotWs = null;
     this.futuresWs = null;
+    this.futuresTickerWs = null;
     this.spotSubscribedSymbols = new Set(_BinanceConnector.DEFAULT_SYMBOLS);
     this.futuresSubscribedSymbols = new Set(_BinanceConnector.DEFAULT_SYMBOLS);
     this.reconnectAttempts = 0;
@@ -7155,8 +8349,20 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
     this.disposed = false;
     this.futuresMarkPrices = /* @__PURE__ */ new Map();
     this.futuresOpenInterestUsd = /* @__PURE__ */ new Map();
+    this.futuresLiquidations = /* @__PURE__ */ new Map();
+    this.wsSubscribeSeq = 1;
+    this.lastFuturesWsTickerAt = 0;
     this.oiInterval = null;
+    this.bookTickerInterval = null;
+    this.hotCoinInterval = null;
     this.oiBackoffUntil = 0;
+    this.orderBookManager = new OrderBookManager("BINANCE", {
+      maxDistancePercent: 6,
+      maxEmitLevels: 500,
+      emitThrottleMs: 100
+    });
+    this.depthResyncCooldown = /* @__PURE__ */ new Map();
+    this.wsParseErrorCount = 0;
     // ---- Shared Binance Futures REST limiter -------------------------------------------------
     // Binance allows 2400 weight/min per IP; exceeding it yields 429 and, if ignored, a 418 IP ban.
     // Everything hitting fapi.binance.com goes through fapiFetch(): a token bucket (~1200 weight/min,
@@ -7168,6 +8374,9 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
     this.spotSymbols = /* @__PURE__ */ new Set();
     this.latestFuturesItems = /* @__PURE__ */ new Map();
     this.latestSpotItems = /* @__PURE__ */ new Map();
+    this.latestTickers = /* @__PURE__ */ new Map();
+    this.lastAggPriceEmitAt = /* @__PURE__ */ new Map();
+    this.lastStatusTouchAt = 0;
     this.backfillRunning = false;
     this.candleEngine = CandleEngine.getInstance();
     this.status = {
@@ -7251,42 +8460,64 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
   }
   /**
    * Binance has no bulk open-interest endpoint, so poll per symbol (weight 1 each) in small
-   * concurrent batches, ordered by 24h volume. ~500 symbols per cycle stays far below the 2400/min cap.
+   * concurrent batches, ranked by LIVE 24h volume:
+   * - Fast tier (top 80 active coins): every 30s (~160 weight/min, <7% of 2400/min cap)
+   * - Full tier (#81–#250): every 120s (every 4th cycle)
    */
+  getTopFuturesSymbolsByLiveVolume(limit) {
+    const volBySym = /* @__PURE__ */ new Map();
+    for (const [sym, raw] of this.latestFuturesItems.entries()) {
+      if (!sym.endsWith("USDT") && !sym.endsWith("USDC")) continue;
+      volBySym.set(sym, parseFloat(raw.quoteVolume || "0") || 0);
+    }
+    for (const [key, tk] of this.latestTickers.entries()) {
+      if (!key.startsWith("FUTURES:")) continue;
+      if (!tk.symbol.endsWith("USDT") && !tk.symbol.endsWith("USDC")) continue;
+      volBySym.set(tk.symbol, tk.volumeUsd || 0);
+    }
+    return Array.from(volBySym.entries()).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([s]) => s);
+  }
   startOpenInterestPoller() {
     if (this.oiInterval) clearInterval(this.oiInterval);
     let running = false;
+    let cycleCount = 0;
     const cycle = async () => {
       if (running || this.disposed || Date.now() < this.oiBackoffUntil) return;
       running = true;
+      const isFullCycle = cycleCount % 4 === 0;
+      cycleCount++;
       try {
-        const symbols = Array.from(this.latestFuturesItems.entries()).filter(([s]) => s.endsWith("USDT") || s.endsWith("USDC")).sort((a, b) => parseFloat(b[1].quoteVolume || "0") - parseFloat(a[1].quoteVolume || "0")).map(([s]) => s).slice(0, 250);
-        const BATCH = 6;
+        const symbols = this.getTopFuturesSymbolsByLiveVolume(isFullCycle ? 250 : 80);
+        const BATCH = 8;
         for (let i = 0; i < symbols.length && !this.disposed; i += BATCH) {
           if (Date.now() < this.oiBackoffUntil) break;
           await Promise.all(
             symbols.slice(i, i + BATCH).map(async (sym) => {
               try {
                 const res = await this.fapiFetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${sym}`, 4e3, 1);
-                if (!res) return;
-                if (!res.ok) return;
+                if (!res || !res.ok) return;
                 const j = await res.json();
                 const contracts = parseFloat(j.openInterest);
-                const mark = this.futuresMarkPrices.get(sym)?.markPrice ?? parseFloat(this.latestFuturesItems.get(sym)?.lastPrice || "0");
+                const livePrice = this.latestTickers.get(`FUTURES:${sym}`)?.lastPrice;
+                const mark = this.futuresMarkPrices.get(sym)?.markPrice ?? livePrice ?? parseFloat(this.latestFuturesItems.get(sym)?.lastPrice || "0");
                 if (Number.isFinite(contracts) && mark > 0) this.futuresOpenInterestUsd.set(sym, contracts * mark);
               } catch {
               }
             })
           );
-          await new Promise((r) => setTimeout(r, 250));
+          await new Promise((r) => setTimeout(r, 200));
         }
       } finally {
         running = false;
       }
     };
     void cycle();
-    this.oiInterval = setInterval(() => void cycle(), 12e4);
+    this.oiInterval = setInterval(() => void cycle(), 3e4);
     if (this.oiInterval.unref) this.oiInterval.unref();
+  }
+  publishTicker(ticker) {
+    this.latestTickers.set(`${ticker.marketType}:${ticker.symbol}`, ticker);
+    this.emitTicker(ticker);
   }
   async connect() {
     if (this.isConnecting || this.status.connected) return;
@@ -7294,13 +8525,14 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
     this.isConnecting = true;
     this.updateStatus({ status: "RECONNECTING" });
     try {
-      await this.fetchInitialRestData();
       this.initSpotWebSocket();
       this.initFuturesWebSocket();
       this.startHeartbeat();
       this.startRestPoller();
       this.startOpenInterestPoller();
+      this.startHotCoinDepthSubscriber();
       this.isConnecting = false;
+      void this.fetchInitialRestData();
     } catch (err) {
       console.error("[BinanceConnector] Connection error:", err.message);
       this.isConnecting = false;
@@ -7314,6 +8546,8 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
     if (this.pollingInterval) clearInterval(this.pollingInterval);
     if (this.klineRefreshInterval) clearInterval(this.klineRefreshInterval);
     if (this.oiInterval) clearInterval(this.oiInterval);
+    if (this.bookTickerInterval) clearInterval(this.bookTickerInterval);
+    if (this.hotCoinInterval) clearInterval(this.hotCoinInterval);
     if (this.spotWs) {
       this.spotWs.removeAllListeners();
       this.spotWs.close();
@@ -7324,25 +8558,42 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
       this.futuresWs.close();
       this.futuresWs = null;
     }
+    if (this.futuresTickerWs) {
+      this.futuresTickerWs.removeAllListeners();
+      this.futuresTickerWs.close();
+      this.futuresTickerWs = null;
+    }
     this.updateStatus({ connected: false, status: "DISCONNECTED" });
   }
   subscribeSymbols(symbols, marketType) {
     const targetSet = marketType === "SPOT" ? this.spotSubscribedSymbols : this.futuresSubscribedSymbols;
-    let changed = false;
+    const newlyAdded = [];
     for (const sym of symbols) {
       const upper = sym.toUpperCase();
       if (!targetSet.has(upper)) {
         targetSet.add(upper);
-        changed = true;
+        newlyAdded.push(upper);
       }
     }
-    if (changed) {
+    if (newlyAdded.length > 0) {
       this.updateStatus({
         subscribedSymbolsCount: this.spotSubscribedSymbols.size + this.futuresSubscribedSymbols.size
       });
-      if (this.status.connected) {
-        if (marketType === "SPOT") this.reconnectSpotWs();
-        else this.reconnectFuturesWs();
+      const ws = marketType === "SPOT" ? this.spotWs : this.futuresWs;
+      if (ws && ws.readyState === import_ws.default.OPEN) {
+        const params = [];
+        for (const sym of newlyAdded) {
+          const s = sym.toLowerCase();
+          params.push(`${s}@depth@100ms`);
+          params.push(marketType === "SPOT" ? `${s}@trade` : `${s}@aggTrade`);
+        }
+        try {
+          ws.send(JSON.stringify({ method: "SUBSCRIBE", params, id: ++this.wsSubscribeSeq }));
+          void this.bootstrapDepthSnapshots(marketType, newlyAdded);
+        } catch {
+          if (marketType === "SPOT") this.reconnectSpotWs();
+          else this.reconnectFuturesWs();
+        }
       }
     }
   }
@@ -7372,7 +8623,13 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
       };
       let activeCount = 0;
       const spotBackfillCandidates = [];
-      const spotRes = await fetchWithTimeout("https://api.binance.com/api/v3/ticker/24hr", 1e4);
+      const futuresBackfillCandidates = [];
+      const [spotRes, fapiPremiumRes, fapiBookRes, futuresRes] = await Promise.all([
+        fetchWithTimeout("https://api.binance.com/api/v3/ticker/24hr", 1e4),
+        fetchWithTimeout("https://fapi.binance.com/fapi/v1/premiumIndex", 1e4, 10),
+        fetchWithTimeout("https://fapi.binance.com/fapi/v1/ticker/bookTicker", 1e4, 5),
+        fetchWithTimeout("https://fapi.binance.com/fapi/v1/ticker/24hr", 1e4, 40)
+      ]);
       if (spotRes && spotRes.ok) {
         const data = await spotRes.json();
         for (const item of data) {
@@ -7387,12 +8644,11 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
               spotBackfillCandidates.push({ symbol: sym, vol: quoteVol });
             }
             const ticker = this.normalizeBinance24hr(item, "SPOT");
-            this.emitTicker(ticker);
+            this.publishTicker(ticker);
             activeCount++;
           }
         }
       }
-      const fapiPremiumRes = await fetchWithTimeout("https://fapi.binance.com/fapi/v1/premiumIndex", 1e4, 10);
       if (fapiPremiumRes && fapiPremiumRes.ok) {
         const premiumData = await fapiPremiumRes.json();
         for (const p of premiumData) {
@@ -7403,7 +8659,6 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
           });
         }
       }
-      const fapiBookRes = await fetchWithTimeout("https://fapi.binance.com/fapi/v1/ticker/bookTicker", 1e4, 5);
       if (fapiBookRes && fapiBookRes.ok) {
         const bookData = await fapiBookRes.json();
         for (const b of bookData) {
@@ -7414,8 +8669,6 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
           }
         }
       }
-      const futuresBackfillCandidates = [];
-      const futuresRes = await fetchWithTimeout("https://fapi.binance.com/fapi/v1/ticker/24hr", 1e4, 40);
       if (futuresRes && futuresRes.ok) {
         const fData = await futuresRes.json();
         for (const item of fData) {
@@ -7427,17 +8680,20 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
             this.latestFuturesItems.set(sym, item);
             futuresBackfillCandidates.push({ symbol: sym, vol: quoteVol });
             const ticker = this.normalizeBinance24hr(item, "FUTURES");
-            this.emitTicker(ticker);
+            this.publishTicker(ticker);
             activeCount++;
           }
         }
       }
-      const alphaCount = await this.fetchBinanceAlphaTokens();
-      activeCount += alphaCount;
+      void this.fetchBinanceAlphaTokens();
       if (activeCount > 0) {
         this.updateStatus({ subscribedSymbolsCount: activeCount });
       }
       const sortedFutures = futuresBackfillCandidates.sort((a, b) => b.vol - a.vol).map((c) => c.symbol);
+      for (const sym of sortedFutures) {
+        if (this.futuresSubscribedSymbols.size >= 35) break;
+        if (sym.endsWith("USDT")) this.futuresSubscribedSymbols.add(sym);
+      }
       const sortedSpot = spotBackfillCandidates.sort((a, b) => b.vol - a.vol).slice(0, 250).map((c) => c.symbol);
       void this.runInitialKlineBackfill(sortedFutures, sortedSpot);
     } catch (err) {
@@ -7448,10 +8704,11 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
     const streams = ["!ticker@arr"];
     for (const symbol of this.spotSubscribedSymbols) {
       const s = symbol.toLowerCase();
-      streams.push(`${s}@depth20@100ms`);
+      streams.push(`${s}@depth@100ms`);
       streams.push(`${s}@trade`);
     }
     if (streams.length === 0) return;
+    this.orderBookManager.resetAll("SPOT");
     const url = `wss://stream.binance.com:9443/stream?streams=${streams.join("/")}`;
     const startTime = Date.now();
     try {
@@ -7460,7 +8717,8 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
         const latency = Date.now() - startTime;
         this.reconnectAttempts = 0;
         this.updateStatus({ connected: true, status: "CONNECTED", pingMs: latency, lastMessageAt: Date.now() });
-        console.log(`[BinanceConnector] Spot WebSocket connected (${streams.length} streams, ping: ${latency}ms)`);
+        console.log(`[BinanceConnector] Spot WebSocket connected (${streams.length} streams, diff-depth, ping: ${latency}ms)`);
+        void this.bootstrapDepthSnapshots("SPOT", Array.from(this.spotSubscribedSymbols));
       });
       this.spotWs.on("message", (rawData) => {
         try {
@@ -7468,6 +8726,10 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
           this.handleSpotMessage(msg);
           this.updateStatus({ lastMessageAt: Date.now() });
         } catch (err) {
+          this.wsParseErrorCount++;
+          if (this.wsParseErrorCount <= 5 || this.wsParseErrorCount % 100 === 0) {
+            console.warn(`[BinanceConnector] Spot WS parse error (#${this.wsParseErrorCount}):`, err?.message || err);
+          }
         }
       });
       this.spotWs.on("error", (err) => {
@@ -7483,19 +8745,73 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
       console.error("[BinanceConnector] Could not create Spot WebSocket:", e.message);
     }
   }
+  initFuturesTickerWebSocket() {
+    const coreStreams = ["!ticker@arr", "!markPrice@arr@1s", "!forceOrder@arr"];
+    const url = `wss://fstream.binance.com/stream?streams=${coreStreams.join("/")}`;
+    try {
+      this.futuresTickerWs = new import_ws.default(url);
+      this.futuresTickerWs.on("open", () => {
+        console.log("[BinanceConnector] Futures Ticker/Mark/Liquidation WebSocket connected (3 core streams)");
+      });
+      this.futuresTickerWs.on("message", (rawData) => {
+        try {
+          const msg = JSON.parse(rawData.toString());
+          this.handleFuturesMessage(msg);
+          const now = Date.now();
+          if (now - this.lastStatusTouchAt >= 1e3 || !this.status.connected) {
+            this.lastStatusTouchAt = now;
+            this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: now });
+          }
+        } catch (err) {
+          this.wsParseErrorCount++;
+          if (this.wsParseErrorCount <= 5 || this.wsParseErrorCount % 100 === 0) {
+            console.warn(`[BinanceConnector] Futures Ticker WS parse error (#${this.wsParseErrorCount}):`, err?.message || err);
+          }
+        }
+      });
+      this.futuresTickerWs.on("error", (err) => {
+        console.error("[BinanceConnector] Futures Ticker WS Error:", err.message);
+      });
+      this.futuresTickerWs.on("close", () => {
+        if (this.disposed) return;
+        console.warn("[BinanceConnector] Futures Ticker WS closed, reconnecting in 2s...");
+        setTimeout(() => {
+          if (!this.disposed) this.initFuturesTickerWebSocket();
+        }, 2e3);
+      });
+    } catch (e) {
+      console.error("[BinanceConnector] Could not create Futures Ticker WS:", e.message);
+    }
+  }
   initFuturesWebSocket() {
-    const streams = ["!ticker@arr", "!markPrice@arr@1s", "!bookTicker"];
+    if (!this.futuresTickerWs || this.futuresTickerWs.readyState !== import_ws.default.OPEN) {
+      this.initFuturesTickerWebSocket();
+    }
+    const symbolStreams = [];
     for (const symbol of this.futuresSubscribedSymbols) {
       const s = symbol.toLowerCase();
-      streams.push(`${s}@depth20@100ms`);
-      streams.push(`${s}@aggTrade`);
+      symbolStreams.push(`${s}@depth@100ms`);
+      symbolStreams.push(`${s}@aggTrade`);
     }
-    if (streams.length === 0) return;
-    const url = `wss://fstream.binance.com/stream?streams=${streams.join("/")}`;
+    this.orderBookManager.resetAll("FUTURES");
+    const initialStreams = symbolStreams.slice(0, 10);
+    const url = `wss://fstream.binance.com/stream?streams=${(initialStreams.length > 0 ? initialStreams : ["btcusdt@depth@100ms", "btcusdt@aggTrade"]).join("/")}`;
     try {
       this.futuresWs = new import_ws.default(url);
       this.futuresWs.on("open", () => {
-        console.log(`[BinanceConnector] Futures WebSocket connected (${streams.length} streams)`);
+        console.log(`[BinanceConnector] Futures Depth/Trade WebSocket connected (${symbolStreams.length} streams)`);
+        const remaining = symbolStreams.slice(initialStreams.length);
+        const BATCH = 20;
+        for (let i = 0; i < remaining.length; i += BATCH) {
+          const chunk = remaining.slice(i, i + BATCH);
+          const delayMs = Math.floor(i / BATCH) * 300;
+          setTimeout(() => {
+            if (!this.disposed && this.futuresWs?.readyState === import_ws.default.OPEN) {
+              this.futuresWs.send(JSON.stringify({ method: "SUBSCRIBE", params: chunk, id: ++this.wsSubscribeSeq }));
+            }
+          }, delayMs);
+        }
+        void this.bootstrapDepthSnapshots("FUTURES", Array.from(this.futuresSubscribedSymbols));
       });
       this.futuresWs.on("message", (rawData) => {
         try {
@@ -7503,6 +8819,10 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
           this.handleFuturesMessage(msg);
           this.updateStatus({ lastMessageAt: Date.now() });
         } catch (err) {
+          this.wsParseErrorCount++;
+          if (this.wsParseErrorCount <= 5 || this.wsParseErrorCount % 100 === 0) {
+            console.warn(`[BinanceConnector] Futures WS parse error (#${this.wsParseErrorCount}):`, err?.message || err);
+          }
         }
       });
       this.futuresWs.on("error", (err) => {
@@ -7528,16 +8848,15 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
         const lastPrice = parseFloat(raw.c || "0");
         if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.spotSubscribedSymbols.has(raw.s))) {
           this.spotSymbols.add(String(raw.s).toUpperCase());
-          this.emitTicker(this.normalizeWsTicker(raw, "SPOT"));
+          this.publishTicker(this.normalizeWsTicker(raw, "SPOT"));
         }
       }
     } else if (stream.endsWith("@ticker")) {
       const ticker = this.normalizeWsTicker(data, "SPOT");
-      this.emitTicker(ticker);
-    } else if (stream.endsWith("@depth20@100ms")) {
+      this.publishTicker(ticker);
+    } else if (stream.endsWith("@depth@100ms") || stream.endsWith("@depth20@100ms")) {
       const symbol = stream.split("@")[0].toUpperCase();
-      const orderBook = this.normalizeWsDepth(symbol, data, "SPOT");
-      this.emitOrderBook(orderBook);
+      this.handleBinanceDiffDepth(symbol, data, "SPOT");
     } else if (stream.endsWith("@trade")) {
       const trade = this.normalizeWsTrade(data, "SPOT");
       this.emitTrade(trade);
@@ -7547,12 +8866,42 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
     if (!msg || !msg.stream || !msg.data) return;
     const stream = msg.stream;
     const data = msg.data;
+    if (stream === "!forceOrder@arr" && data && data.o) {
+      const o = data.o;
+      const sym = String(o.s || "").toUpperCase();
+      const px = parseFloat(o.ap || o.p || "0");
+      const qty = parseFloat(o.z || o.q || "0");
+      const usd = px * qty;
+      if (sym && Number.isFinite(usd) && usd > 0) {
+        const now = Number(o.T || data.E) || Date.now();
+        const side = o.S === "SELL" ? "LONG" : "SHORT";
+        let list = this.futuresLiquidations.get(sym);
+        if (!list) {
+          list = [];
+          this.futuresLiquidations.set(sym, list);
+        }
+        list.push({ time: now, usd, side });
+        const cutoff = now - 5 * 6e4;
+        while (list.length > 0 && list[0].time < cutoff) list.shift();
+        LiquidationFeedService.getInstance().record({
+          symbol: sym,
+          exchange: "BINANCE",
+          side,
+          price: px,
+          quantity: qty,
+          usdVolume: usd,
+          timestamp: now
+        });
+      }
+      return;
+    }
     if (stream === "!bookTicker" && data && data.s) {
       const bid = parseFloat(data.b || "0");
       const ask = parseFloat(data.a || "0");
       if (bid > 0 && ask > 0) {
         this.futuresBookTickers.set(data.s, { bid, ask });
       }
+      return;
     } else if (stream === "!markPrice@arr@1s" && Array.isArray(data)) {
       for (let i = 0; i < data.length; i++) {
         const d = data[i];
@@ -7563,13 +8912,14 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
         });
       }
     } else if (stream === "!ticker@arr" && Array.isArray(data)) {
+      this.lastFuturesWsTickerAt = Date.now();
       for (let i = 0; i < data.length; i++) {
         const raw = data[i];
         const quoteVol = parseFloat(raw.q || "0");
         const baseVol = parseFloat(raw.v || "0");
         const lastPrice = parseFloat(raw.c || "0");
         if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(raw.s))) {
-          this.emitTicker(this.normalizeWsTicker(raw, "FUTURES"));
+          this.publishTicker(this.normalizeWsTicker(raw, "FUTURES"));
         }
       }
     } else if (stream.endsWith("@markPrice@1s")) {
@@ -7580,15 +8930,39 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
       });
     } else if (stream.endsWith("@ticker")) {
       const ticker = this.normalizeWsTicker(data, "FUTURES");
-      this.emitTicker(ticker);
-    } else if (stream.endsWith("@depth20@100ms")) {
+      this.publishTicker(ticker);
+    } else if (stream.endsWith("@depth@100ms") || stream.endsWith("@depth20@100ms")) {
       const symbol = stream.split("@")[0].toUpperCase();
-      const orderBook = this.normalizeWsDepth(symbol, data, "FUTURES");
-      this.emitOrderBook(orderBook);
+      this.handleBinanceDiffDepth(symbol, data, "FUTURES");
     } else if (stream.endsWith("@aggTrade")) {
       const trade = this.normalizeWsTrade(data, "FUTURES");
       this.emitTrade(trade);
+      if (trade.price > 0) {
+        const key = `FUTURES:${trade.symbol}`;
+        const prev = this.latestTickers.get(key);
+        const now = Date.now();
+        const lastEmit = this.lastAggPriceEmitAt.get(key) || 0;
+        if (prev && prev.lastPrice !== trade.price && now - lastEmit >= 150) {
+          this.lastAggPriceEmitAt.set(key, now);
+          this.publishTicker({
+            ...prev,
+            lastPrice: trade.price,
+            changesByTimeframe: {},
+            timestamp: now
+          });
+        }
+      }
     }
+  }
+  getRecentLiquidationStats(symbol) {
+    const list = this.futuresLiquidations.get(symbol);
+    if (!list || list.length === 0) return {};
+    const cutoff = Date.now() - 5 * 6e4;
+    while (list.length > 0 && list[0].time < cutoff) list.shift();
+    if (list.length === 0) return {};
+    let sum = 0;
+    for (let i = 0; i < list.length; i++) sum += list[i].usd;
+    return { vol5mUsd: Math.round(sum), lastSide: list[list.length - 1].side };
   }
   normalizeBinance24hr(raw, marketType) {
     const parsed = parseSymbolPair(raw.symbol);
@@ -7609,12 +8983,10 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
     const markData = this.futuresMarkPrices.get(symbol);
     const markPrice = marketType === "FUTURES" ? markData ? markData.markPrice : lastPrice : void 0;
     const fundingRate = marketType === "FUTURES" ? markData ? markData.fundingRate : void 0 : void 0;
-    const nextFundingTime = marketType === "FUTURES" ? markData ? markData.nextFundingTime : Date.now() + 4 * 3600 * 1e3 : void 0;
+    const nextFundingTime = marketType === "FUTURES" ? markData ? markData.nextFundingTime : void 0 : void 0;
     const timestamp = Date.now();
     const openInterest = marketType === "FUTURES" ? this.futuresOpenInterestUsd.get(symbol) : void 0;
-    this.candleEngine.recordPriceUpdate("BINANCE", marketType, symbol, lastPrice, volumeBase, timestamp, volumeQuote, openInterest);
-    const indicators = this.candleEngine.computeIndicators("BINANCE", marketType, symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINANCE", marketType, symbol, lastPrice, priceChangePercent);
+    const liq = marketType === "FUTURES" ? this.getRecentLiquidationStats(symbol) : {};
     return {
       symbol,
       baseAsset,
@@ -7625,7 +8997,7 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
       lastPrice,
       markPrice,
       percentageChange: priceChangePercent,
-      changesByTimeframe: timeframeChanges,
+      changesByTimeframe: {},
       volumeUsd: volumeQuote,
       volume24h: volumeBase,
       high24h,
@@ -7634,13 +9006,9 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
       fundingRate,
       nextFundingTime,
       openInterest,
+      liquidationVol5mUsd: liq.vol5mUsd,
+      lastLiquidationSide: liq.lastSide,
       volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
       timestamp,
       isLive: true
     };
@@ -7665,11 +9033,9 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
     const markPrice = marketType === "FUTURES" ? markData ? markData.markPrice : lastPrice : void 0;
     const fundingRate = marketType === "FUTURES" ? markData ? markData.fundingRate : void 0 : void 0;
     const nextFundingTime = marketType === "FUTURES" ? markData ? markData.nextFundingTime : void 0 : void 0;
-    const timestamp = raw.E || Date.now();
+    const timestamp = Date.now();
     const openInterest = marketType === "FUTURES" ? this.futuresOpenInterestUsd.get(symbol) : void 0;
-    this.candleEngine.recordPriceUpdate("BINANCE", marketType, symbol, lastPrice, volumeBase, timestamp, volumeQuote, openInterest);
-    const indicators = this.candleEngine.computeIndicators("BINANCE", marketType, symbol, lastPrice);
-    const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINANCE", marketType, symbol, lastPrice, priceChangePercent);
+    const liq = marketType === "FUTURES" ? this.getRecentLiquidationStats(symbol) : {};
     return {
       symbol,
       baseAsset,
@@ -7680,7 +9046,7 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
       lastPrice,
       markPrice,
       percentageChange: priceChangePercent,
-      changesByTimeframe: timeframeChanges,
+      changesByTimeframe: {},
       volumeUsd: volumeQuote,
       volume24h: volumeBase,
       high24h,
@@ -7689,16 +9055,82 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
       fundingRate,
       nextFundingTime,
       openInterest,
+      liquidationVol5mUsd: liq.vol5mUsd,
+      lastLiquidationSide: liq.lastSide,
       volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-      atr: indicators.atr,
-      bbWidth: indicators.bbWidth,
-      ma20Distance: indicators.ma20Distance,
-      ma50Distance: indicators.ma50Distance,
-      ma200Distance: indicators.ma200Distance,
-      macd: indicators.macd,
       timestamp,
       isLive: true
     };
+  }
+  handleBinanceDiffDepth(symbol, raw, marketType) {
+    const book = this.orderBookManager.getOrCreate(marketType, symbol);
+    const bids = raw.b || raw.bids || [];
+    const asks = raw.a || raw.asks || [];
+    const U = typeof raw.U === "number" ? raw.U : 0;
+    const u = typeof raw.u === "number" ? raw.u : raw.lastUpdateId || 0;
+    const pu = typeof raw.pu === "number" ? raw.pu : void 0;
+    const eventTime = raw.E || Date.now();
+    const status = book.applyBinanceDiff(U, u, pu, bids, asks, eventTime);
+    if (status === "RESYNC_NEEDED") {
+      void this.syncDepthSnapshot(symbol, marketType);
+      return;
+    }
+    if (status === "BUFFERED") {
+      if (!book.isSyncing()) {
+        void this.syncDepthSnapshot(symbol, marketType);
+      }
+      return;
+    }
+    const snapshot = book.buildSnapshot(false);
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
+  }
+  async bootstrapDepthSnapshots(marketType, symbols) {
+    const BATCH = marketType === "FUTURES" ? 3 : 5;
+    for (let i = 0; i < symbols.length && !this.disposed; i += BATCH) {
+      await Promise.all(
+        symbols.slice(i, i + BATCH).map((sym) => this.syncDepthSnapshot(sym, marketType))
+      );
+      if (i + BATCH < symbols.length) {
+        await new Promise((r) => setTimeout(r, marketType === "FUTURES" ? 350 : 150));
+      }
+    }
+  }
+  async syncDepthSnapshot(symbol, marketType) {
+    if (this.disposed) return;
+    const book = this.orderBookManager.getOrCreate(marketType, symbol);
+    if (book.isSyncing()) return;
+    const cooldownKey = `${marketType}:${symbol}`;
+    const now = Date.now();
+    const lastSync = this.depthResyncCooldown.get(cooldownKey) || 0;
+    if (now - lastSync < 1e3) return;
+    this.depthResyncCooldown.set(cooldownKey, now);
+    book.setSyncing(true);
+    try {
+      const url = marketType === "FUTURES" ? `https://fapi.binance.com/fapi/v1/depth?symbol=${symbol}&limit=1000` : `https://api.binance.com/api/v3/depth?symbol=${symbol}&limit=1000`;
+      const res = marketType === "FUTURES" ? await this.fapiFetch(url, 8e3, 20) : await fetch(url, { signal: AbortSignal.timeout(8e3) }).catch(() => null);
+      if (!res || !res.ok) {
+        book.setSyncing(false);
+        return;
+      }
+      const json = await res.json();
+      const lastUpdateId = Number(json.lastUpdateId || 0);
+      const bids = Array.isArray(json.bids) ? json.bids : [];
+      const asks = Array.isArray(json.asks) ? json.asks : [];
+      const ok = book.applyBinanceRestSnapshot(bids, asks, lastUpdateId, Date.now());
+      if (ok) {
+        const snapshot = book.buildSnapshot(true);
+        if (snapshot) {
+          this.emitOrderBook(snapshot);
+        }
+      } else {
+        book.setSyncing(false);
+      }
+    } catch (err) {
+      book.setSyncing(false);
+      console.warn(`[BinanceConnector] Depth snapshot error (${marketType} ${symbol}):`, err?.message || err);
+    }
   }
   normalizeWsDepth(symbol, raw, marketType) {
     const bids = (raw.bids || raw.b || []).map((b) => {
@@ -7758,6 +9190,11 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
       this.futuresWs.close();
       this.futuresWs = null;
     }
+    if (this.futuresTickerWs) {
+      this.futuresTickerWs.removeAllListeners();
+      this.futuresTickerWs.close();
+      this.futuresTickerWs = null;
+    }
     this.initFuturesWebSocket();
   }
   scheduleReconnect() {
@@ -7778,6 +9215,12 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
           const latency = Date.now() - start;
           this.updateStatus({ pingMs: latency });
         });
+      }
+      if (this.futuresTickerWs && this.futuresTickerWs.readyState === import_ws.default.OPEN) {
+        this.futuresTickerWs.ping();
+      }
+      if (this.futuresWs && this.futuresWs.readyState === import_ws.default.OPEN) {
+        this.futuresWs.ping();
       }
     }, 15e3);
   }
@@ -7817,15 +9260,6 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
         const volumeBase = lastPrice > 0 ? volumeQuote / lastPrice : 0;
         const high24h = parseFloat(item.priceHigh24h || "0") || lastPrice;
         const low24h = parseFloat(item.priceLow24h || "0") || lastPrice;
-        this.candleEngine.recordPriceUpdate("BINANCE", "SPOT", symbol, lastPrice, volumeBase, timestamp, volumeQuote);
-        const indicators = this.candleEngine.computeIndicators("BINANCE", "SPOT", symbol, lastPrice);
-        const timeframeChanges = this.candleEngine.computeTimeframeChanges(
-          "BINANCE",
-          "SPOT",
-          symbol,
-          lastPrice,
-          priceChangePercent
-        );
         const ticker = {
           symbol,
           baseAsset: rawSym,
@@ -7835,18 +9269,12 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
           category: "CRYPTO",
           lastPrice,
           percentageChange: priceChangePercent,
-          changesByTimeframe: timeframeChanges,
+          changesByTimeframe: {},
           volumeUsd: volumeQuote,
           volume24h: volumeBase,
           high24h,
           low24h,
           volatility24h: low24h > 0 ? +((high24h - low24h) / low24h * 100).toFixed(2) : void 0,
-          atr: indicators.atr,
-          bbWidth: indicators.bbWidth,
-          ma20Distance: indicators.ma20Distance,
-          ma50Distance: indicators.ma50Distance,
-          ma200Distance: indicators.ma200Distance,
-          macd: indicators.macd,
           timestamp,
           isLive: true
         };
@@ -7862,7 +9290,57 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
       return 0;
     }
   }
+  /**
+   * Dynamically subscribes active "in-play" mid-cap Futures movers (24h Vol >= $10M)
+   * to @depth@100ms + @aggTrade so WallEngine detects limit walls on pumping/dumping altcoins
+   * beyond the static top-35 list, while staying well under Binance's 200-stream socket limit.
+   */
+  startHotCoinDepthSubscriber() {
+    if (this.hotCoinInterval) clearInterval(this.hotCoinInterval);
+    const MAX_FUTURES_DEPTH_SYMBOLS = 70;
+    const syncHotCoins = () => {
+      if (this.disposed || !this.futuresWs || this.futuresWs.readyState !== import_ws.default.OPEN) return;
+      const slotsLeft = MAX_FUTURES_DEPTH_SYMBOLS - this.futuresSubscribedSymbols.size;
+      if (slotsLeft <= 0) return;
+      const candidates = [];
+      for (const [key, tk] of this.latestTickers.entries()) {
+        if (!key.startsWith("FUTURES:")) continue;
+        if (!tk.symbol.endsWith("USDT")) continue;
+        if (this.futuresSubscribedSymbols.has(tk.symbol)) continue;
+        if (!tk.volumeUsd || tk.volumeUsd < 1e7) continue;
+        const absChg = Math.abs(tk.percentageChange || 0);
+        const volBonus = Math.log10(tk.volumeUsd / 1e7) * 2;
+        candidates.push({ symbol: tk.symbol, score: absChg + volBonus });
+      }
+      if (candidates.length === 0) return;
+      candidates.sort((a, b) => b.score - a.score);
+      const toAdd = candidates.slice(0, Math.min(10, slotsLeft)).map((c) => c.symbol);
+      if (toAdd.length > 0) {
+        this.subscribeSymbols(toAdd, "FUTURES");
+        console.log(`[BinanceConnector] Hot-Coin Wall Scanner auto-subscribed ${toAdd.length} active Futures coins: ${toAdd.join(", ")}`);
+      }
+    };
+    this.hotCoinInterval = setInterval(syncHotCoins, 6e4);
+    if (this.hotCoinInterval.unref) this.hotCoinInterval.unref();
+  }
   startRestPoller() {
+    if (this.bookTickerInterval) clearInterval(this.bookTickerInterval);
+    this.bookTickerInterval = setInterval(async () => {
+      if (this.disposed || Date.now() < this.fapiBlockedUntil) return;
+      try {
+        const fBookRes = await this.fapiFetch("https://fapi.binance.com/fapi/v1/ticker/bookTicker", 4e3, 5);
+        if (fBookRes && fBookRes.ok) {
+          const bData = await fBookRes.json();
+          for (const b of bData) {
+            const bid = parseFloat(b.bidPrice || "0");
+            const ask = parseFloat(b.askPrice || "0");
+            if (bid > 0 && ask > 0) this.futuresBookTickers.set(b.symbol, { bid, ask });
+          }
+        }
+      } catch {
+      }
+    }, 5e3);
+    if (this.bookTickerInterval.unref) this.bookTickerInterval.unref();
     if (this.pollingInterval) clearInterval(this.pollingInterval);
     this.pollingInterval = setInterval(async () => {
       try {
@@ -7877,16 +9355,27 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
             });
           }
         }
-        const fTickerRes = await this.fapiFetch("https://fapi.binance.com/fapi/v1/ticker/24hr", 8e3, 40);
-        if (fTickerRes && fTickerRes.ok) {
-          const fData = await fTickerRes.json();
-          for (const item of fData) {
-            const lastPrice = parseFloat(item.lastPrice || "0");
-            const quoteVol = parseFloat(item.quoteVolume || "0");
-            const baseVol = parseFloat(item.volume || "0");
-            if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(item.symbol))) {
-              this.latestFuturesItems.set(String(item.symbol).toUpperCase(), item);
-              this.emitTicker(this.normalizeBinance24hr(item, "FUTURES"));
+        const fBookRes = await this.fapiFetch("https://fapi.binance.com/fapi/v1/ticker/bookTicker", 8e3, 5);
+        if (fBookRes && fBookRes.ok) {
+          const bData = await fBookRes.json();
+          for (const b of bData) {
+            const bid = parseFloat(b.bidPrice || "0");
+            const ask = parseFloat(b.askPrice || "0");
+            if (bid > 0 && ask > 0) this.futuresBookTickers.set(b.symbol, { bid, ask });
+          }
+        }
+        if (Date.now() - this.lastFuturesWsTickerAt > 1e4) {
+          const fTickerRes = await this.fapiFetch("https://fapi.binance.com/fapi/v1/ticker/24hr", 8e3, 40);
+          if (fTickerRes && fTickerRes.ok) {
+            const fData = await fTickerRes.json();
+            for (const item of fData) {
+              const lastPrice = parseFloat(item.lastPrice || "0");
+              const quoteVol = parseFloat(item.quoteVolume || "0");
+              const baseVol = parseFloat(item.volume || "0");
+              if (lastPrice > 0 && (quoteVol > 0 || baseVol > 0 || this.futuresSubscribedSymbols.has(item.symbol))) {
+                this.latestFuturesItems.set(String(item.symbol).toUpperCase(), item);
+                this.publishTicker(this.normalizeBinance24hr(item, "FUTURES"));
+              }
             }
           }
         }
@@ -7897,7 +9386,7 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
     if (this.klineRefreshInterval) clearInterval(this.klineRefreshInterval);
     this.klineRefreshInterval = setInterval(() => {
       if (this.disposed || this.backfillRunning || Date.now() < this.fapiBlockedUntil) return;
-      const futuresSymbols = Array.from(this.latestFuturesItems.entries()).sort((a, b) => parseFloat(b[1].quoteVolume || "0") - parseFloat(a[1].quoteVolume || "0")).slice(0, 200).map(([s]) => s);
+      const futuresSymbols = this.getTopFuturesSymbolsByLiveVolume(200);
       if (futuresSymbols.length > 0) {
         void this.backfillKlinesBatch("FUTURES", futuresSymbols, 5, 6, 250);
       }
@@ -7955,9 +9444,16 @@ var BinanceConnector = class _BinanceConnector extends BaseExchangeConnector {
             }));
             this.candleEngine.seedMinuteBars("BINANCE", marketType, symbol, bars);
             successCount++;
-            const latestRaw = marketType === "FUTURES" ? this.latestFuturesItems.get(symbol) : this.latestSpotItems.get(symbol);
-            if (latestRaw) {
-              this.emitTicker(this.normalizeBinance24hr(latestRaw, marketType));
+            const liveTicker = this.latestTickers.get(`${marketType}:${symbol}`);
+            if (liveTicker && liveTicker.lastPrice > 0) {
+              this.emitTicker({
+                ...liveTicker,
+                changesByTimeframe: {},
+                volumesByTimeframe: void 0,
+                natr: void 0,
+                ma20Distance: void 0,
+                timestamp: Date.now()
+              });
             }
           } catch {
           }
@@ -8010,7 +9506,12 @@ var BybitConnector = class extends BaseExchangeConnector {
       "WIFUSDT",
       "ENAUSDT"
     ];
-    this.orderBookCache = /* @__PURE__ */ new Map();
+    this.orderBookManager = new OrderBookManager("BYBIT", {
+      maxDistancePercent: 6,
+      maxEmitLevels: 500,
+      emitThrottleMs: 250
+    });
+    this.tickerCache = /* @__PURE__ */ new Map();
     this.reconnectAttemptsSpot = 0;
     this.reconnectAttemptsLinear = 0;
     this.maxReconnectAttempts = 10;
@@ -8031,7 +9532,7 @@ var BybitConnector = class extends BaseExchangeConnector {
   async connect() {
     this.updateStatus({ status: "CONNECTING" });
     try {
-      await this.fetchRestSnapshot();
+      await this.fetchRestSnapshot(true);
       this.initSpotWs();
       this.initLinearWs();
       this.startPing();
@@ -8057,13 +9558,30 @@ var BybitConnector = class extends BaseExchangeConnector {
     this.updateStatus({ connected: false, status: "DISCONNECTED" });
   }
   subscribeSymbols(symbols, marketType) {
+    const newlyAdded = [];
     for (const s of symbols) {
       const upper = s.toUpperCase();
       if (!this.activeSymbols.includes(upper)) {
         this.activeSymbols.push(upper);
+        newlyAdded.push(upper);
       }
     }
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
+    if (newlyAdded.length === 0) return;
+    const ws = marketType === "SPOT" ? this.spotWs : this.linearWs;
+    const args = [];
+    for (const sym of newlyAdded) {
+      args.push(`tickers.${sym}`, `orderbook.200.${sym}`);
+      if (marketType === "FUTURES") {
+        args.push(`allLiquidation.${sym}`);
+      }
+      void this.fetchOrderBookRest(sym, marketType);
+    }
+    if (ws && ws.readyState === import_ws2.default.OPEN) {
+      for (let i = 0; i < args.length; i += 10) {
+        ws.send(JSON.stringify({ op: "subscribe", args: args.slice(i, i + 10) }));
+      }
+    }
   }
   unsubscribeSymbols(symbols, marketType) {
     const removals = new Set(symbols.map((s) => s.toUpperCase()));
@@ -8072,7 +9590,7 @@ var BybitConnector = class extends BaseExchangeConnector {
       const idx = this.activeSymbols.indexOf(s);
       if (idx >= 0) {
         this.activeSymbols.splice(idx, 1);
-        args.push(`tickers.${s}`, `orderbook.25.${s}`);
+        args.push(`tickers.${s}`, `orderbook.200.${s}`);
       }
     }
     if (args.length === 0) return;
@@ -8081,7 +9599,7 @@ var BybitConnector = class extends BaseExchangeConnector {
     if (this.linearWs && this.linearWs.readyState === import_ws2.default.OPEN) this.linearWs.send(payload);
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
   }
-  async fetchRestSnapshot() {
+  async fetchRestSnapshot(includeOrderBooks = false) {
     try {
       let totalLoaded = 0;
       const spotRes = await fetch("https://api.bybit.com/v5/market/tickers?category=spot", {
@@ -8114,9 +9632,11 @@ var BybitConnector = class extends BaseExchangeConnector {
           }
         }
       }
-      for (const sym of this.activeSymbols) {
-        this.fetchOrderBookRest(sym, "SPOT");
-        this.fetchOrderBookRest(sym, "FUTURES");
+      if (includeOrderBooks) {
+        for (const sym of this.activeSymbols) {
+          void this.fetchOrderBookRest(sym, "SPOT");
+          void this.fetchOrderBookRest(sym, "FUTURES");
+        }
       }
       this.updateStatus({
         connected: true,
@@ -8131,26 +9651,28 @@ var BybitConnector = class extends BaseExchangeConnector {
   async fetchOrderBookRest(symbol, marketType) {
     try {
       const category = marketType === "FUTURES" ? "linear" : "spot";
-      const res = await fetch(`https://api.bybit.com/v5/market/orderbook?category=${category}&symbol=${symbol}&limit=25`, {
-        signal: AbortSignal.timeout(3e3)
+      const res = await fetch(`https://api.bybit.com/v5/market/orderbook?category=${category}&symbol=${symbol}&limit=200`, {
+        signal: AbortSignal.timeout(5e3)
       });
       if (res.ok) {
         const json = await res.json();
         if (json.retCode === 0 && json.result) {
-          this.handleBybitOrderBook(json.result, marketType);
+          this.handleBybitOrderBook(json.result, marketType, "snapshot");
         }
       }
     } catch (e) {
+      console.warn(`[BybitConnector] REST orderbook error (${marketType} ${symbol}):`, e?.message || e);
     }
   }
   initSpotWs() {
     try {
       this.spotWs = new import_ws2.default("wss://stream.bybit.com/v5/public/spot");
       this.spotWs.on("open", () => {
+        this.orderBookManager.resetAll("SPOT");
         this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
         const args = [
           ...this.activeSymbols.map((s) => `tickers.${s}`),
-          ...this.activeSymbols.map((s) => `orderbook.50.${s}`)
+          ...this.activeSymbols.map((s) => `orderbook.200.${s}`)
         ];
         for (let i = 0; i < args.length; i += 10) {
           this.spotWs?.send(JSON.stringify({ op: "subscribe", args: args.slice(i, i + 10) }));
@@ -8162,7 +9684,7 @@ var BybitConnector = class extends BaseExchangeConnector {
           if (msg.topic?.startsWith("tickers.")) {
             this.handleBybitTicker(msg.data, "SPOT");
           } else if (msg.topic?.startsWith("orderbook.")) {
-            this.handleBybitOrderBook(msg.data, "SPOT");
+            this.handleBybitOrderBook(msg.data, "SPOT", msg.type);
           }
         } catch (e) {
         }
@@ -8183,10 +9705,11 @@ var BybitConnector = class extends BaseExchangeConnector {
     try {
       this.linearWs = new import_ws2.default("wss://stream.bybit.com/v5/public/linear");
       this.linearWs.on("open", () => {
+        this.orderBookManager.resetAll("FUTURES");
         this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
         const args = [
           ...this.activeSymbols.map((s) => `tickers.${s}`),
-          ...this.activeSymbols.map((s) => `orderbook.50.${s}`)
+          ...this.activeSymbols.map((s) => `orderbook.200.${s}`)
         ];
         for (let i = 0; i < args.length; i += 10) {
           this.linearWs?.send(JSON.stringify({ op: "subscribe", args: args.slice(i, i + 10) }));
@@ -8198,7 +9721,25 @@ var BybitConnector = class extends BaseExchangeConnector {
           if (msg.topic?.startsWith("tickers.")) {
             this.handleBybitTicker(msg.data, "FUTURES");
           } else if (msg.topic?.startsWith("orderbook.")) {
-            this.handleBybitOrderBook(msg.data, "FUTURES");
+            this.handleBybitOrderBook(msg.data, "FUTURES", msg.type);
+          } else if (msg.topic?.startsWith("allLiquidation.") && Array.isArray(msg.data)) {
+            for (const item of msg.data) {
+              const px = parseFloat(item.p || "0");
+              const qty = parseFloat(item.v || "0");
+              const usd = px * qty;
+              if (item.s && Number.isFinite(usd) && usd > 0) {
+                const side = String(item.S || "").toLowerCase() === "buy" ? "LONG" : "SHORT";
+                LiquidationFeedService.getInstance().record({
+                  symbol: String(item.s).toUpperCase(),
+                  exchange: "BYBIT",
+                  side,
+                  price: px,
+                  quantity: qty,
+                  usdVolume: usd,
+                  timestamp: Number(item.T) || Date.now()
+                });
+              }
+            }
           }
         } catch (e) {
         }
@@ -8218,24 +9759,32 @@ var BybitConnector = class extends BaseExchangeConnector {
   handleBybitTicker(raw, marketType) {
     const symbol = raw.symbol || raw.s;
     if (!symbol) return;
-    const lastPrice = parseFloat(raw.lastPrice || raw.lp || "0");
+    const cacheKey = `${marketType}:${symbol}`;
+    const prev = this.tickerCache.get(cacheKey);
+    const merged = prev ? { ...prev } : {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (v !== void 0 && v !== null && v !== "") {
+        merged[k] = v;
+      }
+    }
+    this.tickerCache.set(cacheKey, merged);
+    const lastPrice = parseFloat(merged.lastPrice || merged.lp || "0");
     if (!lastPrice || isNaN(lastPrice)) return;
-    const price24hPcnt = parseFloat(raw.price24hPcnt || "0") * 100;
-    const volume24h = parseFloat(raw.volume24h || raw.v || "0");
-    const turnover24h = parseFloat(raw.turnover24h || "0");
-    const high24h = parseFloat(raw.highPrice24h || raw.h || String(lastPrice));
-    const low24h = parseFloat(raw.lowPrice24h || raw.l || String(lastPrice));
-    const markPrice = raw.markPrice ? parseFloat(raw.markPrice) : void 0;
-    const indexPrice = raw.indexPrice ? parseFloat(raw.indexPrice) : void 0;
-    const fundingRate = raw.fundingRate ? parseFloat(raw.fundingRate) : void 0;
-    const nextFundingTime = raw.nextFundingTime ? parseInt(raw.nextFundingTime, 10) : void 0;
-    const openInterest = raw.openInterestValue ? parseFloat(raw.openInterestValue) : void 0;
-    const spreadPercent = computeSpreadPercent(parseFloat(raw.bid1Price || "0"), parseFloat(raw.ask1Price || "0"));
+    const price24hPcnt = parseFloat(merged.price24hPcnt || "0") * 100;
+    const volume24h = parseFloat(merged.volume24h || merged.v || "0");
+    const turnover24h = parseFloat(merged.turnover24h || "0");
+    const high24h = parseFloat(merged.highPrice24h || merged.h || String(lastPrice));
+    const low24h = parseFloat(merged.lowPrice24h || merged.l || String(lastPrice));
+    const markPrice = merged.markPrice ? parseFloat(merged.markPrice) : void 0;
+    const indexPrice = merged.indexPrice ? parseFloat(merged.indexPrice) : void 0;
+    const fundingRate = merged.fundingRate ? parseFloat(merged.fundingRate) : void 0;
+    const nextFundingTime = merged.nextFundingTime ? parseInt(merged.nextFundingTime, 10) : void 0;
+    const openInterest = merged.openInterestValue ? parseFloat(merged.openInterestValue) : void 0;
+    const spreadPercent = computeSpreadPercent(parseFloat(merged.bid1Price || "0"), parseFloat(merged.ask1Price || "0"));
     const parsed = parseSymbolPair(symbol);
     const volumeUsd = turnover24h > 0 ? turnover24h : volume24h * lastPrice;
     const timestamp = Date.now();
-    this.candleEngine.recordPriceUpdate("BYBIT", marketType, symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
-    const indicators = this.candleEngine.computeIndicators("BYBIT", marketType, symbol, lastPrice);
+    const indicators = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges("BYBIT", marketType, symbol, lastPrice, price24hPcnt);
     const ticker = {
       symbol,
@@ -8270,37 +9819,23 @@ var BybitConnector = class extends BaseExchangeConnector {
     this.updateStatus({ lastMessageAt: timestamp });
     this.emitTicker(ticker);
   }
-  handleBybitOrderBook(raw, marketType) {
+  handleBybitOrderBook(raw, marketType, msgType) {
     const symbol = raw.s || raw.symbol;
     if (!symbol) return;
-    const bids = (raw.b || raw.bids || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const asks = (raw.a || raw.asks || []).map((a) => {
-      const price = parseFloat(a[0]);
-      const amount = parseFloat(a[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(4) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(4) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "BYBIT",
-      marketType,
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.ts || Date.now(),
-      lastUpdateId: raw.u || raw.seq
-    };
-    this.emitOrderBook(snapshot);
+    const book = this.orderBookManager.getOrCreate(marketType, symbol);
+    const bids = raw.b || raw.bids || [];
+    const asks = raw.a || raw.asks || [];
+    const updateId = typeof raw.u === "number" ? raw.u : typeof raw.seq === "number" ? raw.seq : 0;
+    const ts = raw.ts ? Number(raw.ts) : Date.now();
+    if (msgType === "delta" && book.isSynced()) {
+      book.applyDelta(bids, asks, updateId, ts);
+    } else {
+      book.applySnapshot(bids, asks, updateId, ts);
+    }
+    const snapshot = book.buildSnapshot(msgType === "snapshot");
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
   }
   startPing() {
     if (this.pingInterval) clearInterval(this.pingInterval);
@@ -8319,10 +9854,10 @@ var BybitConnector = class extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => {
+      this.fetchRestSnapshot(false).finally(() => {
         inFlight = false;
       });
-    }, 2e3);
+    }, 5e3);
   }
 };
 var OKXConnector = class extends BaseExchangeConnector {
@@ -8347,6 +9882,11 @@ var OKXConnector = class extends BaseExchangeConnector {
       "AAVE-USDT",
       "NEAR-USDT"
     ];
+    this.okxOrderBookManager = new OrderBookManager("OKX", {
+      maxDistancePercent: 6,
+      maxEmitLevels: 400,
+      emitThrottleMs: 250
+    });
     this.candleEngine = CandleEngine.getInstance();
     this.status = {
       exchange: "OKX",
@@ -8438,7 +9978,7 @@ var OKXConnector = class extends BaseExchangeConnector {
     this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
   }
-  async fetchRestSnapshot() {
+  async fetchRestSnapshot(includeOrderBooks = false) {
     try {
       let totalLoaded = 0;
       const res = await fetch("https://www.okx.com/api/v5/market/tickers?instType=SPOT", {
@@ -8488,26 +10028,28 @@ var OKXConnector = class extends BaseExchangeConnector {
   async fetchOrderBookRest(symbol) {
     try {
       const res = await fetch(
-        `https://www.okx.com/api/v5/market/books?instId=${symbol}&sz=5`,
-        { signal: AbortSignal.timeout(3e3) }
+        `https://www.okx.com/api/v5/market/books?instId=${symbol}&sz=400`,
+        { signal: AbortSignal.timeout(5e3) }
       );
       if (res.ok) {
         const json = await res.json();
         if (json.code === "0" && Array.isArray(json.data) && json.data.length > 0) {
-          this.handleOkxOrderBook(json.data[0], symbol);
+          this.handleOkxOrderBook(json.data[0], symbol, "snapshot");
         }
       }
     } catch (e) {
+      console.warn(`[OKXConnector] REST orderbook error (${symbol}):`, e?.message || e);
     }
   }
   initWs() {
     try {
       this.ws = new import_ws2.default("wss://ws.okx.com:8443/ws/v5/public");
       this.ws.on("open", () => {
+        this.okxOrderBookManager.resetAll("SPOT");
         this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
         const args = [
           ...this.activeSymbols.map((s) => ({ channel: "tickers", instId: s })),
-          ...this.activeSymbols.map((s) => ({ channel: "books5", instId: s }))
+          ...this.activeSymbols.map((s) => ({ channel: "books", instId: s }))
         ];
         this.ws?.send(JSON.stringify({ op: "subscribe", args }));
       });
@@ -8523,8 +10065,8 @@ var OKXConnector = class extends BaseExchangeConnector {
           if (!Array.isArray(rawData) || rawData.length === 0) return;
           if (channel === "tickers") {
             this.handleOkxTicker(rawData[0], "SPOT");
-          } else if (channel === "books5") {
-            this.handleOkxOrderBook(rawData[0], arg.instId);
+          } else if (channel === "books" || channel === "books5") {
+            this.handleOkxOrderBook(rawData[0], arg.instId, msg.action);
           }
         } catch (e) {
         }
@@ -8556,8 +10098,7 @@ var OKXConnector = class extends BaseExchangeConnector {
     const timestamp = raw.ts ? parseInt(raw.ts, 10) : Date.now();
     const okxOi = marketType === "FUTURES" ? this.okxOiUsd.get(symbol) : void 0;
     const okxFr = marketType === "FUTURES" ? this.okxFunding.get(symbol) : void 0;
-    this.candleEngine.recordPriceUpdate("OKX", marketType, symbol, lastPrice, volume24h, timestamp, volumeUsd, okxOi);
-    const indicators = this.candleEngine.computeIndicators("OKX", marketType, symbol, lastPrice);
+    const indicators = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges("OKX", marketType, symbol, lastPrice, price24hPcnt);
     const parsed = parseSymbolPair(symbol);
     const spreadPercent = computeSpreadPercent(parseFloat(raw.bidPx || "0"), parseFloat(raw.askPx || "0"));
@@ -8593,35 +10134,21 @@ var OKXConnector = class extends BaseExchangeConnector {
     this.updateStatus({ lastMessageAt: timestamp });
     this.emitTicker(ticker);
   }
-  handleOkxOrderBook(raw, symbol) {
-    const bids = (raw.bids || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const asks = (raw.asks || []).map((a) => {
-      const price = parseFloat(a[0]);
-      const amount = parseFloat(a[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "OKX",
-      marketType: "SPOT",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.ts ? parseInt(raw.ts, 10) : Date.now(),
-      lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
+  handleOkxOrderBook(raw, symbol, action) {
+    const book = this.okxOrderBookManager.getOrCreate("SPOT", symbol);
+    const bids = raw.bids || [];
+    const asks = raw.asks || [];
+    const seqId = raw.seqId ? Number(raw.seqId) : 0;
+    const ts = raw.ts ? parseInt(raw.ts, 10) : Date.now();
+    if (action === "update" && book.isSynced()) {
+      book.applyDelta(bids, asks, seqId, ts);
+    } else {
+      book.applySnapshot(bids, asks, seqId, ts);
+    }
+    const snapshot = book.buildSnapshot(action === "snapshot");
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
   }
   startPing() {
     if (this.pingInterval) clearInterval(this.pingInterval);
@@ -8637,10 +10164,10 @@ var OKXConnector = class extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => {
+      this.fetchRestSnapshot(false).finally(() => {
         inFlight = false;
       });
-    }, 2e3);
+    }, 5e3);
   }
 };
 var MEXCConnector = class extends BaseExchangeConnector {
@@ -8666,6 +10193,11 @@ var MEXCConnector = class extends BaseExchangeConnector {
       "AAVEUSDT",
       "NEARUSDT"
     ];
+    this.mexcOrderBookManager = new OrderBookManager("MEXC", {
+      maxDistancePercent: 6,
+      maxEmitLevels: 500,
+      emitThrottleMs: 250
+    });
     this.candleEngine = CandleEngine.getInstance();
     this.status = {
       exchange: "MEXC",
@@ -8714,7 +10246,7 @@ var MEXCConnector = class extends BaseExchangeConnector {
     this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
   }
-  async fetchRestSnapshot() {
+  async fetchRestSnapshot(includeOrderBooks = false) {
     try {
       let totalLoaded = 0;
       const [spotResult, futResult] = await Promise.allSettled([
@@ -8753,8 +10285,7 @@ var MEXCConnector = class extends BaseExchangeConnector {
           const openInterest = holdVol > 0 && volume24h > 0 && volumeUsd > 0 ? holdVol * (volumeUsd / volume24h) : void 0;
           const parsed = parseSymbolPair(symbol);
           const timestamp = Date.now();
-          this.candleEngine.recordPriceUpdate("MEXC", "FUTURES", symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
-          const indicators = this.candleEngine.computeIndicators("MEXC", "FUTURES", symbol, lastPrice);
+          const indicators = {};
           const timeframeChanges = this.candleEngine.computeTimeframeChanges("MEXC", "FUTURES", symbol, lastPrice, changePercent);
           this.emitTicker({
             symbol,
@@ -8805,16 +10336,17 @@ var MEXCConnector = class extends BaseExchangeConnector {
   async fetchOrderBookRest(symbol) {
     try {
       const res = await fetch(
-        `https://api.mexc.com/api/v3/depth?symbol=${symbol}&limit=5`,
-        { signal: AbortSignal.timeout(3e3) }
+        `https://api.mexc.com/api/v3/depth?symbol=${symbol}&limit=500`,
+        { signal: AbortSignal.timeout(5e3) }
       );
       if (res.ok) {
         const json = await res.json();
         if (json && Array.isArray(json.bids) && Array.isArray(json.asks)) {
-          this.handleMexcOrderBook(json, symbol);
+          this.handleMexcOrderBook(json, symbol, true);
         }
       }
     } catch (e) {
+      console.warn(`[MEXCConnector] REST orderbook error (${symbol}):`, e?.message || e);
     }
   }
   initWs() {
@@ -8824,9 +10356,12 @@ var MEXCConnector = class extends BaseExchangeConnector {
         this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
         const params = [
           ...this.activeSymbols.map((s) => `spot@public.ticker.v3.api@${s}`),
-          ...this.activeSymbols.map((s) => `spot@public.limit.depth.v3.api@${s}@5`)
+          ...this.activeSymbols.map((s) => `spot@public.increase.depth.v3.api@${s}`)
         ];
         this.ws?.send(JSON.stringify({ method: "SUBSCRIPTION", params, id: 1 }));
+        for (const s of this.activeSymbols) {
+          void this.fetchOrderBookRest(s);
+        }
       });
       this.ws.on("message", (data) => {
         try {
@@ -8842,8 +10377,8 @@ var MEXCConnector = class extends BaseExchangeConnector {
           if (channel.includes("ticker")) {
             this.handleMexcTicker(d);
           } else if (channel.includes("depth")) {
-            const symbol = d.s;
-            if (symbol) this.handleMexcOrderBook(d, symbol);
+            const symbol = msg.s || d.s;
+            if (symbol) this.handleMexcOrderBook(d, symbol, !channel.includes("increase"));
           }
         } catch (e) {
         }
@@ -8872,8 +10407,7 @@ var MEXCConnector = class extends BaseExchangeConnector {
     const high24h = parseFloat(raw.h || raw.highPrice || String(lastPrice));
     const low24h = parseFloat(raw.l || raw.lowPrice || String(lastPrice));
     const timestamp = raw.t ? parseInt(raw.t, 10) : Date.now();
-    this.candleEngine.recordPriceUpdate("MEXC", marketType, symbol, lastPrice, volume24h, timestamp);
-    const indicators = this.candleEngine.computeIndicators("MEXC", marketType, symbol, lastPrice);
+    const indicators = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges("MEXC", marketType, symbol, lastPrice, price24hPcnt);
     const parsed = parseSymbolPair(symbol);
     const spreadPercent = computeSpreadPercent(parseFloat(raw.bidPrice || "0"), parseFloat(raw.askPrice || "0"));
@@ -8906,35 +10440,22 @@ var MEXCConnector = class extends BaseExchangeConnector {
     this.updateStatus({ lastMessageAt: timestamp });
     this.emitTicker(ticker);
   }
-  handleMexcOrderBook(raw, symbol) {
-    const bids = (raw.b || raw.bids || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const asks = (raw.a || raw.asks || []).map((a) => {
-      const price = parseFloat(a[0]);
-      const amount = parseFloat(a[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "MEXC",
-      marketType: "SPOT",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: raw.t ? parseInt(raw.t, 10) : Date.now(),
-      lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
+  handleMexcOrderBook(raw, symbol, isSnapshot = false) {
+    const book = this.mexcOrderBookManager.getOrCreate("SPOT", symbol);
+    const normalizeRaw = (arr) => (arr || []).map((item) => Array.isArray(item) ? [item[0], item[1]] : [item.p, item.v]);
+    const bids = normalizeRaw(raw.bids || raw.b);
+    const asks = normalizeRaw(raw.asks || raw.a);
+    const ts = raw.t ? parseInt(raw.t, 10) : Date.now();
+    const version = raw.r ? Number(raw.r) : raw.lastUpdateId ? Number(raw.lastUpdateId) : 0;
+    if (isSnapshot || !book.isSynced()) {
+      book.applySnapshot(bids, asks, version, ts);
+    } else {
+      book.applyDelta(bids, asks, version, ts);
+    }
+    const snapshot = book.buildSnapshot(isSnapshot);
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
   }
   startPing() {
     if (this.pingInterval) clearInterval(this.pingInterval);
@@ -8950,10 +10471,10 @@ var MEXCConnector = class extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => {
+      this.fetchRestSnapshot(false).finally(() => {
         inFlight = false;
       });
-    }, 2e3);
+    }, 5e3);
   }
 };
 var GateConnector = class extends BaseExchangeConnector {
@@ -9026,7 +10547,7 @@ var GateConnector = class extends BaseExchangeConnector {
     this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length * 2 });
   }
-  async fetchRestSnapshot() {
+  async fetchRestSnapshot(includeOrderBooks = false) {
     try {
       let totalLoaded = 0;
       const [spotResult, futuresResult] = await Promise.allSettled([
@@ -9127,7 +10648,7 @@ var GateConnector = class extends BaseExchangeConnector {
   }
   async fetchOrderBookRest(symbol, marketType = "SPOT") {
     try {
-      const url = marketType === "FUTURES" ? `https://api.gateio.ws/api/v4/futures/usdt/order_book?contract=${symbol}&limit=30` : `https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${symbol}&limit=30`;
+      const url = marketType === "FUTURES" ? `https://api.gateio.ws/api/v4/futures/usdt/order_book?contract=${symbol}&limit=100` : `https://api.gateio.ws/api/v4/spot/order_book?currency_pair=${symbol}&limit=100`;
       const res = await fetch(url, { signal: AbortSignal.timeout(3e3) });
       if (res.ok) {
         const json = await res.json();
@@ -9215,8 +10736,7 @@ var GateConnector = class extends BaseExchangeConnector {
     const low24h = parseFloat(raw.low_24h || String(lastPrice));
     const spreadPercent = computeSpreadPercent(parseFloat(raw.highest_bid || "0"), parseFloat(raw.lowest_ask || "0"));
     const timestamp = Date.now();
-    this.candleEngine.recordPriceUpdate("GATE", "SPOT", symbol, lastPrice, baseVolume, timestamp, volumeUsd);
-    const indicators = this.candleEngine.computeIndicators("GATE", "SPOT", symbol, lastPrice);
+    const indicators = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges("GATE", "SPOT", symbol, lastPrice, changePercent);
     const ticker = {
       symbol,
@@ -9275,8 +10795,7 @@ var GateConnector = class extends BaseExchangeConnector {
     }
     const timestamp = Date.now();
     const liveRefPrice = bid > 0 && ask > 0 ? (bid + ask) / 2 : markPrice && markPrice > 0 ? markPrice : lastPrice;
-    this.candleEngine.recordPriceUpdate("GATE", "FUTURES", symbol, liveRefPrice, baseVolume, timestamp, volumeUsd, openInterest);
-    const indicators = this.candleEngine.computeIndicators("GATE", "FUTURES", symbol, liveRefPrice);
+    const indicators = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges("GATE", "FUTURES", symbol, liveRefPrice, changePercent);
     if (liveRefPrice > 0 && lastPrice > 0) {
       const dislocation = +((lastPrice - liveRefPrice) / liveRefPrice * 100).toFixed(2);
@@ -9365,10 +10884,10 @@ var GateConnector = class extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => {
+      this.fetchRestSnapshot(false).finally(() => {
         inFlight = false;
       });
-    }, 2e3);
+    }, 5e3);
   }
 };
 var BitgetConnector = class extends BaseExchangeConnector {
@@ -9394,6 +10913,11 @@ var BitgetConnector = class extends BaseExchangeConnector {
       "AAVEUSDT",
       "NEARUSDT"
     ];
+    this.bitgetOrderBookManager = new OrderBookManager("BITGET", {
+      maxDistancePercent: 6,
+      maxEmitLevels: 400,
+      emitThrottleMs: 250
+    });
     this.candleEngine = CandleEngine.getInstance();
     this.status = {
       exchange: "BITGET",
@@ -9440,7 +10964,7 @@ var BitgetConnector = class extends BaseExchangeConnector {
     this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
   }
-  async fetchRestSnapshot() {
+  async fetchRestSnapshot(includeOrderBooks = false) {
     try {
       let totalLoaded = 0;
       const [spotResult, futResult] = await Promise.allSettled([
@@ -9487,27 +11011,29 @@ var BitgetConnector = class extends BaseExchangeConnector {
   async fetchOrderBookRest(symbol) {
     try {
       const res = await fetch(
-        `https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${symbol}&limit=5`,
-        { signal: AbortSignal.timeout(3e3) }
+        `https://api.bitget.com/api/v2/spot/market/orderbook?symbol=${symbol}&limit=150`,
+        { signal: AbortSignal.timeout(5e3) }
       );
       if (res.ok) {
         const json = await res.json();
         if (json && json.code === "00000" && json.data && Array.isArray(json.data.bids) && Array.isArray(json.data.asks)) {
-          this.handleBitgetOrderBook(json.data, symbol);
+          this.handleBitgetOrderBook(json.data, symbol, "snapshot");
         }
       }
     } catch (e) {
+      console.warn(`[BitgetConnector] REST orderbook error (${symbol}):`, e?.message || e);
     }
   }
   initWs() {
     try {
       this.ws = new import_ws2.default("wss://ws.bitget.com/v2/ws/public");
       this.ws.on("open", () => {
+        this.bitgetOrderBookManager.resetAll("SPOT");
         this.updateStatus({ connected: true, status: "CONNECTED", lastMessageAt: Date.now() });
         const args = [];
         for (const s of this.activeSymbols) {
           args.push({ instType: "SPOT", channel: "ticker", instId: s });
-          args.push({ instType: "SPOT", channel: "books5", instId: s });
+          args.push({ instType: "SPOT", channel: "books", instId: s });
         }
         this.ws?.send(JSON.stringify({ op: "subscribe", args }));
       });
@@ -9522,8 +11048,8 @@ var BitgetConnector = class extends BaseExchangeConnector {
           if (!channel || !Array.isArray(msg.data)) return;
           if (channel === "ticker") {
             for (const t of msg.data) this.handleBitgetTicker(t);
-          } else if (channel === "books5") {
-            for (const d of msg.data) this.handleBitgetOrderBook(d, msg.arg.instId);
+          } else if (channel === "books" || channel === "books5") {
+            for (const d of msg.data) this.handleBitgetOrderBook(d, msg.arg.instId, msg.action);
           }
         } catch (e) {
         }
@@ -9557,8 +11083,7 @@ var BitgetConnector = class extends BaseExchangeConnector {
     const spreadPercent = computeSpreadPercent(parseFloat(raw.bidPr || "0"), parseFloat(raw.askPr || "0"));
     const parsed = parseSymbolPair(symbol);
     const timestamp = parseInt(raw.ts) || Date.now();
-    this.candleEngine.recordPriceUpdate("BITGET", marketType, symbol, lastPrice, baseVolume, timestamp, volumeUsd, openInterest);
-    const indicators = this.candleEngine.computeIndicators("BITGET", marketType, symbol, lastPrice);
+    const indicators = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges("BITGET", marketType, symbol, lastPrice, changePercent);
     const ticker = {
       symbol,
@@ -9593,33 +11118,22 @@ var BitgetConnector = class extends BaseExchangeConnector {
     this.updateStatus({ lastMessageAt: timestamp });
     this.emitTicker(ticker);
   }
-  handleBitgetOrderBook(raw, symbol) {
+  handleBitgetOrderBook(raw, symbol, action) {
     if (!symbol || !this.activeSymbols.includes(symbol)) return;
-    const mapLevels = (arr) => (arr || []).map((b) => {
-      const price = parseFloat(b[0]);
-      const amount = parseFloat(b[1]);
-      return { price, amount, usdVolume: price * amount };
-    }).filter((l) => l.amount > 0);
-    const bids = mapLevels(raw.bids);
-    const asks = mapLevels(raw.asks);
-    bids.sort((a, b) => b.price - a.price);
-    asks.sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "BITGET",
-      marketType: "SPOT",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: parseInt(raw.ts) || Date.now(),
-      lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
+    const book = this.bitgetOrderBookManager.getOrCreate("SPOT", symbol);
+    const bids = raw.bids || [];
+    const asks = raw.asks || [];
+    const seq = raw.seq ? Number(raw.seq) : 0;
+    const ts = parseInt(raw.ts) || Date.now();
+    if (action === "update" && book.isSynced()) {
+      book.applyDelta(bids, asks, seq, ts);
+    } else {
+      book.applySnapshot(bids, asks, seq, ts);
+    }
+    const snapshot = book.buildSnapshot(action === "snapshot");
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
   }
   startPing() {
     if (this.pingInterval) clearInterval(this.pingInterval);
@@ -9635,10 +11149,10 @@ var BitgetConnector = class extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => {
+      this.fetchRestSnapshot(false).finally(() => {
         inFlight = false;
       });
-    }, 2e3);
+    }, 5e3);
   }
 };
 var KuCoinConnector = class extends BaseExchangeConnector {
@@ -9771,7 +11285,7 @@ var KuCoinConnector = class extends BaseExchangeConnector {
     }
     throw new Error("KuCoin bullet-public token resolution failed");
   }
-  async fetchRestSnapshot() {
+  async fetchRestSnapshot(includeOrderBooks = false) {
     try {
       let totalLoaded = 0;
       const [spotResult, futResult] = await Promise.allSettled([
@@ -9810,8 +11324,7 @@ var KuCoinConnector = class extends BaseExchangeConnector {
           const fundingRate = item.fundingFeeRate !== void 0 ? parseFloat(item.fundingFeeRate) : void 0;
           const openInterest = item.openInterest && item.multiplier ? parseFloat(item.openInterest) * parseFloat(item.multiplier) * lastPrice : void 0;
           const timestamp = Date.now();
-          this.candleEngine.recordPriceUpdate("KUCOIN", "FUTURES", symbol, lastPrice, volume24h, timestamp, volumeUsd, openInterest);
-          const indicators = this.candleEngine.computeIndicators("KUCOIN", "FUTURES", symbol, lastPrice);
+          const indicators = {};
           const timeframeChanges = this.candleEngine.computeTimeframeChanges("KUCOIN", "FUTURES", symbol, lastPrice, changePercent);
           this.emitTicker({
             symbol,
@@ -9861,7 +11374,7 @@ var KuCoinConnector = class extends BaseExchangeConnector {
   async fetchOrderBookRest(symbol) {
     try {
       const res = await fetch(
-        `https://api.kucoin.com/api/v1/market/orderbook/level2_5?symbol=${symbol}`,
+        `https://api.kucoin.com/api/v1/market/orderbook/level2_100?symbol=${symbol}`,
         { signal: AbortSignal.timeout(6e3) }
       );
       if (res.ok) {
@@ -9922,8 +11435,7 @@ var KuCoinConnector = class extends BaseExchangeConnector {
     const spreadPercent = computeSpreadPercent(parseFloat(raw.buy || raw.bestBid || "0"), parseFloat(raw.sell || raw.bestAsk || "0"));
     const volumeUsd = quoteVolume > 0 ? quoteVolume : baseVolume * lastPrice;
     const timestamp = parseInt(raw.time) || Date.now();
-    this.candleEngine.recordPriceUpdate("KUCOIN", "SPOT", symbol, lastPrice, baseVolume, timestamp, volumeUsd);
-    const indicators = this.candleEngine.computeIndicators("KUCOIN", "SPOT", symbol, lastPrice);
+    const indicators = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges("KUCOIN", "SPOT", symbol, lastPrice, changePercent);
     const ticker = {
       symbol,
@@ -9997,10 +11509,10 @@ var KuCoinConnector = class extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => {
+      this.fetchRestSnapshot(false).finally(() => {
         inFlight = false;
       });
-    }, 2e3);
+    }, 5e3);
   }
 };
 var HyperliquidConnector = class extends BaseExchangeConnector {
@@ -10073,7 +11585,7 @@ var HyperliquidConnector = class extends BaseExchangeConnector {
     this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
   }
-  async fetchRestSnapshot() {
+  async fetchRestSnapshot(includeOrderBooks = false) {
     try {
       const res = await fetch("https://api.hyperliquid.xyz/info", {
         method: "POST",
@@ -10197,7 +11709,6 @@ var HyperliquidConnector = class extends BaseExchangeConnector {
     const lastPrice = parseFloat(raw.mid || raw.last || "0");
     if (!lastPrice || isNaN(lastPrice)) return;
     const timestamp = Date.now();
-    this.candleEngine.recordPriceUpdate("HYPERLIQUID", "FUTURES", coin, lastPrice, 0, timestamp);
     const ctx = this.assetCtx.get(coin);
     const prevDayPx = ctx?.prevDayPx || 0;
     const changePercent = prevDayPx > 0 ? +((lastPrice - prevDayPx) / prevDayPx * 100).toFixed(2) : 0;
@@ -10206,7 +11717,7 @@ var HyperliquidConnector = class extends BaseExchangeConnector {
     const highLow = this.candleEngine.get24hHighLow("HYPERLIQUID", "FUTURES", coin);
     const high24h = highLow ? Math.max(highLow.high, lastPrice) : prevDayPx || lastPrice;
     const low24h = highLow ? Math.min(highLow.low, lastPrice) : prevDayPx || lastPrice;
-    const indicators = this.candleEngine.computeIndicators("HYPERLIQUID", "FUTURES", coin, lastPrice);
+    const indicators = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges("HYPERLIQUID", "FUTURES", coin, lastPrice, changePercent);
     const ticker = {
       symbol: coin,
@@ -10283,10 +11794,10 @@ var HyperliquidConnector = class extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => {
+      this.fetchRestSnapshot(false).finally(() => {
         inFlight = false;
       });
-    }, 2e3);
+    }, 5e3);
   }
 };
 var AsterDEXConnector = class extends BaseExchangeConnector {
@@ -10320,7 +11831,11 @@ var AsterDEXConnector = class extends BaseExchangeConnector {
       "WIFUSDT",
       "ENAUSDT"
     ];
-    this.orderBookCache = /* @__PURE__ */ new Map();
+    this.asterOrderBookManager = new OrderBookManager("ASTERDEX", {
+      maxDistancePercent: 6,
+      maxEmitLevels: 500,
+      emitThrottleMs: 250
+    });
     this.reconnectAttempts = 0;
     this.maxReconnectAttempts = 10;
     this.reconnectTimer = null;
@@ -10370,7 +11885,7 @@ var AsterDEXConnector = class extends BaseExchangeConnector {
     this.activeSymbols = this.activeSymbols.filter((s) => !keep.has(s));
     this.updateStatus({ subscribedSymbolsCount: this.activeSymbols.length });
   }
-  async fetchRestSnapshot() {
+  async fetchRestSnapshot(includeOrderBooks = false) {
     try {
       let totalLoaded = 0;
       const [spotRes, futTickerRes, futPremiumRes, futBookRes] = await Promise.allSettled([
@@ -10438,8 +11953,7 @@ var AsterDEXConnector = class extends BaseExchangeConnector {
             const bk = bookMap.get(symbol);
             const spreadPercent = bk ? computeSpreadPercent(bk.bid, bk.ask) : void 0;
             const parsed = parseSymbolPair(symbol);
-            this.candleEngine.recordPriceUpdate("ASTERDEX", "FUTURES", symbol, lastPrice, volBase, now, volUsd);
-            const indicators = this.candleEngine.computeIndicators("ASTERDEX", "FUTURES", symbol, lastPrice);
+            const indicators = {};
             const timeframeChanges = this.candleEngine.computeTimeframeChanges("ASTERDEX", "FUTURES", symbol, lastPrice, changePct);
             this.emitTicker({
               symbol,
@@ -10490,7 +12004,7 @@ var AsterDEXConnector = class extends BaseExchangeConnector {
   async fetchOrderBookRest(symbol) {
     try {
       const res = await fetch(
-        `https://sapi.asterdex.com/api/v3/depth?symbol=${symbol}&limit=5`,
+        `https://sapi.asterdex.com/api/v3/depth?symbol=${symbol}&limit=500`,
         { signal: AbortSignal.timeout(3e3) }
       );
       if (res.ok) {
@@ -10565,8 +12079,7 @@ var AsterDEXConnector = class extends BaseExchangeConnector {
     const high24h = parseFloat(raw.h || raw.highPrice || String(lastPrice));
     const low24h = parseFloat(raw.l || raw.lowPrice || String(lastPrice));
     const timestamp = parseInt(raw.E || raw.closeTime) || Date.now();
-    this.candleEngine.recordPriceUpdate("ASTERDEX", "SPOT", symbol, lastPrice, baseVolume, timestamp);
-    const indicators = this.candleEngine.computeIndicators("ASTERDEX", "SPOT", symbol, lastPrice);
+    const indicators = {};
     const timeframeChanges = this.candleEngine.computeTimeframeChanges("ASTERDEX", "SPOT", symbol, lastPrice, changePercent);
     const ticker = {
       symbol,
@@ -10599,48 +12112,19 @@ var AsterDEXConnector = class extends BaseExchangeConnector {
   handleAsterDEXOrderBook(raw) {
     const symbol = raw.s;
     if (!symbol || !this.activeSymbols.includes(symbol)) return;
-    let book = this.orderBookCache.get(symbol);
-    if (!book) {
-      book = { bids: /* @__PURE__ */ new Map(), asks: /* @__PURE__ */ new Map() };
-      this.orderBookCache.set(symbol, book);
-    }
+    const book = this.asterOrderBookManager.getOrCreate("SPOT", symbol);
     const isFullSnapshot = Array.isArray(raw.bids) && Array.isArray(raw.asks);
-    if (isFullSnapshot) {
-      book.bids.clear();
-      book.asks.clear();
-      for (const [price, qty] of raw.bids) book.bids.set(parseFloat(price), parseFloat(qty));
-      for (const [price, qty] of raw.asks) book.asks.set(parseFloat(price), parseFloat(qty));
+    const ts = parseInt(raw.E) || Date.now();
+    const updateId = Number(raw.lastUpdateId || raw.u || 0);
+    if (isFullSnapshot || !book.isSynced()) {
+      book.applySnapshot(raw.bids || raw.b || [], raw.asks || raw.a || [], updateId, ts);
     } else {
-      const applyUpdate = (levels2, side) => {
-        if (!Array.isArray(levels2)) return;
-        for (const [price, qty] of levels2) {
-          const p = parseFloat(price);
-          const q = parseFloat(qty);
-          if (q <= 0) side.delete(p);
-          else side.set(p, q);
-        }
-      };
-      applyUpdate(raw.b, book.bids);
-      applyUpdate(raw.a, book.asks);
+      book.applyDelta(raw.b || [], raw.a || [], updateId, ts);
     }
-    const bids = [...book.bids.entries()].filter(([p, q]) => p > 0 && q > 0).map(([price, amount]) => ({ price, amount, usdVolume: price * amount })).sort((a, b) => b.price - a.price);
-    const asks = [...book.asks.entries()].filter(([p, q]) => p > 0 && q > 0).map(([price, amount]) => ({ price, amount, usdVolume: price * amount })).sort((a, b) => a.price - b.price);
-    const bestBid = bids[0]?.price || 0;
-    const bestAsk = asks[0]?.price || 0;
-    const spread = bestAsk > 0 && bestBid > 0 ? +(bestAsk - bestBid).toFixed(8) : 0;
-    const spreadPercent = bestBid > 0 ? +(spread / bestBid * 100).toFixed(6) : 0;
-    const snapshot = {
-      symbol,
-      exchange: "ASTERDEX",
-      marketType: "SPOT",
-      bids,
-      asks,
-      spread,
-      spreadPercent,
-      timestamp: parseInt(raw.E || raw.lastUpdateId) || Date.now(),
-      lastUpdateId: 0
-    };
-    this.emitOrderBook(snapshot);
+    const snapshot = book.buildSnapshot(isFullSnapshot);
+    if (snapshot) {
+      this.emitOrderBook(snapshot);
+    }
   }
   startPing() {
     if (this.pingInterval) clearInterval(this.pingInterval);
@@ -10656,10 +12140,10 @@ var AsterDEXConnector = class extends BaseExchangeConnector {
     this.restPollInterval = setInterval(() => {
       if (inFlight) return;
       inFlight = true;
-      this.fetchRestSnapshot().finally(() => {
+      this.fetchRestSnapshot(false).finally(() => {
         inFlight = false;
       });
-    }, 2e3);
+    }, 5e3);
   }
 };
 var DEFAULT_STOCK_SYMBOLS = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "TSLA", "META"];
@@ -10939,7 +12423,6 @@ var KrakenConnector = class extends BaseExchangeConnector {
             const parsed = parseSymbolPair(symbol);
             const changePct = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
             const spreadPercent = computeSpreadPercent(parseFloat(d.b?.[0] || "0"), parseFloat(d.a?.[0] || "0"));
-            this.candleEngine.recordPriceUpdate("KRAKEN", "SPOT", symbol, lastPrice, volBase, now, volUsd);
             const timeframeChanges = this.candleEngine.computeTimeframeChanges("KRAKEN", "SPOT", symbol, lastPrice, changePct);
             const ticker = {
               symbol,
@@ -10984,10 +12467,10 @@ var KrakenConnector = class extends BaseExchangeConnector {
           const open24h = parseFloat(item.open24h || "0");
           const changePct = open24h > 0 ? +((lastPrice - open24h) / open24h * 100).toFixed(2) : 0;
           const markPrice = item.markPrice ? parseFloat(item.markPrice) : lastPrice;
-          const fundingRate = item.fundingRate !== void 0 ? parseFloat(item.fundingRate) : void 0;
+          const rawKrakenFr = item.fundingRate !== void 0 ? parseFloat(item.fundingRate) : void 0;
+          const fundingRate = rawKrakenFr !== void 0 && Number.isFinite(rawKrakenFr) && markPrice > 0 ? rawKrakenFr / markPrice : void 0;
           const openInterest = item.openInterest ? parseFloat(item.openInterest) * lastPrice : void 0;
           const spreadPercent = computeSpreadPercent(parseFloat(item.bid || "0"), parseFloat(item.ask || "0"));
-          this.candleEngine.recordPriceUpdate("KRAKEN", "FUTURES", symbol, lastPrice, volBase, now, volUsd, openInterest);
           const timeframeChanges = this.candleEngine.computeTimeframeChanges("KRAKEN", "FUTURES", symbol, lastPrice, changePct);
           const ticker = {
             symbol,
@@ -11151,7 +12634,6 @@ var BingXConnector = class extends BaseExchangeConnector {
           const high24h = parseFloat(item.highPrice || String(lastPrice));
           const low24h = parseFloat(item.lowPrice || String(lastPrice));
           const spreadPercent = computeSpreadPercent(parseFloat(item.bidPrice || "0"), parseFloat(item.askPrice || "0"));
-          this.candleEngine.recordPriceUpdate("BINGX", "SPOT", symbol, lastPrice, volBase, now, volUsd);
           const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINGX", "SPOT", symbol, lastPrice, changePct);
           this.emitTicker({
             symbol,
@@ -11219,7 +12701,6 @@ var BingXConnector = class extends BaseExchangeConnector {
           const low24h = parseFloat(item.lowPrice || String(lastPrice));
           const spreadPercent = computeSpreadPercent(parseFloat(item.bidPrice || "0"), parseFloat(item.askPrice || "0"));
           const prem = bingxPrem.get(rawSym);
-          this.candleEngine.recordPriceUpdate("BINGX", "FUTURES", symbol, lastPrice, volBase, now, volUsd);
           const timeframeChanges = this.candleEngine.computeTimeframeChanges("BINGX", "FUTURES", symbol, lastPrice, changePct);
           this.emitTicker({
             symbol,
@@ -11264,7 +12745,7 @@ var BingXConnector = class extends BaseExchangeConnector {
   }
   async fetchOrderBookRest(pair) {
     try {
-      const res = await fetch(`https://open-api.bingx.com/openApi/swap/v2/quote/depth?symbol=${encodeURIComponent(pair)}&limit=20`, {
+      const res = await fetch(`https://open-api.bingx.com/openApi/swap/v2/quote/depth?symbol=${encodeURIComponent(pair)}&limit=100`, {
         signal: AbortSignal.timeout(4e3)
       });
       if (!res.ok) return;
@@ -11392,7 +12873,6 @@ var LighterConnector = class extends BaseExchangeConnector {
         const low24h = parseFloat(m.daily_price_low || String(lastPrice));
         const openInterest = m.open_interest ? parseFloat(m.open_interest) * lastPrice : void 0;
         const fundingRate = m.market_id !== void 0 ? fundingByMarketId.get(Number(m.market_id)) : void 0;
-        this.candleEngine.recordPriceUpdate("LIGHTER", "FUTURES", symbol, lastPrice, volBase, now, volUsd, openInterest);
         const timeframeChanges = this.candleEngine.computeTimeframeChanges("LIGHTER", "FUTURES", symbol, lastPrice, changePct);
         this.emitTicker({
           symbol,
@@ -11739,6 +13219,62 @@ async function fetchOnDemandOrderBook(exchange, marketType, symbol) {
     return void 0;
   }
 }
+async function fetchOnDemandTrades(exchange, marketType, symbol) {
+  try {
+    if (exchange === "BINANCE") {
+      const url = marketType === "FUTURES" ? `https://fapi.binance.com/fapi/v1/aggTrades?symbol=${encodeURIComponent(symbol)}&limit=40` : `https://api.binance.com/api/v3/trades?symbol=${encodeURIComponent(symbol)}&limit=40`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(4e3) });
+      if (!res.ok) return [];
+      const raw = await res.json();
+      if (!Array.isArray(raw)) return [];
+      return raw.map((r) => {
+        const price = parseFloat(r.p ?? r.price ?? "0");
+        const amount = parseFloat(r.q ?? r.qty ?? "0");
+        const side = r.m ?? r.isBuyerMaker ? "SELL" : "BUY";
+        return {
+          id: String(r.a ?? r.id ?? `${r.T ?? r.time}`),
+          symbol,
+          exchange,
+          marketType,
+          price,
+          amount,
+          usdVolume: price * amount,
+          side,
+          timestamp: Number(r.T ?? r.time) || Date.now()
+        };
+      }).filter((t) => t.price > 0 && t.amount > 0).reverse();
+    }
+    if (exchange === "BYBIT") {
+      const category = marketType === "FUTURES" ? "linear" : "spot";
+      const res = await fetch(
+        `https://api.bybit.com/v5/market/recent-trade?category=${category}&symbol=${encodeURIComponent(symbol)}&limit=40`,
+        { signal: AbortSignal.timeout(4e3) }
+      );
+      if (!res.ok) return [];
+      const json = await res.json();
+      const list = Array.isArray(json?.result?.list) ? json.result.list : [];
+      return list.map((r) => {
+        const price = parseFloat(r.price || "0");
+        const amount = parseFloat(r.size || "0");
+        const side = String(r.side || "").toUpperCase() === "SELL" ? "SELL" : "BUY";
+        return {
+          id: String(r.execId || r.time),
+          symbol,
+          exchange,
+          marketType,
+          price,
+          amount,
+          usdVolume: price * amount,
+          side,
+          timestamp: Number(r.time) || Date.now()
+        };
+      }).filter((t) => t.price > 0 && t.amount > 0);
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
 var ARB_RATIO_CACHE = /* @__PURE__ */ new Map();
 var ARB_RATIO_TTL_MS = 10 * 60 * 1e3;
 function extractSymbolMultiplier(symbol) {
@@ -11803,6 +13339,15 @@ var marketService = {
       orderBook = await fetchOnDemandOrderBook(exchange, marketType, cleanSymbol);
       if (orderBook) {
         await marketState.updateOrderBook(orderBook);
+      }
+    }
+    if (trades.length === 0) {
+      const seededTrades = await fetchOnDemandTrades(exchange, marketType, cleanSymbol);
+      if (seededTrades.length > 0) {
+        for (let i = seededTrades.length - 1; i >= 0; i--) {
+          await marketState.addTrade(seededTrades[i]);
+        }
+        trades = seededTrades;
       }
     }
     const walls = wallEngine.getActiveWalls(cleanSymbol, marketType).filter((w) => w.exchange === exchange || w.isAggregated);
@@ -12074,6 +13619,20 @@ var marketController = {
       exchange: typeof req.query.exchange === "string" ? req.query.exchange : "ALL",
       asset: typeof req.query.asset === "string" ? req.query.asset : void 0,
       forceRefresh: req.query.refresh === "1" || req.query.refresh === "true"
+    });
+    res.json(result);
+  }),
+  liquidations: catchAsync_default(async (req, res) => {
+    const minUsd = Number(req.query.minUsd);
+    const limit = Number(req.query.limit);
+    const rawSide = String(req.query.side || "ALL").toUpperCase();
+    const side = rawSide === "LONG" || rawSide === "SHORT" ? rawSide : "ALL";
+    const result = LiquidationFeedService.getInstance().getFeed({
+      minUsd: Number.isFinite(minUsd) && minUsd >= 0 ? minUsd : 0,
+      side,
+      exchange: typeof req.query.exchange === "string" ? req.query.exchange : "ALL",
+      search: typeof req.query.search === "string" ? req.query.search : void 0,
+      limit: Number.isFinite(limit) && limit > 0 ? limit : 150
     });
     res.json(result);
   }),
@@ -14585,7 +16144,11 @@ function buildTickerFingerprint(t) {
   const oi = t.oiChangesByTimeframe;
   const oi1h = oi?.["1h"] !== void 0 ? Math.round(oi["1h"] * 100) : "";
   const spread = t.spreadPercent !== void 0 ? Math.round(t.spreadPercent * 1e3) : "";
-  return `${t.lastPrice}|${pct}|${volBucket}|${fr}|${ch5s}|${ch15s}|${ch30s}|${ch1m}|${ch5m}|${ch15m}|${ch30m}|${ch1h}|${ch4h}|${vol5m}|${vol1h}|${oi1h}|${spread}|${t.dataFreshness ?? ""}`;
+  const natr = t.natr !== void 0 ? Math.round(t.natr * 100) : "";
+  const btcCorr = t.btcCorrelation !== void 0 ? Math.round(t.btcCorrelation * 100) : "";
+  const liq5m = t.liquidationVol5mUsd ? Math.round(t.liquidationVol5mUsd / 1e3) : "";
+  const whale = t.whaleActivity ? `${t.whaleActivity.dominantSide}:${Math.round(t.whaleActivity.maxTradeUsd / 1e3)}` : "";
+  return `${t.lastPrice}|${pct}|${volBucket}|${fr}|${ch5s}|${ch15s}|${ch30s}|${ch1m}|${ch5m}|${ch15m}|${ch30m}|${ch1h}|${ch4h}|${vol5m}|${vol1h}|${oi1h}|${spread}|${natr}|${btcCorr}|${liq5m}|${whale}|${t.dataFreshness ?? ""}`;
 }
 var MAX_SSE_BUFFER_BYTES = 16 * 1024 * 1024;
 var SSEManager = class _SSEManager {
@@ -14604,7 +16167,7 @@ var SSEManager = class _SSEManager {
     }
     return _SSEManager.instance;
   }
-  addClient(clientId, user, res, allowedExchanges, supportsDelta = false, skipSnapshot = false) {
+  addClient(clientId, user, res, allowedExchanges, supportsDelta = false, skipSnapshot = false, marketType) {
     if (this.clients.size >= this.maxTotalConnections) {
       res.status(503).json({
         error: "SERVICE_UNAVAILABLE",
@@ -14642,6 +16205,7 @@ data: ${JSON.stringify({ status: "ok", userId: user.id, time: Date.now() })}
       connectedAt: Date.now(),
       lastActiveAt: Date.now(),
       allowedExchanges,
+      marketType,
       supportsDelta,
       needsFullSnapshot: supportsDelta && !skipSnapshot
     };
@@ -14742,9 +16306,14 @@ data: ${JSON.stringify(data)}
     for (const [id, client] of this.clients.entries()) {
       if (!client.supportsDelta || client.needsFullSnapshot) continue;
       try {
-        const groupKey = client.allowedExchanges ? [...client.allowedExchanges].sort().join(",") : "__ALL__";
+        const exKey = client.allowedExchanges ? [...client.allowedExchanges].sort().join(",") : "__ALL__";
+        const groupKey = client.marketType ? `${exKey}|${client.marketType}` : exKey;
         if (!deltaCache.has(groupKey)) {
-          const candidates = client.allowedExchanges ? client.allowedExchanges.flatMap((ex) => groupedDirty.get(ex) ?? []) : dirtyTickers;
+          let candidates = client.allowedExchanges ? client.allowedExchanges.flatMap((ex) => groupedDirty.get(ex) ?? []) : dirtyTickers;
+          if (client.marketType) {
+            const mt = client.marketType;
+            candidates = candidates.filter((t) => t.marketType === mt);
+          }
           if (candidates.length === 0) {
             deltaCache.set(groupKey, null);
           } else {
@@ -14778,6 +16347,44 @@ data: ${JSON.stringify({ updated, removed: [] })}
         } else {
           client.lastActiveAt = Date.now();
         }
+      } catch {
+        toRemove.push(id);
+      }
+    }
+    for (const id of toRemove) {
+      this.removeClient(id);
+    }
+  }
+  /**
+   * Scoped walls_snapshot broadcast: filters walls per client's exchange & marketType scope
+   * so clients on BINANCE:FUTURES receive ~30-60 walls instead of 1,200+ (~1MB uncompressed).
+   */
+  broadcastWallsSnapshot(allWalls) {
+    if (this.clients.size === 0) return;
+    const payloadCache = /* @__PURE__ */ new Map();
+    const toRemove = [];
+    for (const [id, client] of this.clients.entries()) {
+      try {
+        const exKey = client.allowedExchanges ? [...client.allowedExchanges].sort().join(",") : "__ALL__";
+        const groupKey = client.marketType ? `${exKey}|${client.marketType}` : exKey;
+        let payload = payloadCache.get(groupKey);
+        if (!payload) {
+          let filtered = allWalls;
+          if (client.allowedExchanges) {
+            const exSet = new Set(client.allowedExchanges);
+            filtered = filtered.filter((w) => exSet.has(w.exchange));
+          }
+          if (client.marketType) {
+            const mt = client.marketType;
+            filtered = filtered.filter((w) => w.marketType === mt);
+          }
+          payload = `event: walls_snapshot
+data: ${JSON.stringify(filtered)}
+
+`;
+          payloadCache.set(groupKey, payload);
+        }
+        this.writeOrDrop(client, payload, toRemove);
       } catch {
         toRemove.push(id);
       }
@@ -17376,6 +18983,8 @@ var user_default2 = userController;
 // src/controllers/realtime.ts
 init_repositories();
 init_MarketStateService();
+var FOCUS_BOOK_LEVELS = 100;
+var FOCUS_TRADES = 150;
 var realtimeController = {
   stream: catchAsync_default(async (req, res) => {
     const sseManager = SSEManager.getInstance();
@@ -17387,13 +18996,31 @@ var realtimeController = {
       const subscription = await subscription_default.getByUser(user.id);
       allowedExchanges = getPlanDefinition(subscription.plan).limits.allowedExchanges;
     }
+    const rawExchanges = typeof req.query.exchanges === "string" ? req.query.exchanges : "";
+    const requestedExchanges = rawExchanges.split(",").map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9_]{2,24}$/.test(s));
+    let effectiveExchanges = allowedExchanges;
+    if (requestedExchanges.length > 0) {
+      if (allowedExchanges && allowedExchanges.length > 0) {
+        const planSet = new Set(allowedExchanges);
+        const narrowed = requestedExchanges.filter((ex) => planSet.has(ex));
+        effectiveExchanges = narrowed.length > 0 ? narrowed : allowedExchanges;
+      } else {
+        effectiveExchanges = Array.from(new Set(requestedExchanges));
+      }
+    }
+    const rawMt = typeof req.query.marketType === "string" ? req.query.marketType.trim().toUpperCase() : "";
+    const marketTypeScope = rawMt === "SPOT" || rawMt === "FUTURES" ? rawMt : void 0;
     const clientId = `sse_${user.id}_${Math.random().toString(36).substring(2, 9)}`;
     const supportsDelta = req.query.delta === "1";
     const skipSnapshot = req.query.skipSnapshot === "1";
-    const added = sseManager.addClient(clientId, user, res, allowedExchanges, supportsDelta, skipSnapshot);
+    const added = sseManager.addClient(clientId, user, res, effectiveExchanges, supportsDelta, skipSnapshot, marketTypeScope);
     if (added) {
       const activeWalls = wallEngine.getActiveWalls();
-      const filteredWalls = allowedExchanges ? activeWalls.filter((w) => allowedExchanges.includes(w.exchange)) : activeWalls;
+      const filteredWalls = activeWalls.filter((w) => {
+        if (effectiveExchanges && !effectiveExchanges.includes(w.exchange)) return false;
+        if (marketTypeScope && w.marketType !== marketTypeScope) return false;
+        return true;
+      });
       sseManager.sendToClient(clientId, "walls_snapshot", filteredWalls);
     }
   }),
@@ -17418,30 +19045,79 @@ var realtimeController = {
     let closed = false;
     let lastObTs = 0;
     let lastTradeKey = "";
+    let lastTickerKey = "";
     let lastCandleCount = -1;
     let lastWallSig = "";
     let tickCount = 0;
     const pushUpdate = async (force = false) => {
       if (closed || res.writableEnded || res.destroyed) return;
       try {
-        const [orderBook, trades] = await Promise.all([
+        let [ticker, orderBook, trades] = await Promise.all([
+          marketState.getTicker(exchange, marketType, symbol),
           marketState.getOrderBook(exchange, marketType, symbol),
           marketState.getTrades(exchange, marketType, symbol)
         ]);
+        const latestTradeAgeMs = trades.length > 0 ? Date.now() - trades[0].timestamp : Infinity;
+        if (exchange === "BINANCE" && latestTradeAgeMs > 3e3 && tickCount % 8 === 0) {
+          try {
+            const aggUrl = marketType === "FUTURES" ? `https://fapi.binance.com/fapi/v1/aggTrades?symbol=${encodeURIComponent(symbol)}&limit=20` : `https://api.binance.com/api/v3/trades?symbol=${encodeURIComponent(symbol)}&limit=20`;
+            const aggRes = await fetch(aggUrl, { signal: AbortSignal.timeout(2500) });
+            if (aggRes.ok) {
+              const raw = await aggRes.json();
+              if (Array.isArray(raw) && raw.length > 0) {
+                const newestExistingTs = trades[0]?.timestamp ?? 0;
+                const newestExistingId = trades[0]?.id ?? "";
+                let addedAny = false;
+                for (let i = 0; i < raw.length; i++) {
+                  const r = raw[i];
+                  const ts = Number(r.T ?? r.time) || Date.now();
+                  const id = String(r.a ?? r.id ?? ts);
+                  if (ts < newestExistingTs || ts === newestExistingTs && id === newestExistingId) continue;
+                  const px = parseFloat(r.p ?? r.price ?? "0");
+                  const qty = parseFloat(r.q ?? r.qty ?? "0");
+                  if (!(px > 0 && qty > 0)) continue;
+                  await marketState.addTrade({
+                    id,
+                    symbol,
+                    exchange,
+                    marketType,
+                    price: px,
+                    amount: qty,
+                    usdVolume: px * qty,
+                    side: r.m ?? r.isBuyerMaker ? "SELL" : "BUY",
+                    timestamp: ts
+                  });
+                  addedAny = true;
+                }
+                if (addedAny) {
+                  trades = await marketState.getTrades(exchange, marketType, symbol);
+                }
+              }
+            }
+          } catch {
+          }
+        }
         const walls = wallEngine.getActiveWalls(symbol, marketType).filter((w) => w.exchange === exchange || w.isAggregated);
         const obTs = orderBook?.timestamp ?? 0;
-        const tradeKey = trades.length > 0 ? `${trades.length}:${trades[0].timestamp}:${trades[0].price}` : "0";
+        const tradeKey = trades.length > 0 ? `${trades[0].id}:${trades[0].timestamp}:${trades[0].price}` : "0";
+        const tickerKey = ticker ? `${ticker.lastPrice}:${ticker.markPrice ?? ""}:${ticker.timestamp}` : "";
         const wallSig = walls.map((w) => `${w.id}:${w.volumeUsd}:${w.state}`).join("|");
         tickCount++;
         const includeCandles = force || tickCount % 8 === 0;
         const candles = includeCandles ? await marketState.getCandlesAsync(exchange, marketType, symbol, 100, timeframe) : void 0;
-        const changed = force || obTs !== lastObTs || tradeKey !== lastTradeKey || wallSig !== lastWallSig || candles !== void 0 && candles.length !== lastCandleCount;
+        const changed = force || obTs !== lastObTs || tradeKey !== lastTradeKey || tickerKey !== lastTickerKey || wallSig !== lastWallSig || candles !== void 0 && candles.length !== lastCandleCount;
         if (!changed) return;
         lastObTs = obTs;
         lastTradeKey = tradeKey;
+        lastTickerKey = tickerKey;
         lastWallSig = wallSig;
         if (candles !== void 0) lastCandleCount = candles.length;
-        const payload = { orderBook, trades, walls };
+        const payload = {
+          ticker,
+          orderBook: orderBook ? { ...orderBook, bids: orderBook.bids.slice(0, FOCUS_BOOK_LEVELS), asks: orderBook.asks.slice(0, FOCUS_BOOK_LEVELS) } : orderBook,
+          trades: trades.slice(0, FOCUS_TRADES),
+          walls
+        };
         if (candles !== void 0) payload.candles = candles;
         res.write(`event: focus_update
 data: ${JSON.stringify(payload)}
@@ -17865,6 +19541,7 @@ router3.get("/symbol/:symbol", controllers_default.market.symbolDetail);
 router3.get("/candles/:symbol", controllers_default.market.candles);
 router3.get("/whales/:symbol", controllers_default.market.whaleTrades);
 router3.get("/whale-flows", controllers_default.market.whaleFlows);
+router3.get("/liquidations", controllers_default.market.liquidations);
 router3.get("/arb-ratio", controllers_default.market.arbRatio);
 router3.post("/arb-ratios", controllers_default.market.arbRatiosBatch);
 router3.get("/wallet/:address", controllers_default.market.traceWallet);
@@ -18324,6 +20001,7 @@ async function seedAdmin(authService = AuthService.getInstance()) {
 
 // src/utils/server.ts
 init_MarketStateService();
+init_WhaleTracerService();
 
 // src/services/alert-engine/AlertEngine.ts
 init_repositories();
@@ -18980,6 +20658,7 @@ function wireDomainEvents() {
     wallEngine.processOrderBook(orderBook).catch((err) => console.error("[Wall] Process error:", err));
   });
   connectorManager.onTrade((trade) => {
+    wallEngine.processTrade(trade);
     marketState.addTrade(trade).catch((err) => console.error("[Trade] Error:", err));
   });
   wallEngine.onWallEvent((wall, eventType) => {
@@ -19001,6 +20680,10 @@ function wireDomainEvents() {
       sseManager.broadcastAll("alert_trigger", trigger);
     }
   });
+  LiquidationFeedService.getInstance().onLiquidation((ev) => {
+    sseManager.broadcastAll("liquidation", ev);
+  });
+  WhaleTracerService.getInstance().startWhaleBadgeScanner();
   if (process.env.NODE_ENV === "production" && !process.env.METRICS_TOKEN) {
     console.warn("[Config] METRICS_TOKEN is not set in production \u2014 /api/metrics is publicly readable.");
   }
@@ -19048,18 +20731,18 @@ function wireDomainEvents() {
       } finally {
         broadcastingTickers = false;
       }
-    }, 300)
+    }, 150)
   );
   timers.push(
     setInterval(() => {
       if (sseManager.getActiveClientCount() === 0) return;
       try {
         const activeWalls = wallEngine.getActiveWalls();
-        sseManager.broadcastAll("walls_snapshot", activeWalls);
+        sseManager.broadcastWallsSnapshot(activeWalls);
       } catch (err) {
         console.error("[SSE] Broadcast walls error:", err);
       }
-    }, 5e3)
+    }, 3e4)
   );
   timers.push(
     setInterval(async () => {

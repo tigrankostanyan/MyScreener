@@ -53,14 +53,84 @@ function normalizeCoin(symbol: string): string {
     .trim();
 }
 
+export interface WhaleBadgeSummary {
+  count: number;
+  maxTradeUsd: number;
+  dominantSide: 'BUY' | 'SELL';
+  lastTradeAt: number;
+}
+
+const WHALE_SCAN_COINS = [
+  'BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'SUI', 'HYPE', 'WIF', 'PEPE', 'LINK',
+  'AVAX', 'AAVE', 'ENA', 'TAO', 'ARB', 'OP', 'APT', 'NEAR', 'INJ', 'ONDO',
+  'ADA', 'BNB', 'LTC', 'UNI', 'SEI', 'JUP', 'TIA', 'FET', 'RENDER', 'TRUMP',
+];
+
 export class WhaleTracerService {
   private static instance: WhaleTracerService;
+  private whaleBadgeCache = new Map<string, WhaleBadgeSummary>();
+  private scanTimer: NodeJS.Timeout | null = null;
+  private scanIndex = 0;
 
   public static getInstance(): WhaleTracerService {
     if (!WhaleTracerService.instance) {
       WhaleTracerService.instance = new WhaleTracerService();
     }
     return WhaleTracerService.instance;
+  }
+
+  public getWhaleActivity(baseAsset?: string): WhaleBadgeSummary | undefined {
+    if (!baseAsset) return undefined;
+    const clean = normalizeCoin(baseAsset).replace(/^(1000000|100000|10000|1000|100|1M)(?=[A-Z]{2,})/, '');
+    const entry = this.whaleBadgeCache.get(clean);
+    if (!entry) return undefined;
+    // Expire badges older than 30 minutes
+    if (Date.now() - entry.lastTradeAt > 30 * 60_000) {
+      this.whaleBadgeCache.delete(clean);
+      return undefined;
+    }
+    return entry;
+  }
+
+  /**
+   * Gentle background scanner: checks 1 liquid coin every 2.5s on Hyperliquid on-chain perps
+   * for >= $50k fills in the last 15m so Screener rows display live Whale badges with zero latency.
+   */
+  public startWhaleBadgeScanner(): void {
+    if (this.scanTimer) return;
+    const tick = async () => {
+      const coin = WHALE_SCAN_COINS[this.scanIndex % WHALE_SCAN_COINS.length];
+      this.scanIndex++;
+      try {
+        const res = await this.getWhaleTrades(coin, 25_000);
+        const cutoff = Date.now() - 30 * 60_000;
+        const recent = res.trades.filter((t) => t.time >= cutoff);
+        if (recent.length > 0) {
+          let buyUsd = 0;
+          let sellUsd = 0;
+          let maxTradeUsd = 0;
+          let lastTradeAt = 0;
+          for (const t of recent) {
+            if (t.side === 'BUY') buyUsd += t.volumeUsd;
+            else sellUsd += t.volumeUsd;
+            if (t.volumeUsd > maxTradeUsd) maxTradeUsd = t.volumeUsd;
+            if (t.time > lastTradeAt) lastTradeAt = t.time;
+          }
+          this.whaleBadgeCache.set(coin, {
+            count: recent.length,
+            maxTradeUsd: Math.round(maxTradeUsd),
+            dominantSide: buyUsd >= sellUsd ? 'BUY' : 'SELL',
+            lastTradeAt,
+          });
+        } else {
+          this.whaleBadgeCache.delete(coin);
+        }
+      } catch {
+      }
+    };
+    void tick();
+    this.scanTimer = setInterval(() => void tick(), 2500);
+    if (this.scanTimer.unref) this.scanTimer.unref();
   }
 
   public async getWhaleTrades(symbol: string, minVolumeUsd = 10_000): Promise<{

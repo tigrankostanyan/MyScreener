@@ -4,6 +4,8 @@ import {
   calculateATR,
   calculateBollingerBands,
   calculateMACD,
+  calculateNATR,
+  calculatePearsonCorrelation,
   calculateRSI,
   calculateSMA
 } from './TechnicalIndicators.js';
@@ -11,6 +13,8 @@ import {
 export interface CalculatedIndicators {
   rsi?: number;
   atr?: number;
+  natr?: number;
+  btcCorrelation?: number;
   bbWidth?: number;
   ma20Distance?: number;
   ma50Distance?: number;
@@ -280,7 +284,7 @@ export class CandleEngine {
       const alphaSym = marketType === 'SPOT' ? this.binanceAlphaSymbols.get(upperSym) : undefined;
       if (alphaSym) {
         const url = `https://www.binance.com/bapi/defi/v1/public/alpha-trade/klines?symbol=${encodeURIComponent(alphaSym)}&interval=${tf}&limit=${limit}`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+        const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
         if (res.ok) {
           const json: any = await res.json();
           const raw: any[] = Array.isArray(json?.data) ? json.data : [];
@@ -299,7 +303,7 @@ export class CandleEngine {
         ? 'https://fapi.binance.com/fapi/v1/klines'
         : 'https://api.binance.com/api/v3/klines';
       const url = `${baseUrl}?symbol=${encodeURIComponent(upperSym)}&interval=${tf}&limit=${limit}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (res.ok) {
         const raw: any[] = await res.json();
         if (Array.isArray(raw)) {
@@ -321,7 +325,7 @@ export class CandleEngine {
       const interval = bybitMap[tf] || '60';
       const category = marketType === 'FUTURES' ? 'linear' : 'spot';
       const url = `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (res.ok) {
         const json: any = await res.json();
         if (json.retCode === 0 && Array.isArray(json.result?.list)) {
@@ -351,7 +355,7 @@ export class CandleEngine {
         instId = marketType === 'FUTURES' ? `${base}-USDT-SWAP` : `${base}-USDT`;
       }
       const url = `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(instId)}&bar=${bar}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (res.ok) {
         const json: any = await res.json();
         if (json.code === '0' && Array.isArray(json.data)) {
@@ -374,7 +378,7 @@ export class CandleEngine {
         const interval = mexcFutMap[tf] || 'Min60';
         const pair = upperSym.includes('_') ? upperSym : upperSym.endsWith('USDT') ? `${upperSym.slice(0, -4)}_USDT` : upperSym;
         const url = `https://contract.mexc.com/api/v1/contract/kline/${encodeURIComponent(pair)}?interval=${interval}`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+        const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
         if (res.ok) {
           const json: any = await res.json();
           const d = json?.data;
@@ -400,7 +404,7 @@ export class CandleEngine {
       const mexcSpotMap: Record<string, string> = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '60m', '4h': '4h', '1d': '1d' };
       const interval = mexcSpotMap[tf] || '60m';
       const url = `https://api.mexc.com/api/v3/klines?symbol=${encodeURIComponent(upperSym)}&interval=${interval}&limit=${limit}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (res.ok) {
         const raw: any[] = await res.json();
         if (Array.isArray(raw)) {
@@ -422,7 +426,7 @@ export class CandleEngine {
       const url = marketType === 'FUTURES'
         ? `https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=${encodeURIComponent(pair)}&interval=${tf}&limit=100`
         : `https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (res.ok) {
         const raw: any[] = await res.json();
         if (Array.isArray(raw)) {
@@ -456,7 +460,7 @@ export class CandleEngine {
       const url = marketType === 'FUTURES'
         ? `https://api.bitget.com/api/v2/mix/market/candles?symbol=${encodeURIComponent(upperSym)}&productType=USDT-FUTURES&granularity=${bitgetFutMap[tf] || '1H'}&limit=100`
         : `https://api.bitget.com/api/v2/spot/market/candles?symbol=${encodeURIComponent(upperSym)}&granularity=${bitgetSpotMap[tf] || '1h'}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (res.ok) {
         const json: any = await res.json();
         if (json.code === '00000' && Array.isArray(json.data)) {
@@ -479,7 +483,7 @@ export class CandleEngine {
       const kucoinMap: Record<string, string> = { '1m': '1min', '5m': '5min', '15m': '15min', '30m': '30min', '1h': '1hour', '4h': '4hour', '1d': '1day' };
       const pair = upperSym.includes('-') ? upperSym : upperSym.endsWith('USDT') ? `${upperSym.slice(0, -4)}-USDT` : upperSym;
       const url = `https://api.kucoin.com/api/v1/market/candles?type=${kucoinMap[tf] || '1hour'}&symbol=${encodeURIComponent(pair)}`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (res.ok) {
         const json: any = await res.json();
         if (json.code === '200000' && Array.isArray(json.data)) {
@@ -557,7 +561,7 @@ export class CandleEngine {
       const url = marketType === 'FUTURES'
         ? `https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100`
         : `https://open-api.bingx.com/openApi/spot/v2/market/kline?symbol=${encodeURIComponent(pair)}&interval=${tf}&limit=100`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (res.ok) {
         const json: any = await res.json();
         const list: any[] = Array.isArray(json?.data) ? json.data : [];
@@ -765,12 +769,15 @@ export class CandleEngine {
     const intervalMs = 60 * 60 * 1000; // 1-hour candle interval
     const candleBucket = Math.floor(timestamp / intervalMs) * intervalMs;
     const lastCandle = candles[candles.length - 1];
+    const baseVolDelta = tickVolDelta > 0 && price > 0 ? tickVolDelta / price : 0;
 
     if (lastCandle && lastCandle.time === candleBucket) {
       lastCandle.high = Math.max(lastCandle.high, price);
       lastCandle.low = Math.min(lastCandle.low, price);
       lastCandle.close = price;
-      lastCandle.volume = (lastCandle.volume || 0) + volume;
+      if (baseVolDelta > 0) {
+        lastCandle.volume = (lastCandle.volume || 0) + baseVolDelta;
+      }
     } else if (!lastCandle || timestamp > lastCandle.time) {
       candles.push({
         time: candleBucket,
@@ -778,7 +785,7 @@ export class CandleEngine {
         high: price,
         low: price,
         close: price,
-        volume: volume
+        volume: baseVolDelta
       });
       if (candles.length > 250) candles.shift();
     }
@@ -888,13 +895,124 @@ export class CandleEngine {
     return { high, low };
   }
 
+  private aggregateMinuteBars(bars: MinuteBar[], stepMinutes: number): MinuteBar[] {
+    const stepMs = stepMinutes * 60_000;
+    const out: MinuteBar[] = [];
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      const bucket = Math.floor(b.time / stepMs) * stepMs;
+      const last = out[out.length - 1];
+      if (last && last.time === bucket) {
+        if (b.high > last.high) last.high = b.high;
+        if (b.low < last.low) last.low = b.low;
+        last.close = b.close;
+        last.quoteVolume += b.quoteVolume;
+      } else {
+        out.push({
+          time: bucket,
+          open: b.open,
+          high: b.high,
+          low: b.low,
+          close: b.close,
+          quoteVolume: b.quoteVolume,
+        });
+      }
+    }
+    return out;
+  }
+
+  private computeBtcCorrelation(key: string, symbol: string): number | undefined {
+    const upper = symbol.toUpperCase();
+    if (upper === 'BTCUSDT' || upper === 'BTCUSDC' || upper === 'BTC-USDT' || upper === 'BTC-USDT-SWAP' || upper === 'BTC') {
+      return 1;
+    }
+    const btcKey = 'BINANCE:FUTURES:BTCUSDT';
+    const btcBars = this.minuteBarsStore.get(btcKey);
+    const symBars = this.minuteBarsStore.get(key);
+
+    if (btcBars && btcBars.length >= 16 && symBars && symBars.length >= 16) {
+      const btcByTime = new Map<number, number>();
+      const btcStart = Math.max(0, btcBars.length - 65);
+      for (let i = btcStart + 1; i < btcBars.length; i++) {
+        const prev = btcBars[i - 1].close;
+        const curr = btcBars[i].close;
+        if (prev > 0 && curr > 0) {
+          btcByTime.set(btcBars[i].time, (curr - prev) / prev);
+        }
+      }
+      const symRet: number[] = [];
+      const btcRet: number[] = [];
+      const symStart = Math.max(0, symBars.length - 65);
+      for (let i = symStart + 1; i < symBars.length; i++) {
+        const br = btcByTime.get(symBars[i].time);
+        if (br === undefined) continue;
+        const prev = symBars[i - 1].close;
+        const curr = symBars[i].close;
+        if (prev > 0 && curr > 0) {
+          symRet.push((curr - prev) / prev);
+          btcRet.push(br);
+        }
+      }
+      if (symRet.length >= 12) {
+        return calculatePearsonCorrelation(symRet, btcRet);
+      }
+    }
+
+    const btcCandles = this.candleStore.get(btcKey);
+    const symCandles = this.candleStore.get(key);
+    if (btcCandles && btcCandles.length >= 16 && symCandles && symCandles.length >= 16) {
+      const btcByTime = new Map<number, number>();
+      const btcStart = Math.max(0, btcCandles.length - 48);
+      for (let i = btcStart + 1; i < btcCandles.length; i++) {
+        const prev = btcCandles[i - 1].close;
+        const curr = btcCandles[i].close;
+        if (prev > 0 && curr > 0) {
+          btcByTime.set(btcCandles[i].time, (curr - prev) / prev);
+        }
+      }
+      const symRet: number[] = [];
+      const btcRet: number[] = [];
+      const symStart = Math.max(0, symCandles.length - 48);
+      for (let i = symStart + 1; i < symCandles.length; i++) {
+        const br = btcByTime.get(symCandles[i].time);
+        if (br === undefined) continue;
+        const prev = symCandles[i - 1].close;
+        const curr = symCandles[i].close;
+        if (prev > 0 && curr > 0) {
+          symRet.push((curr - prev) / prev);
+          btcRet.push(br);
+        }
+      }
+      if (symRet.length >= 12) {
+        return calculatePearsonCorrelation(symRet, btcRet);
+      }
+    }
+    return undefined;
+  }
+
   public computeIndicators(exchange: ExchangeId, marketType: MarketType, symbol: string, currentPrice: number): CalculatedIndicators {
     const key = this.getKey(exchange, marketType, symbol);
     const candles = this.candleStore.get(key);
+    const minuteBars = this.minuteBarsStore.get(key);
+
+    // Compute strictly consistent 5m NATR(14) from minute bars.
+    // Never fall back to raw 1m or 1h NATR in the same column, otherwise 1h NATR (3-8x larger)
+    // corrupts sorting and filtering against active 5m NATR instruments.
+    let natr: number | undefined;
+    if (minuteBars && minuteBars.length >= 75) {
+      const bars5m = this.aggregateMinuteBars(minuteBars, 5);
+      if (bars5m.length >= 15) {
+        natr = calculateNATR(bars5m, 14);
+      }
+    }
+
+    const btcCorrelation = this.computeBtcCorrelation(key, symbol);
 
     if (!candles || candles.length === 0) {
       const history = this.priceHistoryStore.get(key);
-      if (!history || history.length < 20) return {};
+      if (!history || history.length < 20) {
+        return natr !== undefined || btcCorrelation !== undefined ? { natr, btcCorrelation } : {};
+      }
       const closes = history.map((p) => p.price);
       closes[closes.length - 1] = currentPrice;
       const ma20 = calculateSMA(closes, 20);
@@ -902,6 +1020,8 @@ export class CandleEngine {
       const ma200 = calculateSMA(closes, 200);
       return {
         rsi: calculateRSI(closes, 14),
+        natr,
+        btcCorrelation,
         ma20Distance: ma20 !== undefined && ma20 > 0 ? +(((currentPrice - ma20) / ma20) * 100).toFixed(2) : undefined,
         ma50Distance: ma50 !== undefined && ma50 > 0 ? +(((currentPrice - ma50) / ma50) * 100).toFixed(2) : undefined,
         ma200Distance: ma200 !== undefined && ma200 > 0 ? +(((currentPrice - ma200) / ma200) * 100).toFixed(2) : undefined,
@@ -937,6 +1057,8 @@ export class CandleEngine {
     return {
       rsi,
       atr,
+      natr,
+      btcCorrelation,
       bbWidth: bb?.widthPercent,
       ma20Distance,
       ma50Distance,
@@ -965,33 +1087,11 @@ export class CandleEngine {
     const getExactChange = (ms: number): number | undefined => {
       const targetTime = now - ms;
 
-      // For >= 1m windows, prefer exact exchange-seeded minute bars if they cover targetTime.
-      if (ms >= 60_000 && minuteBars && minuteBars.length >= 2) {
-        const oldestBar = minuteBars[0];
-        if (oldestBar.time <= targetTime + 60_000) {
-          let lo = 0;
-          let hi = minuteBars.length - 1;
-          while (lo < hi) {
-            const mid = (lo + hi) >> 1;
-            if (minuteBars[mid].time < targetTime) lo = mid + 1;
-            else hi = mid;
-          }
-          let closestBar = minuteBars[lo];
-          if (lo > 0 && Math.abs(minuteBars[lo - 1].time - targetTime) <= Math.abs(closestBar.time - targetTime)) {
-            closestBar = minuteBars[lo - 1];
-          }
-          if (closestBar && closestBar.open > 0) {
-            return +(((currentPrice - closestBar.open) / closestBar.open) * 100).toFixed(2);
-          }
-        }
-      }
-
+      // 1. Prefer high-resolution live priceHistoryStore when it covers targetTime accurately.
       if (history && history.length >= 2) {
         const oldest = history[0];
-        const span = now - oldest.time;
-        const minRequiredSpan = Math.min(ms * 0.2, 5_000);
-        if (span >= minRequiredSpan) {
-          // History is time-sorted: binary search instead of a linear scan.
+        const maxAllowedSkewMs = Math.min(Math.max(10_000, ms * 0.1), 60_000);
+        if (oldest.time <= targetTime + maxAllowedSkewMs) {
           let lo = 0;
           let hi = history.length - 1;
           while (lo < hi) {
@@ -1003,7 +1103,56 @@ export class CandleEngine {
           if (lo > 0 && Math.abs(history[lo - 1].time - targetTime) <= Math.abs(closest.time - targetTime)) {
             closest = history[lo - 1];
           }
+          if (closest && closest.price > 0 && Math.abs(closest.time - targetTime) <= maxAllowedSkewMs) {
+            return +(((currentPrice - closest.price) / closest.price) * 100).toFixed(2);
+          }
+        }
+      }
 
+      // 2. For >= 1m windows, use exact exchange-seeded minute bars with intra-bar interpolation
+      // so 1m/5m changes don't suffer up to ±30s open-timestamp snapping error.
+      if (ms >= 60_000 && minuteBars && minuteBars.length >= 2) {
+        const oldestBar = minuteBars[0];
+        if (oldestBar.time <= targetTime + 60_000) {
+          let lo = 0;
+          let hi = minuteBars.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (minuteBars[mid].time < targetTime) lo = mid + 1;
+            else hi = mid;
+          }
+          // Find the bar containing targetTime (bar.time <= targetTime < bar.time + 60_000)
+          let bar = minuteBars[lo];
+          if (bar.time > targetTime && lo > 0) {
+            bar = minuteBars[lo - 1];
+          }
+          if (bar && bar.open > 0 && bar.close > 0) {
+            const frac = Math.max(0, Math.min(1, (targetTime - bar.time) / 60_000));
+            const refPrice = bar.open + (bar.close - bar.open) * frac;
+            if (refPrice > 0) {
+              return +(((currentPrice - refPrice) / refPrice) * 100).toFixed(2);
+            }
+          }
+        }
+      }
+
+      // 3. Fallback to partial live history span for short windows shortly after startup.
+      if (history && history.length >= 2) {
+        const oldest = history[0];
+        const span = now - oldest.time;
+        const minRequiredSpan = Math.min(ms * 0.2, 5_000);
+        if (span >= minRequiredSpan) {
+          let lo = 0;
+          let hi = history.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (history[mid].time < targetTime) lo = mid + 1;
+            else hi = mid;
+          }
+          let closest = history[lo];
+          if (lo > 0 && Math.abs(history[lo - 1].time - targetTime) <= Math.abs(closest.time - targetTime)) {
+            closest = history[lo - 1];
+          }
           if (closest && closest.price > 0) {
             return +(((currentPrice - closest.price) / closest.price) * 100).toFixed(2);
           }
@@ -1179,7 +1328,7 @@ export class CandleEngine {
         }
       }
       if (!closest || !closest.openInterest || closest.openInterest <= 0) return undefined;
-      if (now - closest.time < ms * 0.5) return undefined;
+      if (now - closest.time < ms * 0.25) return undefined;
       return +(((currentOi - closest.openInterest) / closest.openInterest) * 100).toFixed(2);
     };
 

@@ -155,6 +155,9 @@ export function filterAndSortTickers(
       if ((cur / baseline - 1) * 100 < spikeMin) continue;
     }
 
+    if (filters.volume24hMinUsd !== undefined && t.volumeUsd < filters.volume24hMinUsd) continue;
+    if (filters.volume24hMaxUsd !== undefined && t.volumeUsd > filters.volume24hMaxUsd) continue;
+
     const vol = t.volumesByTimeframe?.[volTf] ?? (volTf === '1d' ? t.volumeUsd : 0);
     if (filters.volumeMinUsd !== undefined && vol < filters.volumeMinUsd) continue;
     if (filters.volumeMaxUsd !== undefined && vol > filters.volumeMaxUsd) continue;
@@ -182,6 +185,10 @@ export function filterAndSortTickers(
     if (filters.atlDistanceMax !== undefined && (t.atlDistance === undefined || t.atlDistance > filters.atlDistanceMax)) continue;
     if (filters.volatilityMin !== undefined && (t.volatility24h === undefined || t.volatility24h < filters.volatilityMin)) continue;
     if (filters.volatilityMax !== undefined && (t.volatility24h === undefined || t.volatility24h > filters.volatilityMax)) continue;
+    if (filters.natrMin !== undefined && (t.natr === undefined || t.natr < filters.natrMin)) continue;
+    if (filters.natrMax !== undefined && (t.natr === undefined || t.natr > filters.natrMax)) continue;
+    if (filters.btcCorrelationMin !== undefined && (t.btcCorrelation === undefined || t.btcCorrelation < filters.btcCorrelationMin)) continue;
+    if (filters.btcCorrelationMax !== undefined && (t.btcCorrelation === undefined || t.btcCorrelation > filters.btcCorrelationMax)) continue;
     if (checkBlacklist && isSymbolBlacklisted(t, blacklist)) continue;
     filtered.push(t);
   }
@@ -195,22 +202,50 @@ export function filterAndSortTickers(
   const decorated = finalArr.map((t) => {
     const wl = watchlistedKeys.has(`${t.exchange}:${t.marketType}:${t.symbol}`) ? 1 : 0;
     let sortVal: number | string;
+    let isMissing = false;
     if (isStringField) {
       sortVal = String(t[field] ?? '');
     } else if (field === 'percentageChange') {
-      const rawCh = t.changesByTimeframe?.[changeTf] ?? 0;
-      const useAbsSort = (filters.changeDirection ?? 'ANY') === 'ANY';
-      sortVal = useAbsSort ? Math.abs(rawCh) : rawCh;
+      const rawCh = t.changesByTimeframe?.[changeTf] ?? (changeTf === '1d' ? t.percentageChange : undefined);
+      if (rawCh === undefined || !Number.isFinite(rawCh)) {
+        sortVal = 0;
+        isMissing = true;
+      } else {
+        const useAbsSort = (filters.changeDirection ?? 'ANY') === 'ANY';
+        sortVal = useAbsSort ? Math.abs(rawCh) : rawCh;
+      }
     } else if (field === 'volumeUsd') {
-      sortVal = t.volumesByTimeframe?.[volTf] ?? 0;
+      const rawVol = t.volumesByTimeframe?.[volTf] ?? (volTf === '1d' ? t.volumeUsd : undefined);
+      if (rawVol === undefined || !Number.isFinite(rawVol)) {
+        sortVal = 0;
+        isMissing = true;
+      } else {
+        sortVal = rawVol;
+      }
+    } else if (field === 'oiChangesByTimeframe') {
+      const rawOi = t.oiChangesByTimeframe?.[oiTf];
+      if (rawOi === undefined || !Number.isFinite(rawOi)) {
+        sortVal = 0;
+        isMissing = true;
+      } else {
+        sortVal = rawOi;
+      }
     } else {
-      sortVal = Number(t[field]) || 0;
+      const raw = t[field];
+      const num = typeof raw === 'number' ? raw : Number(raw);
+      if (raw === undefined || raw === null || !Number.isFinite(num)) {
+        sortVal = 0;
+        isMissing = true;
+      } else {
+        sortVal = num;
+      }
     }
-    return { t, wl, sortVal };
+    return { t, wl, sortVal, isMissing };
   });
 
   decorated.sort((a, b) => {
     if (a.wl !== b.wl) return b.wl - a.wl;
+    if (a.isMissing !== b.isMissing) return a.isMissing ? 1 : -1;
     if (isStringField) {
       return isAsc
         ? (a.sortVal as string).localeCompare(b.sortVal as string)

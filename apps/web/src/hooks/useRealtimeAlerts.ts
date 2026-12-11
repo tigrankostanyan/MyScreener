@@ -8,6 +8,8 @@ import type { UserSubscription } from '@/types/index';
 
 interface UseRealtimeAlertsOptions {
   enabled: boolean;
+  exchanges?: string[];
+  marketType?: 'SPOT' | 'FUTURES';
   onTickers: Dispatch<SetStateAction<MarketTicker[]>>;
   setActiveWalls: Dispatch<SetStateAction<DetectedWall[]>>;
   onAlertTrigger: (trigger: AlertTrigger) => void;
@@ -16,6 +18,8 @@ interface UseRealtimeAlertsOptions {
 
 export function useRealtimeAlerts({
   enabled,
+  exchanges,
+  marketType,
   onTickers,
   setActiveWalls,
   onAlertTrigger,
@@ -120,5 +124,5 @@ export function useRealtimeAlerts({
     },
     onAlertTrigger,
     onSubscriptionUpdated,
-  });
+  }, exchanges, marketType);
 }

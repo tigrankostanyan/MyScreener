@@ -18,6 +18,7 @@ interface BadgeProps {
   mono?: boolean;
   bordered?: boolean;
   size?: 'sm' | 'md';
+  title?: string;
   className?: string;
   children: React.ReactNode;
 }
@@ -27,6 +28,7 @@ export function Badge({
   mono = true,
   bordered = false,
   size = 'sm',
+  title,
   className = '',
   children,
 }: BadgeProps) {
@@ -34,6 +36,7 @@ export function Badge({
   const padding = size === 'md' ? 'px-2.5 py-0.5 text-xs' : 'px-1.5 py-0.5 text-[11px]';
   return (
     <span
+      title={title}
       className={`inline-flex items-center rounded ${padding} ${mono ? 'font-mono' : ''} font-semibold leading-tight ${t.bg} ${t.text} ${
         bordered ? `border ${t.border}` : ''
       } ${className}`}

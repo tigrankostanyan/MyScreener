@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import catchAsync from '../utils/catchAsync.js';
 import { marketService } from '../services/market.js';
+import { LiquidationFeedService } from '../services/market-data/LiquidationFeedService.js';
 import type {
   ExchangeFlowDirection,
   FlowVenueType,
@@ -151,6 +152,22 @@ export const marketController = {
       exchange: typeof req.query.exchange === 'string' ? req.query.exchange : 'ALL',
       asset: typeof req.query.asset === 'string' ? req.query.asset : undefined,
       forceRefresh: req.query.refresh === '1' || req.query.refresh === 'true',
+    });
+    res.json(result);
+  }),
+
+  liquidations: catchAsync(async (req, res) => {
+    const minUsd = Number(req.query.minUsd);
+    const limit = Number(req.query.limit);
+    const rawSide = String(req.query.side || 'ALL').toUpperCase();
+    const side: 'ALL' | 'LONG' | 'SHORT' =
+      rawSide === 'LONG' || rawSide === 'SHORT' ? rawSide : 'ALL';
+    const result = LiquidationFeedService.getInstance().getFeed({
+      minUsd: Number.isFinite(minUsd) && minUsd >= 0 ? minUsd : 0,
+      side,
+      exchange: typeof req.query.exchange === 'string' ? req.query.exchange : 'ALL',
+      search: typeof req.query.search === 'string' ? req.query.search : undefined,
+      limit: Number.isFinite(limit) && limit > 0 ? limit : 150,
     });
     res.json(result);
   }),

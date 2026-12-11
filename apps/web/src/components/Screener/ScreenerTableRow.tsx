@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Star, Ban, Copy, Check } from 'lucide-react';
+import { Star, Ban, Copy, Check, Radar } from 'lucide-react';
 import type { ExchangeId, MarketTicker, MarketType, Timeframe } from '@/types/index';
 import { formatPrice, formatSignedPercent, formatVolume, formatAmount } from '@/lib/format';
+import { getExchangeTerminalUrl, getTradingViewUrl } from '@/lib/terminalLinks';
 import { Badge } from '@/components/ui/Badge';
 import { MiniSparkline } from './MiniSparkline';
 import { useI18n } from '@/i18n';
@@ -43,6 +44,7 @@ export interface ScreenerTableRowProps {
   onSelectSymbol: (symbol: string, exchange: ExchangeId, marketType: MarketType) => void;
   onToggleWatchlist: (symbol: string, exchange: ExchangeId, marketType: MarketType) => void;
   onBlacklistSymbol: (symbol: string) => void;
+  onOpenWhales?: (symbol: string) => void;
   onHoverCoinEnter?: (ticker: MarketTicker, index: number) => void;
   onHoverCoinLeave?: (key: string) => void;
   style?: React.CSSProperties;
@@ -66,6 +68,7 @@ export const ScreenerTableRow = React.memo(({
   onSelectSymbol,
   onToggleWatchlist,
   onBlacklistSymbol,
+  onOpenWhales,
   onHoverCoinEnter,
   onHoverCoinLeave,
   style,
@@ -142,7 +145,7 @@ export const ScreenerTableRow = React.memo(({
       className={`cursor-pointer group ${signalBg} hover:bg-white/[0.035] transition-colors duration-150 ${compactMode ? 'text-[12px]' : ''}`}
     >
       <td
-        className={`${py} px-3 text-center`}
+        className={`${py} px-2 text-center`}
         onClick={(e) => {
           e.stopPropagation();
           onToggleWatchlist(ticker.symbol, ticker.exchange, ticker.marketType);
@@ -156,7 +159,7 @@ export const ScreenerTableRow = React.memo(({
         </button>
       </td>
 
-      <td className={`${py} px-4 font-sans`}>
+      <td className={`${py} px-2.5 font-sans`}>
         <div className="flex items-center gap-2.5">
           {!compactMode && (
             <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-[11px] font-semibold shrink-0 tracking-tight">
@@ -177,9 +180,59 @@ export const ScreenerTableRow = React.memo(({
               >
                 {copied ? <Check size={11} /> : <Copy size={11} />}
               </button>
+              <a
+                href={getTradingViewUrl(ticker.exchange, ticker.symbol, ticker.marketType)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="px-1 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.12] text-[9px] font-mono font-bold text-slate-400 hover:text-white border border-white/[0.08] shrink-0 transition"
+                title="Open in TradingView"
+              >
+                TV
+              </a>
+              <a
+                href={getExchangeTerminalUrl(ticker.exchange, ticker.symbol, ticker.marketType)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="px-1 py-0.5 rounded bg-bid/10 hover:bg-bid/25 text-[9px] font-mono font-bold text-bid border border-bid/25 shrink-0 transition"
+                title={`Trade on ${ticker.exchange}`}
+              >
+                EX
+              </a>
               <Badge tone={ticker.marketType === 'FUTURES' ? 'purple' : 'sky'} className="uppercase">
                 {ticker.marketType === 'FUTURES' ? t('search.perp') : t('search.spot')}
               </Badge>
+              {ticker.liquidationVol5mUsd !== undefined && ticker.liquidationVol5mUsd >= 25_000 && (
+                <span
+                  className={`px-1 py-0.5 rounded text-[9px] font-mono font-bold shrink-0 border ${
+                    ticker.lastLiquidationSide === 'LONG'
+                      ? 'bg-ask/15 text-ask border-ask/35'
+                      : 'bg-bid/15 text-bid border-bid/35'
+                  }`}
+                  title={`5m Forced Liquidations: $${formatVolume(ticker.liquidationVol5mUsd)} (${ticker.lastLiquidationSide ?? ''})`}
+                >
+                  LIQ ${formatVolume(ticker.liquidationVol5mUsd)}
+                </span>
+              )}
+              {ticker.whaleActivity && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenWhales?.(ticker.symbol);
+                  }}
+                  className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[9px] font-mono font-bold shrink-0 border cursor-pointer transition ${
+                    ticker.whaleActivity.dominantSide === 'BUY'
+                      ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/25'
+                      : 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/40 hover:bg-fuchsia-500/25'
+                  }`}
+                  title={`Hyperliquid On-Chain Whale (${ticker.whaleActivity.count} fills, max $${formatVolume(ticker.whaleActivity.maxTradeUsd)} ${ticker.whaleActivity.dominantSide}) — Click to trace wallets`}
+                >
+                  <Radar size={9} />
+                  <span>${formatVolume(ticker.whaleActivity.maxTradeUsd)}</span>
+                </button>
+              )}
               {compactMode && (
                 <span className="text-[10px] text-slate-500 font-medium">{SHORT_EXCHANGE[ticker.exchange] || ticker.exchange}</span>
               )}
@@ -191,7 +244,7 @@ export const ScreenerTableRow = React.memo(({
         </div>
       </td>
 
-      <td className={`${py} px-2.5 hidden lg:table-cell`}>
+      <td className={`${py} px-2 hidden xl:table-cell`}>
         {otherVenues.length > 0 ? (
           <div className={`flex items-center gap-1 ${compactMode ? 'flex-nowrap overflow-hidden max-w-[210px]' : 'flex-wrap max-w-[190px]'}`}>
             {otherVenues.slice(0, 4).map((v) => (
@@ -223,7 +276,7 @@ export const ScreenerTableRow = React.memo(({
       </td>
 
       {(visibleColumns.price ?? true) && (
-        <td className={`${py} px-3.5 text-right`}>
+        <td className={`${py} px-2.5 text-right`}>
           <div className={`font-semibold ${compactMode ? 'text-[12px]' : 'text-[13px]'} text-slate-100 tabular-nums`}>{`$${formatPrice(ticker.lastPrice)}`}</div>
           {!compactMode && ticker.marketType === 'FUTURES' && ticker.markPrice && (
             <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
@@ -234,7 +287,7 @@ export const ScreenerTableRow = React.memo(({
       )}
 
       {(visibleColumns.change ?? true) && (
-        <td className={`${py} px-3.5 text-right`}>
+        <td className={`${py} px-2.5 text-right`}>
           <Badge tone={isPositive ? 'green' : 'red'} size={compactMode ? 'sm' : 'md'} className="tabular-nums rounded-md px-2 py-0.5">
             {formatSignedPercent(tfChange)}
           </Badge>
@@ -255,6 +308,47 @@ export const ScreenerTableRow = React.memo(({
         </td>
       )}
 
+      {(visibleColumns.natr ?? true) && (
+        <td className={`${py} px-3 text-right hidden md:table-cell tabular-nums ${compactMode ? 'text-[12px]' : 'text-[13px]'}`}>
+          {ticker.natr !== undefined ? (
+            <span
+              className={
+                ticker.natr >= 1.5
+                  ? 'text-amber-300 font-semibold'
+                  : ticker.natr >= 0.7
+                    ? 'text-[#38BDF8] font-medium'
+                    : 'text-slate-400'
+              }
+            >
+              {`${ticker.natr.toFixed(2)}%`}
+            </span>
+          ) : (
+            <span className="text-slate-600 text-xs">--</span>
+          )}
+        </td>
+      )}
+
+      {(visibleColumns.btcCorr ?? true) && (
+        <td className={`${py} px-3 text-right hidden xl:table-cell tabular-nums ${compactMode ? 'text-[12px]' : 'text-[13px]'}`}>
+          {ticker.btcCorrelation !== undefined ? (
+            <span
+              className={
+                Math.abs(ticker.btcCorrelation) < 0.35
+                  ? 'text-accent font-semibold'
+                  : ticker.btcCorrelation < 0
+                    ? 'text-ask/90'
+                    : 'text-slate-400'
+              }
+              title={Math.abs(ticker.btcCorrelation) < 0.35 ? 'Low BTC correlation (in-play independent move)' : 'Correlation vs BTCUSDT'}
+            >
+              {ticker.btcCorrelation.toFixed(2)}
+            </span>
+          ) : (
+            <span className="text-slate-600 text-xs">--</span>
+          )}
+        </td>
+      )}
+
       {(visibleColumns.spread ?? true) && (
         <td className={`${py} px-3.5 text-right hidden lg:table-cell tabular-nums ${compactMode ? 'text-[12px]' : 'text-[13px]'}`}>
           {ticker.spreadPercent !== undefined ? (
@@ -268,7 +362,7 @@ export const ScreenerTableRow = React.memo(({
       )}
 
       {(visibleColumns.funding ?? true) && (
-        <td className={`${py} px-3.5 text-right hidden lg:table-cell tabular-nums ${compactMode ? 'text-[12px]' : 'text-[13px]'}`}>
+        <td className={`${py} px-2.5 text-right hidden lg:table-cell tabular-nums ${compactMode ? 'text-[12px]' : 'text-[13px]'}`}>
           {ticker.fundingRate !== undefined ? (
             (() => {
               const pct = ticker.fundingRate * 100;
@@ -288,7 +382,7 @@ export const ScreenerTableRow = React.memo(({
       )}
 
       {(visibleColumns.oi ?? true) && (
-        <td className={`${py} px-3.5 text-right hidden xl:table-cell tabular-nums`}>
+        <td className={`${py} px-2.5 text-right hidden xl:table-cell tabular-nums`}>
           {ticker.openInterest !== undefined && ticker.openInterest > 0 ? (
             <div>
               <div className={`text-slate-200 font-medium ${compactMode ? 'text-[12px]' : 'text-[13px]'}`}>{`$${formatVolume(ticker.openInterest)}`}</div>
@@ -305,19 +399,33 @@ export const ScreenerTableRow = React.memo(({
       )}
 
       {(visibleColumns.walls ?? true) && (
-        <td className={`${py} px-4 text-center`}>
+        <td className={`${py} px-2.5 text-center`}>
           {totalWalls > 0 ? (
             <Badge
               tone={primaryWall?.state === 'FORMING' ? 'yellow' : primaryWall?.side === 'BID' ? 'green' : 'red'}
               size="md"
               className="gap-1.5 uppercase tracking-wide rounded-md"
+              title={
+                primaryWall
+                  ? `${primaryWall.side} Wall $${formatVolume(primaryWall.volumeUsd)} @ ${primaryWall.distancePercent}%${primaryWall.eatTimeMinutes !== undefined ? ` · Eat-Time: ${primaryWall.eatTimeMinutes}m` : ''}`
+                  : undefined
+              }
             >
               <span className="w-1.5 h-1.5 rounded-full bg-current" />
-              {primaryWall?.state === 'FORMING'
-                ? t('screener.row.wallForming')
-                : primaryWall?.side === 'BID'
-                  ? t('screener.row.wallBid')
-                  : t('screener.row.wallAsk')}
+              <span>
+                {primaryWall?.state === 'FORMING'
+                  ? t('screener.row.wallForming')
+                  : primaryWall?.side === 'BID'
+                    ? t('screener.row.wallBid')
+                    : t('screener.row.wallAsk')}
+              </span>
+              {primaryWall?.eatTimeMinutes !== undefined && (
+                <span className="opacity-85 font-mono normal-case">
+                  {primaryWall.eatTimeMinutes >= 60
+                    ? `${(primaryWall.eatTimeMinutes / 60).toFixed(1)}h`
+                    : `${primaryWall.eatTimeMinutes.toFixed(1)}m`}
+                </span>
+              )}
             </Badge>
           ) : (
             <span className="text-xs text-slate-600">--</span>

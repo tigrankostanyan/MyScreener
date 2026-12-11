@@ -83,6 +83,16 @@ export interface MarketTicker {
     histogram: number;
   };
   atr?: number;                 // 14-period Average True Range
+  natr?: number;                // 14-period Normalized ATR % (ATR / close * 100)
+  btcCorrelation?: number;      // Rolling correlation vs BTCUSDT (-1 to +1)
+  liquidationVol5mUsd?: number; // Rolling 5m forced liquidation USD volume
+  lastLiquidationSide?: 'LONG' | 'SHORT';
+  whaleActivity?: {
+    count: number;
+    maxTradeUsd: number;
+    dominantSide: 'BUY' | 'SELL';
+    lastTradeAt: number;
+  };
   bbWidth?: number;             // Bollinger Bands Width %
   ma20Distance?: number;        // % distance from MA20
   ma50Distance?: number;        // % distance from MA50
@@ -134,6 +144,37 @@ export interface Trade {
   timestamp: number;
 }
 
+export interface LiquidationEvent {
+  id: string;
+  symbol: string;
+  baseAsset: string;
+  exchange: ExchangeId;
+  side: 'LONG' | 'SHORT';
+  price: number;
+  quantity: number;
+  usdVolume: number;
+  timestamp: number;
+}
+
+export interface LiquidationSummary {
+  total5mUsd: number;
+  long5mUsd: number;
+  short5mUsd: number;
+  total1hUsd: number;
+  long1hUsd: number;
+  short1hUsd: number;
+  count5m: number;
+  count1h: number;
+  topSymbols: Array<{
+    symbol: string;
+    baseAsset: string;
+    totalUsd: number;
+    longUsd: number;
+    shortUsd: number;
+    count: number;
+  }>;
+}
+
 export interface Candle {
   time: number;
   open: number;
@@ -146,6 +187,22 @@ export interface Candle {
 export type WallSide = 'BID' | 'ASK';
 export type WallState = 'FORMING' | 'CONFIRMED' | 'REMOVED' | 'FILLED';
 
+export interface WallQualityBreakdown {
+  sizeScore: number;          // 0-30
+  ageScore: number;           // 0-20
+  distanceScore: number;      // 0-20
+  stabilityScore: number;     // 0-15
+  crossVenueScore: number;    // 0-15
+  spoofPenalty: number;       // 0 to -35
+}
+
+export interface WallHistoricalStats {
+  sampleSize: number;
+  holdRate: number;           // 0-100 (%)
+  fillRate: number;           // 0-100 (%)
+  removedRate: number;        // 0-100 (%)
+}
+
 export interface DetectedWall {
   id: string;
   symbol: string;
@@ -157,6 +214,7 @@ export interface DetectedWall {
   volumeUsd: number;
   referencePrice: number;       // Spot lastPrice or Futures markPrice
   distancePercent: number;      // e.g. 1.25%
+  distanceAtr?: number;         // Distance normalized by ATR
   firstSeenAt: number;          // timestamp in ms
   lastSeenAt: number;           // timestamp in ms
   durationSeconds: number;
@@ -164,6 +222,14 @@ export interface DetectedWall {
   initialVolumeUsd: number;
   peakVolumeUsd: number;
   remainingVolumeUsd: number;
+  tradedVolumeUsd?: number;     // Accumulated traded USD at this wall price
+  fillPercentage?: number;      // 0-100
+  eatTimeMinutes?: number;      // Wall corrosion time: wall.volumeUsd / avg 1m USD volume
+  qualityScore?: number;        // 0-100 composite wall quality
+  qualityBreakdown?: WallQualityBreakdown;
+  spoofRisk?: 'LOW' | 'MEDIUM' | 'HIGH';
+  crossVenueCount?: number;     // Number of other venues confirming this level
+  historicalStats?: WallHistoricalStats;
   isAggregated: boolean;
   contributingExchanges?: ExchangeId[];
   createdAt: number;
@@ -312,6 +378,9 @@ export interface ScreenerFilters {
   volumeMinUsd?: number;
   volumeMaxUsd?: number;
   volumeTimeframe?: Timeframe;
+  volume24hMinUsd?: number;         // Independent 24h liquidity floor (unaffected by volumeTimeframe)
+  onlyWithWhales?: boolean;         // Only tickers with recent on-chain whale activity
+  volume24hMaxUsd?: number;
   spreadMin?: number;
   spreadMax?: number;
   fundingRateMin?: number;          // in % (e.g. -0.05 means -0.05%)
@@ -330,6 +399,10 @@ export interface ScreenerFilters {
   volatilityMin?: number;
   volatilityMax?: number;
   volatilityTimeframe?: Timeframe;
+  natrMin?: number;
+  natrMax?: number;
+  btcCorrelationMin?: number;
+  btcCorrelationMax?: number;
   volumeSpikeMinPercent?: number;
   volumeSpikeTimeframe?: Timeframe;
   onlyWithWalls?: boolean;
@@ -342,7 +415,7 @@ export interface ScreenerFilters {
   freezeOnHover?: boolean;
   compactMode?: boolean;
   maxCoins?: number;
-  visibleColumns?: Partial<Record<'price' | 'change' | 'chart' | 'volume' | 'spread' | 'funding' | 'oi' | 'walls' | 'blacklist', boolean>>;
+  visibleColumns?: Partial<Record<'price' | 'change' | 'chart' | 'volume' | 'natr' | 'btcCorr' | 'spread' | 'funding' | 'oi' | 'walls' | 'blacklist', boolean>>;
   sortBy: keyof MarketTicker;
   sortOrder: 'asc' | 'desc';
 }
@@ -490,5 +563,4 @@ export interface ApiErrorResponse {
   requestId?: string;
 }
 
-export * from './subscription.js';
 export * from './subscription.js';

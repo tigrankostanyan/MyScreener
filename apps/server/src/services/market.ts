@@ -87,6 +87,75 @@ async function fetchOnDemandOrderBook(
   }
 }
 
+async function fetchOnDemandTrades(
+  exchange: ExchangeId,
+  marketType: MarketType,
+  symbol: string,
+): Promise<Array<{ id: string; symbol: string; exchange: ExchangeId; marketType: MarketType; price: number; amount: number; usdVolume: number; side: 'BUY' | 'SELL'; timestamp: number }>> {
+  try {
+    if (exchange === 'BINANCE') {
+      const url =
+        marketType === 'FUTURES'
+          ? `https://fapi.binance.com/fapi/v1/aggTrades?symbol=${encodeURIComponent(symbol)}&limit=40`
+          : `https://api.binance.com/api/v3/trades?symbol=${encodeURIComponent(symbol)}&limit=40`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      if (!res.ok) return [];
+      const raw: any[] = await res.json();
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .map((r) => {
+          const price = parseFloat(r.p ?? r.price ?? '0');
+          const amount = parseFloat(r.q ?? r.qty ?? '0');
+          const side: 'BUY' | 'SELL' = (r.m ?? r.isBuyerMaker) ? 'SELL' : 'BUY';
+          return {
+            id: String(r.a ?? r.id ?? `${r.T ?? r.time}`),
+            symbol,
+            exchange,
+            marketType,
+            price,
+            amount,
+            usdVolume: price * amount,
+            side,
+            timestamp: Number(r.T ?? r.time) || Date.now(),
+          };
+        })
+        .filter((t) => t.price > 0 && t.amount > 0)
+        .reverse();
+    }
+    if (exchange === 'BYBIT') {
+      const category = marketType === 'FUTURES' ? 'linear' : 'spot';
+      const res = await fetch(
+        `https://api.bybit.com/v5/market/recent-trade?category=${category}&symbol=${encodeURIComponent(symbol)}&limit=40`,
+        { signal: AbortSignal.timeout(4000) },
+      );
+      if (!res.ok) return [];
+      const json: any = await res.json();
+      const list: any[] = Array.isArray(json?.result?.list) ? json.result.list : [];
+      return list
+        .map((r) => {
+          const price = parseFloat(r.price || '0');
+          const amount = parseFloat(r.size || '0');
+          const side: 'BUY' | 'SELL' = String(r.side || '').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
+          return {
+            id: String(r.execId || r.time),
+            symbol,
+            exchange,
+            marketType,
+            price,
+            amount,
+            usdVolume: price * amount,
+            side,
+            timestamp: Number(r.time) || Date.now(),
+          };
+        })
+        .filter((t) => t.price > 0 && t.amount > 0);
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
 export interface ArbRatioVerification {
   days: number;
   overlapDays: number;
@@ -192,6 +261,16 @@ export const marketService = {
       orderBook = await fetchOnDemandOrderBook(exchange, marketType, cleanSymbol);
       if (orderBook) {
         await marketState.updateOrderBook(orderBook);
+      }
+    }
+
+    if (trades.length === 0) {
+      const seededTrades = await fetchOnDemandTrades(exchange, marketType, cleanSymbol);
+      if (seededTrades.length > 0) {
+        for (let i = seededTrades.length - 1; i >= 0; i--) {
+          await marketState.addTrade(seededTrades[i]);
+        }
+        trades = seededTrades;
       }
     }
 

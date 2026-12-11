@@ -20,7 +20,7 @@ function createSecurityHeadersPlugin(isDev: boolean): Plugin {
       "base-uri 'self'",
       "form-action 'self'",
       "frame-ancestors 'none'",
-      !isDev || isHttps ? 'upgrade-insecure-requests' : '',
+      isHttps ? 'upgrade-insecure-requests' : '',
     ]
       .filter(Boolean)
       .join('; ');
@@ -39,7 +39,7 @@ function createSecurityHeadersPlugin(isDev: boolean): Plugin {
       if (!res.getHeader('Content-Security-Policy')) {
         res.setHeader('Content-Security-Policy', buildFallbackCsp(isHttps));
       }
-      if ((!isDev || isHttps) && !res.getHeader('Strict-Transport-Security')) {
+      if (isHttps && !res.getHeader('Strict-Transport-Security')) {
         res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
       }
       if (!res.getHeader('X-Content-Type-Options')) {

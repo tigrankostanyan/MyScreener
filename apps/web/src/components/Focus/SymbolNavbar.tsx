@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { ArrowLeft, Star, Search, ChevronDown, Radar } from 'lucide-react';
+import { ArrowLeft, Star, Search, ChevronDown, Radar, ExternalLink } from 'lucide-react';
 import type { ExchangeId, MarketTicker, MarketType } from '@/types/index';
-import { formatUsd, formatUsdPrice, formatCompact, formatSignedPercent } from '@/lib/format';
+import { formatPrice, formatUsdPrice, formatCompact, formatSignedPercent } from '@/lib/format';
+import { getExchangeTerminalUrl, getTradingViewUrl } from '@/lib/terminalLinks';
 import { Badge } from '@/components/ui/Badge';
 import { useI18n } from '@/i18n';
 
@@ -143,6 +144,26 @@ export const SymbolNavbar: React.FC<SymbolNavbarProps> = ({
               <span>{t('focus.nav.whaleTracer')}</span>
             </button>
           )}
+          <a
+            href={getTradingViewUrl(exchange, symbol, marketType)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1 px-2 py-1 rounded bg-white/[0.04] hover:bg-white/[0.1] text-slate-200 border border-white/[0.1] text-xs font-mono font-semibold transition"
+            title="Open in TradingView"
+          >
+            <span>TV</span>
+            <ExternalLink size={11} />
+          </a>
+          <a
+            href={getExchangeTerminalUrl(exchange, symbol, marketType)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1 px-2 py-1 rounded bg-bid/15 hover:bg-bid/25 text-bid border border-bid/35 text-xs font-mono font-semibold transition"
+            title={`Trade on ${exchange}`}
+          >
+            <span>{exchange}</span>
+            <ExternalLink size={11} />
+          </a>
         </div>
       </div>
 
@@ -150,7 +171,7 @@ export const SymbolNavbar: React.FC<SymbolNavbarProps> = ({
         <div className="flex items-center space-x-4 font-mono text-xs">
           <div>
             <div className="text-[10px] text-muted">{t('focus.nav.lastPrice')}</div>
-            <div className="text-sm font-bold text-white">{formatUsd(ticker.lastPrice)}</div>
+            <div className="text-sm font-bold text-white">${formatPrice(ticker.lastPrice)}</div>
           </div>
           <div>
             <div className="text-[10px] text-muted">{t('focus.nav.change24h')}</div>
@@ -169,7 +190,7 @@ export const SymbolNavbar: React.FC<SymbolNavbarProps> = ({
           {marketType === 'FUTURES' && ticker.markPrice && (
             <div className="hidden sm:block">
               <div className="text-[10px] text-muted">{t('focus.nav.markPriceRef')}</div>
-              <div className="text-accent font-bold">{formatUsd(ticker.markPrice)}</div>
+              <div className="text-accent font-bold">${formatPrice(ticker.markPrice)}</div>
             </div>
           )}
         </div>

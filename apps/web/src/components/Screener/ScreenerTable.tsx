@@ -35,6 +35,7 @@ interface ScreenerTableProps {
   onSelectSymbol: (symbol: string, exchange: ExchangeId, marketType: MarketType) => void;
   onToggleWatchlist: (symbol: string, exchange: ExchangeId, marketType: MarketType) => void;
   onBlacklistSymbol: (symbol: string) => void;
+  onOpenWhales?: (symbol: string) => void;
   onHoverCoinEnter?: (ticker: MarketTicker, index: number) => void;
   onHoverCoinLeave?: (key: string) => void;
   scrollContainerRef?: React.MutableRefObject<HTMLDivElement | null>;
@@ -52,6 +53,7 @@ export const ScreenerTable: React.FC<ScreenerTableProps> = React.memo(({
   onSelectSymbol,
   onToggleWatchlist,
   onBlacklistSymbol,
+  onOpenWhales,
   onHoverCoinEnter,
   onHoverCoinLeave,
   scrollContainerRef,
@@ -133,11 +135,17 @@ export const ScreenerTable: React.FC<ScreenerTableProps> = React.memo(({
 
   return (
     <div
-      className="flex-1 overflow-auto flex flex-col"
+      className="flex-1 overflow-auto flex flex-col relative"
       ref={setContainerRef}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
+      {filters.freezeOnHover && isHovered && displayedTickers.length > 0 && (
+        <div className="pointer-events-none fixed bottom-2.5 left-1/2 -translate-x-1/2 z-40 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0D1422]/90 border border-accent/40 text-[10px] font-mono font-semibold uppercase tracking-wider text-accent shadow-lg backdrop-blur-md">
+          <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+          <span>ORDER FROZEN</span>
+        </div>
+      )}
       <table className="w-full text-left border-collapse text-xs select-none relative">
         <ScreenerTableHead
           visibleColumns={visibleColumns}
@@ -153,7 +161,7 @@ export const ScreenerTable: React.FC<ScreenerTableProps> = React.memo(({
           <tbody className="divide-y divide-white/[0.045] font-mono text-[13px]">
             {paddingTop > 0 && (
               <tr>
-                <td colSpan={12} style={{ height: `${paddingTop}px`, padding: 0, border: 0 }} />
+                <td colSpan={14} style={{ height: `${paddingTop}px`, padding: 0, border: 0 }} />
               </tr>
             )}
             {virtualItems.map((virtualRow) => {
@@ -182,6 +190,7 @@ export const ScreenerTable: React.FC<ScreenerTableProps> = React.memo(({
                   onSelectSymbol={onSelectSymbol}
                   onToggleWatchlist={onToggleWatchlist}
                   onBlacklistSymbol={onBlacklistSymbol}
+                  onOpenWhales={onOpenWhales}
                   onHoverCoinEnter={onHoverCoinEnter}
                   onHoverCoinLeave={onHoverCoinLeave}
                 />
@@ -189,7 +198,7 @@ export const ScreenerTable: React.FC<ScreenerTableProps> = React.memo(({
             })}
             {paddingBottom > 0 && (
               <tr>
-                <td colSpan={12} style={{ height: `${paddingBottom}px`, padding: 0, border: 0 }} />
+                <td colSpan={14} style={{ height: `${paddingBottom}px`, padding: 0, border: 0 }} />
               </tr>
             )}
           </tbody>

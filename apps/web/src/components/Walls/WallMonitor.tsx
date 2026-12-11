@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Layers } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Layers, ShieldCheck } from 'lucide-react';
 import type { BlacklistEntry, DetectedWall, ExchangeId, MarketType } from '@/types/index';
 import { isSymbolBlacklisted } from '@/lib/blacklist';
 import { Toggle } from '@/components/ui/Toggle';
@@ -41,6 +41,8 @@ const WallMonitorComponent: React.FC<WallMonitorProps> = ({
   const [localBlacklist, setLocalBlacklist] = useState<string[]>([]);
   const [blacklistInput, setBlacklistInput] = useState('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [hideHighSpoof, setHideHighSpoof] = useState(true);
+  const [selectedIndex, setSelectedIndex] = useState(-1);
 
   const toggleExchange = (ex: ExchangeId) => {
     setSelectedExchanges((prev) => (prev.includes(ex) ? prev.filter((x) => x !== ex) : [...prev, ex]));
@@ -79,6 +81,7 @@ const WallMonitorComponent: React.FC<WallMonitorProps> = ({
       if (w.volumeUsd < minVolumeUsd) continue;
       if (maxVolumeUsd !== undefined && w.volumeUsd > maxVolumeUsd) continue;
       if (w.distancePercent > maxDistancePercent) continue;
+      if (hideHighSpoof && w.spoofRisk === 'HIGH') continue;
 
       if (localBlSet) {
         const symUp = w.symbol.toUpperCase();
@@ -111,7 +114,49 @@ const WallMonitorComponent: React.FC<WallMonitorProps> = ({
     selectedExchanges,
     localBlacklist,
     blacklist,
+    hideHighSpoof,
   ]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === '1') {
+        setMarketTypeFilter('ALL');
+      } else if (e.key === '2') {
+        setMarketTypeFilter('FUTURES');
+      } else if (e.key === '3') {
+        setMarketTypeFilter('SPOT');
+      } else if (e.key === 'h' || e.key === 'H') {
+        setHideHighSpoof((v) => !v);
+      } else if (e.key === 'r' || e.key === 'R') {
+        resetWallFilters();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex((prev) => Math.min(filteredWalls.length - 1, prev + 1));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex((prev) => Math.max(0, prev - 1));
+      } else if (e.key === 'Enter' && selectedIndex >= 0 && selectedIndex < filteredWalls.length) {
+        const w = filteredWalls[selectedIndex];
+        onSelectSymbol(w.symbol, w.exchange, w.marketType);
+      } else if (e.key === 'Escape') {
+        setSelectedIndex(-1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [filteredWalls, selectedIndex, onSelectSymbol]);
 
   const stats: WallStats = useMemo(() => {
     let bidCount = 0;
@@ -158,12 +203,25 @@ const WallMonitorComponent: React.FC<WallMonitorProps> = ({
           title={t('walls.title')}
           subtitle={t('walls.subtitle')}
           actions={
-            <div className="flex items-center gap-3 bg-surface px-3 py-1.5 rounded-md border border-divider">
-              <div className="text-right">
-                <div className="text-xs font-semibold text-main leading-tight">{t('walls.crossExchange')}</div>
-                <div className="text-[10px] text-muted">{t('walls.crossExchangeDesc')}</div>
+            <div className="flex items-center gap-2">
+              <div
+                className="flex items-center gap-2.5 bg-surface px-3 py-1.5 rounded-md border border-divider"
+                title="Hotkey: H — Hide walls flagged as HIGH spoof risk (RAPID_CANCEL)"
+              >
+                <ShieldCheck size={14} className={hideHighSpoof ? 'text-bid' : 'text-muted'} />
+                <div className="text-right">
+                  <div className="text-xs font-semibold text-main leading-tight">Anti-MM</div>
+                  <div className="text-[10px] text-muted">Hide spoofs [H]</div>
+                </div>
+                <Toggle checked={hideHighSpoof} onChange={setHideHighSpoof} ariaLabel="Anti-MM spoof filter" />
               </div>
-              <Toggle checked={crossExchangeAggregation} onChange={onToggleAggregation} ariaLabel={t('walls.crossExchange')} />
+              <div className="flex items-center gap-3 bg-surface px-3 py-1.5 rounded-md border border-divider">
+                <div className="text-right">
+                  <div className="text-xs font-semibold text-main leading-tight">{t('walls.crossExchange')}</div>
+                  <div className="text-[10px] text-muted">{t('walls.crossExchangeDesc')}</div>
+                </div>
+                <Toggle checked={crossExchangeAggregation} onChange={onToggleAggregation} ariaLabel={t('walls.crossExchange')} />
+              </div>
             </div>
           }
         />
@@ -194,6 +252,7 @@ const WallMonitorComponent: React.FC<WallMonitorProps> = ({
 
       <WallTable
         walls={filteredWalls}
+        selectedIndex={selectedIndex}
         onSelectSymbol={onSelectSymbol}
         onBlacklistSymbol={onBlacklistSymbol}
       />

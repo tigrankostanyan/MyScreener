@@ -49,4 +49,30 @@ describe('filterAndSortTickers', () => {
     console.log(`avg filter+sort: ${avg.toFixed(1)}ms for ${tickers.length} tickers`);
     expect(avg).toBeLessThan(100);
   });
+
+  it('always places missing numeric values (e.g. undefined fundingRate) at the bottom', () => {
+    const sample = [
+      mk(1, { symbol: 'POSUSDT', fundingRate: 0.0005 }),
+      mk(2, { symbol: 'SPOTUSDT', fundingRate: undefined }),
+      mk(3, { symbol: 'NEGUSDT', fundingRate: -0.0008 }),
+    ];
+    const asc = filterAndSortTickers(sample, base({ sortBy: 'fundingRate', sortOrder: 'asc' }), new Set(), []);
+    expect(asc.map((t) => t.symbol)).toEqual(['NEGUSDT', 'POSUSDT', 'SPOTUSDT']);
+    const desc = filterAndSortTickers(sample, base({ sortBy: 'fundingRate', sortOrder: 'desc' }), new Set(), []);
+    expect(desc.map((t) => t.symbol)).toEqual(['POSUSDT', 'NEGUSDT', 'SPOTUSDT']);
+  });
+
+  it('enforces volume24hMinUsd liquidity floor independently of volumeTimeframe', () => {
+    const sample = [
+      mk(1, { symbol: 'LIQUIDUSDT', volumeUsd: 50_000_000, volumesByTimeframe: { '1m': 120_000 } }),
+      mk(2, { symbol: 'SHITCOINUSDT', volumeUsd: 2_000_000, volumesByTimeframe: { '1m': 150_000 } }),
+    ];
+    const res = filterAndSortTickers(
+      sample,
+      base({ volumeTimeframe: '1m', volume24hMinUsd: 20_000_000, volumeMinUsd: 50_000 }),
+      new Set(),
+      [],
+    );
+    expect(res.map((t) => t.symbol)).toEqual(['LIQUIDUSDT']);
+  });
 });

@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
 
 import type {
   MarketTicker,
@@ -22,6 +22,8 @@ import type { PlanDefinition, UserSubscription } from '@/types/index';
 import type { ActionResult } from '@/types/index';
 
 import { INITIAL_SCREENER_FILTERS } from '@/lib/constants';
+
+const FILTERS_STORAGE_KEY = 'myscreener.filters.v1';
 import { PUBLIC_SCREENER_PREVIEW } from '@/lib/publicPreview';
 
 import { applyThemeClass, useTheme } from '@/hooks/useTheme';
@@ -160,6 +162,33 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   } = useBilling(isAuthenticated && !requiresUpgrade);
 
   const marketFeedEnabled = (isAuthenticated && !requiresUpgrade) || (!isAuthenticated && PUBLIC_SCREENER_PREVIEW);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [filters, setFilters] = useState<ScreenerFilters>(INITIAL_SCREENER_FILTERS);
+
+  // Narrow REST catalog + SSE ticker deltas to only the active screener exchange(s) & marketType
+  // when on /screener, slashing browser bandwidth and main-thread delta churn (~500 coins vs 28k+).
+  // Other views (Arbitrage, Funding/OI, Walls, Watchlists) keep the full multi-exchange stream.
+  const { streamExchanges, streamMarketType } = useMemo<{
+    streamExchanges: string[] | undefined;
+    streamMarketType: 'SPOT' | 'FUTURES' | undefined;
+  }>(() => {
+    if (pathname !== '/screener') return { streamExchanges: undefined, streamMarketType: undefined };
+    let exchanges: string[] | undefined;
+    let marketType: 'SPOT' | 'FUTURES' | undefined;
+    if (filters.requiredVenues && filters.requiredVenues.length > 0) {
+      exchanges = Array.from(new Set(filters.requiredVenues.map((v) => v.exchange))).sort();
+      const mts = Array.from(new Set(filters.requiredVenues.map((v) => v.marketType)));
+      if (mts.length === 1) marketType = mts[0];
+    } else {
+      if (filters.exchanges && filters.exchanges.length > 0) {
+        exchanges = Array.from(new Set(filters.exchanges)).sort();
+      }
+      if (filters.marketType === 'SPOT' || filters.marketType === 'FUTURES') {
+        marketType = filters.marketType;
+      }
+    }
+    return { streamExchanges: exchanges, streamMarketType: marketType };
+  }, [pathname, filters.requiredVenues, filters.exchanges, filters.marketType]);
 
   const {
     tickers,
@@ -177,9 +206,40 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     handleUpdateMinVolume,
     handleUpdateMaxDistance,
     handleToggleAggregation,
-  } = useMarketData(marketFeedEnabled, isAuthenticated && !requiresUpgrade);
+  } = useMarketData(marketFeedEnabled, isAuthenticated && !requiresUpgrade, streamExchanges, streamMarketType);
 
-  const [filters, setFilters] = useState<ScreenerFilters>(INITIAL_SCREENER_FILTERS);
+  // Persist screener filters across reloads (hydrated after mount to avoid SSR mismatch;
+  // explicit URL params take priority over stored filters).
+  const filtersHydratedRef = useRef(false);
+  useEffect(() => {
+    try {
+      const hasUrlFilters = typeof window !== 'undefined' && window.location.search.length > 1;
+      const raw = window.localStorage.getItem(FILTERS_STORAGE_KEY);
+      if (raw && !hasUrlFilters) {
+        const saved = JSON.parse(raw) as Partial<ScreenerFilters>;
+        setFilters((prev) => ({
+          ...prev,
+          ...saved,
+          visibleColumns: { ...prev.visibleColumns, ...(saved.visibleColumns ?? {}) },
+        }));
+      }
+    } catch {
+      // corrupt or unavailable storage: ignore
+    }
+    filtersHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!filtersHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(filters));
+      } catch {
+        // quota/private mode: ignore
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [filters]);
 
   const openPricingForLimit = useCallback(
     (resource: string) => openPricing(subscription?.plan ?? 'PRO', resource),
@@ -216,6 +276,8 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
 
   useRealtimeAlerts({
     enabled: marketFeedEnabled,
+    exchanges: streamExchanges,
+    marketType: streamMarketType,
     onTickers: setTickers,
     setActiveWalls,
     onAlertTrigger: (trigger) => {

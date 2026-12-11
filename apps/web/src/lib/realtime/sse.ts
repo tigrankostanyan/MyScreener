@@ -27,6 +27,8 @@ export interface RealtimeOptions {
   onStatusChange?: (status: 'connecting' | 'open' | 'closed') => void;
   autoReconnect?: boolean;
   reconnectIntervalMs?: number;
+  exchanges?: string[];
+  marketType?: 'SPOT' | 'FUTURES';
 }
 
 export interface RealtimeSubscription {
@@ -61,6 +63,8 @@ export function connectRealtime(options: RealtimeOptions = {}): RealtimeSubscrip
     onStatusChange,
     autoReconnect = true,
     reconnectIntervalMs = 3000,
+    exchanges,
+    marketType,
   } = options;
 
   const setStatus = (next: 'connecting' | 'open' | 'closed') => {
@@ -72,7 +76,12 @@ export function connectRealtime(options: RealtimeOptions = {}): RealtimeSubscrip
     if (closedByUser) return;
     setStatus('connecting');
 
-    const url = apiUrl('/api/realtime/stream?delta=1&skipSnapshot=1');
+    const exchangesParam =
+      exchanges && exchanges.length > 0
+        ? `&exchanges=${encodeURIComponent(Array.from(new Set(exchanges)).sort().join(','))}`
+        : '';
+    const marketTypeParam = marketType ? `&marketType=${encodeURIComponent(marketType)}` : '';
+    const url = apiUrl(`/api/realtime/stream?delta=1&skipSnapshot=1${exchangesParam}${marketTypeParam}`);
 
     try {
       source = new EventSource(url, { withCredentials: true });
